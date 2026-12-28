@@ -85,10 +85,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=63';
-import { PlayerMovement } from './player-movement.mjs?v=63';
-import { Weapon } from './gun.mjs?v=63';
-import { isTouchDevice } from './touch.mjs?v=63';
+import { Game } from './core.mjs?v=64';
+import { PlayerMovement } from './player-movement.mjs?v=64';
+import { Weapon } from './gun.mjs?v=64';
+import { isTouchDevice } from './touch.mjs?v=64';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -124,6 +124,7 @@ const hide = () => {
   if (hidden) return; hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
   // he only starts playing now, so the bots' quiet beat starts now too
   if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
+  if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
 };
 const touch = isTouchDevice();
 if (touch) {
@@ -131,6 +132,9 @@ if (touch) {
   if (keys) keys.innerHTML = '<b>LEFT STICK</b> move, push to the rim to sprint<br><b>RIGHT SIDE</b> drag to look<br><b>SLIDE</b> while sprinting &nbsp; <b>JUMP</b> cancels it<br><b>FIRE</b> shoot &nbsp; <b>AIM</b> aim down sights';
 }
 const toggleBtn = document.getElementById('touch-toggle');
+// a phone has no alternative input, so a control that turns the touch layer off
+// is a trap: it is not shown there at all
+if (isTouchDevice()) toggleBtn.style.display = 'none';
 
 const syncTouchBtn = () => {
   const on = !!(game && game.touch);

@@ -453,6 +453,7 @@ export class Game extends Script {
 
         this.spawn = spawn;
         this.groundY = floorY;
+        this.spawnY = floorY + 0.05;
         this.player.setPosition(spawn.x, floorY + 0.05, spawn.z);
         this.mv.setGroundY(floorY);
         this.mv.vel.set(0, 0, 0);
@@ -529,6 +530,7 @@ export class Game extends Script {
         // an explicit floor/spawn in the slot always wins: every map is different
         if (this.mapSlot.floorY !== undefined) floorY = this.mapSlot.floorY;
         this.groundY = floorY;
+        this.spawnY = floorY + 0.05;
         this.mapBounds = { minX, maxX, minZ, maxZ, minY, maxY };
 
         // spawn on clear ground: walk a coarse grid from the middle of the map
@@ -757,10 +759,13 @@ export class Game extends Script {
                 // the right side belongs to the buttons on touch: ammo moves left
                 this.hud.ammo.style.bottom = 'auto';
                 this.hud.ammo.style.right = 'auto';
-                this.hud.ammo.style.top = 'calc(92px + env(safe-area-inset-top,0px))';
+                this.hud.ammo.style.top = 'calc(102px + env(safe-area-inset-top,0px))';
                 this.hud.ammo.style.left = 'calc(18px + env(safe-area-inset-left,0px))';
                 this.hud.ammo.style.fontSize = '22px';
             }
+            // the card owns the screen until he taps: the buttons used to be
+            // drawn over "tap to play"
+            if (this.touch) this.touch.style.display = 'none';
             document.body.classList.add('dust-touch-on');
         };
         const unmount = () => {
@@ -771,6 +776,7 @@ export class Game extends Script {
             if (this.hud && this.hud.hint) this.hud.hint.style.display = '';
         };
         this.enableTouch = mount;
+        this.showTouch = () => { if (this.touch) this.touch.style.display = ''; };
         this.disableTouch = unmount;
         this.toggleTouch = () => { if (this.touch) unmount(); else mount(); };
 
@@ -1062,10 +1068,24 @@ export class Game extends Script {
             const d = Math.hypot(dx, dz) || 1;
             const hold = b.holdDist || 11;
             let moved = 0;
-            if (d > hold) {
-                const speed = now < (this._botsQuiet || 0) ? 1.5 : 2.1;
+            const speed = now < (this._botsQuiet || 0) ? 1.5 : 2.1;
+            if (d > hold + 0.8) {
+                // close the gap
                 const step = Math.min(speed * dt, d - hold);
                 b.holder.setPosition(hp.x + (dx / d) * step, baseY, hp.z + (dz / d) * step);
+                moved = step;
+            } else if (d < hold - 1.4) {
+                // too close: back off a little
+                const step = Math.min(1.2 * dt, hold - d);
+                b.holder.setPosition(hp.x - (dx / d) * step, baseY, hp.z - (dz / d) * step);
+                moved = step;
+            } else {
+                // in range: keep circling him instead of standing like a statue
+                if (!b.strafeDir) { b.strafeDir = Math.random() < 0.5 ? 1 : -1; b.nextStrafe = now + 1800 + Math.random() * 2200; }
+                if (now > b.nextStrafe) { b.strafeDir = -b.strafeDir; b.nextStrafe = now + 1800 + Math.random() * 2600; }
+                const step = Math.min(1.45 * dt, 3);
+                const sx2 = -dz / d, sz2 = dx / d;          // sideways in the yard
+                b.holder.setPosition(hp.x + sx2 * step * b.strafeDir, baseY, hp.z + sz2 * step * b.strafeDir);
                 moved = step;
             }
             this.animateBotWalk(b, moved, baseY);
@@ -1213,7 +1233,7 @@ export class Game extends Script {
             <div id="hud-speed" style="opacity:.85;">0.0 m/s</div>
             <div id="hud-health" style="opacity:.95;color:#9fe6a0;">100 HP</div>
           </div>
-          <div id="hud-feed" style="position:absolute;top:calc(96px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));font-size:12px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div>
+          <div id="hud-feed" style="position:absolute;top:calc(150px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));font-size:12px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div>
           <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
           <div id="hud-ammo" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));font-size:26px;letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.8);">30 / 30</div>
           <div style="position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#eaf2ff;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,.9);"></div>
@@ -1309,7 +1329,9 @@ export class Game extends Script {
             this._dead = false;
             this.health = 100;
             const s = this.spawn;
-            if (s) this.player.setPosition(s.x, (this.floorY != null ? this.floorY : this.player.getPosition().y) + 0.05, s.z);
+            // the spawn's own height, never his current one: dying off the map
+            // used to put him back in mid-air, still falling
+            if (s) this.player.setPosition(s.x, (this.spawnY != null ? this.spawnY : ((this.groundY || 0) + 0.05)), s.z);
             if (this.mv) { this.mv.vel.y = 0; this.mv.speed = 0; }
             if (this._bots) {
                 this._botsArmed = false;
@@ -1412,7 +1434,8 @@ export class Game extends Script {
         if (!mv) return;
         // out of bounds: the yard has edges and he could walk off one forever
         const pp = this.player && this.player.getPosition();
-        if (pp && this.floorY != null && pp.y < this.floorY - 25 && !this._dead) this.die();
+        const ground = (this.groundY != null) ? this.groundY : 0;
+        if (pp && pp.y < ground - 25 && !this._dead) this.die();
         // hit stop: a short near-freeze on every confirmed hit, then straight
         // back to normal time
         const now = performance.now();
