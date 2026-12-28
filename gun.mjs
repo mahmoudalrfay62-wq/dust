@@ -249,13 +249,10 @@ export class Weapon extends Script {
         if (this.reloading || this.ammo === this.magazine) return;
         this.reloading = true;
         this.reloadStart = performance.now();
-        const relMs = (this.reloadT || 1.1) * 1000;
-        const t = setTimeout(() => {
-            this.ammo = this.magazine;
-            this.reloading = false;
-            if (this.onReloaded) this.onReloaded(this.ammo);
-        }, relMs);
-        this._reloadTimer = t;
+        // a deadline rather than a timer: the reload has to freeze with the match
+        // while the phone is upright, or it finishes behind the gate
+        this._reloadUntil = this.reloadStart + (this.reloadT || 1.1) * 1000;
+        this._reloadTimer = null;
     }
 
     // ---------------------------------------------------------------- audio
@@ -587,7 +584,16 @@ export class Weapon extends Script {
         tr.t = this.tracerLife;
     }
 
+    // the match is paused: give every running clock its remaining time back
+    shiftTimers(ms) {
+        if (this._reloadUntil) this._reloadUntil += ms;
+        if (this._swapTimer) { clearTimeout(this._swapTimer); this._swapTimer = null; if (this._swapTo != null) this.swapT = 0, this.applyWeapon(this._swapTo, true), this._swapTo = null; }
+    }
+
     update(dt) {
+        // the game script's update is not the only one PlayCanvas runs: the weapon
+        // and the movement have their own, so each has to hold still too
+        if (window.DUST && window.DUST.game && window.DUST.game.paused) return;
         this.cooldown = Math.max(0, this.cooldown - dt);
         if (this.bloomOn) this.bloom = Math.max(0, this.bloom - this.bloomRecover * dt);
         if (this.firing) this.tryFire();
@@ -630,6 +636,12 @@ export class Weapon extends Script {
         }
         // reload dip: the weapon drops and rolls while the mag is out
         let dip = 0;
+        if (this.reloading && this._reloadUntil && performance.now() >= this._reloadUntil) {
+            this.ammo = this.magazine;
+            this.reloading = false;
+            this._reloadUntil = 0;
+            if (this.onReloaded) this.onReloaded(this.ammo);
+        }
         if (this.reloading) {
             const rt = Math.min(1, (performance.now() - (this.reloadStart || 0)) / ((this.reloadT || 1.1) * 1000));
             dip = Math.sin(Math.PI * rt);

@@ -271,6 +271,7 @@ export class PlayerMovement extends Script {
     }
 
     update(dt) {
+        if (window.DUST && window.DUST.game && window.DUST.game.paused) return;
         dt = Math.min(dt, 0.05);
         this.time += dt;
         // you cannot sprint crouched or prone: the stance owns the speed

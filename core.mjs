@@ -41,6 +41,10 @@ export class Game extends Script {
         // his record: deaths and the best score he has reached, for the profile card
         this.deaths = 0;
         this.bestScore = 0;
+        // paused: the match stops simulating while the phone is upright behind the
+        // turn gate. Nothing is torn down, the state he returns to is the one he left.
+        this.paused = false;
+        this._pausedAt = 0;
         this.kills = 0;
         this.lastShotAt = 0;
         this.groundY = 0;
@@ -1826,6 +1830,21 @@ export class Game extends Script {
         if (this.health <= 0) this.die();
     }
 
+    setPaused(v) {
+        v = !!v;
+        if (v === this.paused) return;
+        const now = performance.now();
+        this.paused = v;
+        if (v) { this._pausedAt = now; return; }
+        const shift = now - (this._pausedAt || now);
+        this._pausedAt = 0;
+        // every clock that was running gets its remaining time back
+        if (this._dead && this._deadUntil) this._deadUntil += shift;
+        if (this._deathTurn) this._deathTurn.t0 += shift;
+        try { if (this.wp && this.wp.shiftTimers) this.wp.shiftTimers(shift); } catch (e) { }
+        for (const g of (this._nades || [])) g.t = Math.max(0, g.t - shift / 1000);
+    }
+
     // what the player holds: ammo readout, crosshair and the first-person weapon.
     // Everything else on the HUD is match information and stays up on death.
     setCombatHud(on) {
@@ -1869,8 +1888,12 @@ export class Game extends Script {
             while (d < -Math.PI) d += Math.PI * 2;
             this._deathTurn = { from: this.mv.yaw, to: this.mv.yaw + d, t0: performance.now(), ms: 340 };
         }
+        // a deadline, not a timer: the respawn has to freeze with the match while the
+        // phone is upright, and a live setTimeout would fire behind the gate
         clearTimeout(this._respawnT);
-        this._respawnT = setTimeout(() => {
+        this._respawnT = null;
+        this._deadUntil = performance.now() + 2600;
+        const respawnNow = () => {
             if (el) el.style.display = 'none';
             this._dead = false;
             this._deathTurn = null;
@@ -1894,7 +1917,8 @@ export class Game extends Script {
             }
             this.updateHud();
             try { if (window.DUST_PROFILE) window.DUST_PROFILE.paint(); } catch (e) { }
-        }, 2600);
+        };
+        this._respawn = respawnNow;
     }
 
     // ------------------------------------------------------------- grenades
@@ -2220,8 +2244,16 @@ export class Game extends Script {
     update(dt) {
         const mv = this.mv;
         if (!mv) return;
+        // the phone is upright: the gate is up, so the world holds still. Deadlines
+        // are shifted by the paused span on resume, so a reload, a swap or a respawn
+        // in flight finishes with the time it had left, not with a huge delta.
+        if (this.paused) return;
         // the death turn: ease the yaw toward the killer for a third of a second.
         // This writes yaw only; the camera euler path is untouched.
+        if (this._dead && this._deadUntil && performance.now() >= this._deadUntil) {
+            this._deadUntil = 0;
+            if (this._respawn) this._respawn();
+        }
         if (this._nades && this._nades.length) this.updateGrenades(dt);
         if (this._deathTurn) {
             const k = Math.min(1, (performance.now() - this._deathTurn.t0) / this._deathTurn.ms);
