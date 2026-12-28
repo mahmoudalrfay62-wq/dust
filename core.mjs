@@ -1,10 +1,10 @@
-import { Script, Vec3, Vec2, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT } from 'playcanvas';
+import { Script, Vec3, Vec2, Mat4, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { applyDustSky } from './dust-sky.mjs?v=23';
+import { applyDustSky } from './dust-sky.mjs?v=25';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
@@ -116,10 +116,12 @@ export class Game extends Script {
         index(entity);
         const bone = (re) => bones[Object.keys(bones).find((n) => re.test(n))];
         const set = (re, x, y, z) => { const b = bone(re); if (b) b.setLocalEulerAngles(x, y, z); };
-        set(/Bip01_R_UpperArm/, 0, 0, -55);
-        set(/Bip01_R_Forearm/, 0, 0, 25);
-        set(/Bip01_L_UpperArm/, 0, 0, -55);
-        set(/Bip01_L_Forearm/, 0, 0, 25);
+        // tested on the live rig: Z on the upper arm swings it down against the
+        // torso, X on the forearm is the elbow hinge (Z and Y send the arm out)
+        set(/Bip01_R_UpperArm/, 0, 0, -60);
+        set(/Bip01_R_Forearm/, 75, 0, 0);
+        set(/Bip01_L_UpperArm/, 0, 0, -60);
+        set(/Bip01_L_Forearm/, 75, 0, 0);
         this.charBones = bones;
         this.handBone = bone(/Anim_Attachment_RH_012$/);
     }
@@ -162,6 +164,41 @@ export class Game extends Script {
         const local = new Quat(world.x, world.y, world.z, world.w).invert();
         local.mul(desired);
         clone.setLocalRotation(local);
+        // the Fennec's geometry sits a long way from its own origin, so a
+        // straight mount leaves the rifle floating beside the hand. Measure the
+        // weapon in the bone's space and slide it back until it is in the palm.
+        const inv = new Mat4();
+        let tries = 0;
+        const settle = () => {
+            inv.copy(bone.getWorldTransform()).invert();
+            const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+            const p = new Vec3();
+            const walk = (e) => {
+                if (e.render && e.render.enabled) {
+                    for (const mi of e.render.meshInstances) {
+                        const a = mi.aabb;
+                        if (!a || !a.center) continue;
+                        for (let k = 0; k < 8; k++) {
+                            p.set(a.center.x + ((k & 1) ? a.halfExtents.x : -a.halfExtents.x),
+                                  a.center.y + ((k & 2) ? a.halfExtents.y : -a.halfExtents.y),
+                                  a.center.z + ((k & 4) ? a.halfExtents.z : -a.halfExtents.z));
+                            inv.transformPoint(p, p);
+                            mn[0] = Math.min(mn[0], p.x); mx[0] = Math.max(mx[0], p.x);
+                            mn[1] = Math.min(mn[1], p.y); mx[1] = Math.max(mx[1], p.y);
+                            mn[2] = Math.min(mn[2], p.z); mx[2] = Math.max(mx[2], p.z);
+                        }
+                    }
+                }
+                e.children.forEach(walk);
+            };
+            walk(clone);
+            if (mn[0] > 1e8) return false;
+            const c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+            clone.setLocalPosition(-c[0], -c[1] - 0.02, -c[2]);
+            return true;
+        };
+        const tick = () => { if (settle() || ++tries > 40) return; setTimeout(tick, 100); };
+        setTimeout(tick, 150);
         this.heldWeapon = clone;
     }
 
