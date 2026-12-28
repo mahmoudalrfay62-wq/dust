@@ -200,9 +200,24 @@ export function initTouchControls(mv, wp, app) {
         // the turn arrows must also clear the minimap at 130%, which is the size he
         // actually runs: cap their height by the map's bottom edge
         const mapBottomFromBottom = h - pad - mapSize - GAP - turnS;
-        const turnBottom = Math.min(bpad + fireS * 1.70 + GAP, mapBottomFromBottom);
-        place(turnR, turnS, pad, turnBottom);
-        place(turnL, turnS, pad + turnS + GAP, turnBottom);
+        let turnBottom = Math.min(bpad + fireS * 1.70 + GAP, mapBottomFromBottom);
+        const aimBottom = bpad + fireS + Math.round(GAP * 1.6);
+        if (turnBottom + turnS > aimBottom - GAP) {
+            // no room on the right at this size: the arrows go to the left edge,
+            // above the stick, where nothing else lives
+            const stickTop = Math.round(h * 0.10) + BASE + GAP;
+            place(turnR, turnS, 0, 0);
+            turnR.style.right = 'auto';
+            turnR.style.left = 'calc(' + pad + 'px + env(safe-area-inset-left,0px))';
+            turnR.style.bottom = 'calc(' + stickTop + 'px + env(safe-area-inset-bottom,0px))';
+            place(turnL, turnS, 0, 0);
+            turnL.style.right = 'auto';
+            turnL.style.left = 'calc(' + (pad + turnS + GAP) + 'px + env(safe-area-inset-left,0px))';
+            turnL.style.bottom = 'calc(' + stickTop + 'px + env(safe-area-inset-bottom,0px))';
+        } else {
+            place(turnR, turnS, pad, turnBottom);
+            place(turnL, turnS, pad + turnS + GAP, turnBottom);
+        }
         // the small icons group under the minimap with a real gap, instead of
         // touching its bottom edge
         // where the right-hand cluster ends, so the small icons can never land on it
