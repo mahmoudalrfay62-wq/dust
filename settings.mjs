@@ -3,7 +3,8 @@
 // Every row here maps onto something this build actually has; anything CoD
 // exposes that has no equivalent is left out rather than faked.
 
-const KEY = 'dust-settings-v1';
+const KEY = 'dust-settings-v2';
+const OLD_KEY = 'dust-settings-v1';
 
 export const DEFAULTS = {
     sens: 100,      // % of the base look sensitivity
@@ -14,16 +15,26 @@ export const DEFAULTS = {
     btnSize: 100,   // %
     btnOpacity: 72, // %
     pad: 0,
-    arrows: 1,
+    arrows: 0,      // turn arrows OFF: CoD Mobile has none and they cost the corner
     volume: 70,
     haptics: 1
 };
 
 export function loadSettings() {
     try {
-        const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
-        return Object.assign({}, DEFAULTS, raw && typeof raw === 'object' ? raw : {});
-    } catch (e) { return Object.assign({}, DEFAULTS); }
+        const raw = JSON.parse(localStorage.getItem(KEY) || 'null');
+        if (raw && typeof raw === 'object') return Object.assign({}, DEFAULTS, raw);
+        // one-time carry-over from the old key: every value he set stays, the turn
+        // arrows do not - v1 shipped them on for everybody, and they are off now
+        const old = JSON.parse(localStorage.getItem(OLD_KEY) || 'null');
+        if (old && typeof old === 'object') {
+            const s = Object.assign({}, DEFAULTS, old);
+            s.arrows = 0;
+            saveSettings(s);
+            return s;
+        }
+    } catch (e) { }
+    return Object.assign({}, DEFAULTS);
 }
 
 export function saveSettings(s) {

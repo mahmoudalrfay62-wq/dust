@@ -49,6 +49,8 @@ export function initTouchControls(mv, wp, app) {
     // while it keeps firing.
     let lookSens = 0.0032;
     let sizeScale = 1;
+    // turn arrows are a setting, off by default (see layout())
+    let arrowsOn = false;
 
     const root = document.createElement('div');
     root.id = 'dust-touch';
@@ -161,8 +163,17 @@ export function initTouchControls(mv, wp, app) {
         knob.style.height = KNOB + 'px';
         knob.style.margin = (-KNOB / 2) + 'px 0 0 ' + (-KNOB / 2) + 'px';
 
-        const fireS = Math.round(Math.min(112, Math.max(76, h * 0.235)) * sizeScale);
-        const aimS = Math.round(fireS * 0.7);
+        // Turn arrows: OFF by default. Call of Duty Mobile has none - the right of
+        // the screen is the look area and the thumb drags there - and at his button
+        // size they were eating the corner FIRE and AIM need. The setting is still
+        // in the panel; when it is on they come back as narrow strips down the far
+        // right edge, outside the FIRE/AIM cluster, in the order a thumb reads them:
+        // the strip against the screen edge turns right.
+        const arrows = arrowsOn;
+        const baseS = Math.min(112, Math.max(76, h * 0.235)) * sizeScale;
+        // with the arrows off, the two buttons that matter most take their room
+        const fireS = Math.round(baseS * (arrows ? 1 : 1.10));
+        const aimS = Math.round(fireS * (arrows ? 0.70 : 0.78));
         const jumpS = Math.round(fireS * 0.66);
         const stanceS = Math.round(fireS * 0.64);
         const reloadS = Math.round(fireS * 0.62);
@@ -184,44 +195,44 @@ export function initTouchControls(mv, wp, app) {
         // a real gap at every size the slider allows: at 130% the aim disc was
         // landing on the SET gear and opening settings mid-fight
         const GAP = Math.round(Math.max(6, fireS * 0.10));
-        place(fire, fireS, pad, bpad);
-        // AIM sits a full gap above FIRE, not 0.92 of one: the old offset ate the
-        // gap and left the two thumb buttons 2 px apart at every size
-        place(aim, aimS, pad + Math.round(fireS * 0.08), bpad + fireS + Math.round(GAP * 1.6));
-        place(jump, jumpS, pad + fireS * 0.94 + GAP, bpad + Math.round(fireS * 0.06));
-        place(stanceBtn, stanceS, bpad + fireS * 0.94, bpad + fireS * 0.94);
-        place(slideBtn, stanceS, bpad + fireS * 1.72, bpad + fireS * 0.94);
-        // clear of the ammo counter, which sits bottom-centre and clipped the disc
-        place(reloadBtn, reloadS, pad + fireS * 2.05, pad + fireS * 0.10 + GAP);
-        // the turn arrows sit above AIM and below VIEW, side by side, so nothing
-        // overlaps on a short screen
-        const turnS = Math.round(fireS * 0.46);
         const mapSize = 76;
-        // the turn arrows must also clear the minimap at 130%, which is the size he
-        // actually runs: cap their height by the map's bottom edge
-        const mapBottomFromBottom = h - pad - mapSize - GAP - turnS;
-        let turnBottom = Math.min(bpad + fireS * 1.70 + GAP, mapBottomFromBottom);
-        const aimBottom = bpad + fireS + Math.round(GAP * 1.6);
-        if (turnBottom + turnS > aimBottom - GAP) {
-            // no room on the right at this size: the arrows go to the left edge,
-            // above the stick, where nothing else lives
-            const stickTop = Math.round(h * 0.10) + BASE + GAP;
-            place(turnR, turnS, 0, 0);
-            turnR.style.right = 'auto';
-            turnR.style.left = 'calc(' + pad + 'px + env(safe-area-inset-left,0px))';
-            turnR.style.bottom = 'calc(' + stickTop + 'px + env(safe-area-inset-bottom,0px))';
-            place(turnL, turnS, 0, 0);
-            turnL.style.right = 'auto';
-            turnL.style.left = 'calc(' + (pad + turnS + GAP) + 'px + env(safe-area-inset-left,0px))';
-            turnL.style.bottom = 'calc(' + stickTop + 'px + env(safe-area-inset-bottom,0px))';
-        } else {
-            place(turnR, turnS, pad, turnBottom);
-            place(turnL, turnS, pad + turnS + GAP, turnBottom);
+        // when the arrows are on, their strips own the far right edge and the whole
+        // right-hand cluster sits inside them, never on top of them
+        const stripW = Math.round(Math.max(22, fireS * 0.26));
+        const stripH = Math.round(fireS * 1.02);
+        const rEdge = pad + (arrows ? stripW * 2 + GAP : 0);
+        // AIM sits a full gap above FIRE, not 0.92 of one: the old offset ate the
+        // gap and left the two thumb buttons 2 px apart at every size. With the
+        // arrows off it opens up further, because that band is now free.
+        const aimGap = Math.round(GAP * (arrows ? 1.6 : 2.0));
+        place(fire, fireS, rEdge, bpad);
+        place(aim, aimS, rEdge + Math.round(fireS * 0.08), bpad + fireS + aimGap);
+        place(jump, jumpS, rEdge + fireS * 0.94 + GAP, bpad + Math.round(fireS * 0.06));
+        place(stanceBtn, stanceS, rEdge + fireS * 0.94, bpad + fireS * 0.94);
+        place(slideBtn, stanceS, rEdge + fireS * 1.72, bpad + fireS * 0.94);
+        // clear of the ammo counter, which sits bottom-centre and clipped the disc
+        place(reloadBtn, reloadS, rEdge + fireS * 2.05, pad + fireS * 0.10 + GAP);
+        // the arrows, when he switches them on: two narrow vertical strips at the far
+        // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
+        // against the edge points right; the one inside it points left. Nothing about
+        // this touches the left thumb, so moving and turning stay separate gestures.
+        if (arrows) {
+            const strip = (el, right, w, hh) => {
+                el.style.width = w + 'px';
+                el.style.height = hh + 'px';
+                el.style.borderRadius = Math.round(w * 0.34) + 'px';
+                el.style.right = 'calc(' + Math.round(right) + 'px + env(safe-area-inset-right,0px))';
+                el.style.bottom = 'calc(' + Math.round(bpad) + 'px + env(safe-area-inset-bottom,0px))';
+                el.style.left = 'auto';
+                el.style.top = 'auto';
+            };
+            strip(turnR, pad, stripW, stripH);
+            strip(turnL, pad + stripW + GAP, stripW, stripH);
         }
         // the small icons group under the minimap with a real gap, instead of
         // touching its bottom edge
         // where the right-hand cluster ends, so the small icons can never land on it
-        const clusterTop = bpad + fireS * 1.70 + GAP + turnS + GAP;
+        const clusterTop = bpad + fireS + aimGap + aimS + GAP;
         let iconsBottom = h - pad - mapSize - 12 - viewS;
         if (iconsBottom < clusterTop + GAP) {
             // no room between the minimap and the discs at this button size: the
@@ -238,10 +249,10 @@ export function initTouchControls(mv, wp, app) {
             gear.style.left = 'calc(' + Math.round(pad + viewS + 8 + GAP) + 'px + env(safe-area-inset-left,0px))';
             gear.style.top = 'calc(' + Math.round(pad + 34 + (viewS - fireS * 0.5) / 2) + 'px + env(safe-area-inset-top,0px))';
         } else {
-            place(view, viewS, pad, iconsBottom);
-            place(gear, Math.round(fireS * 0.5), pad + viewS + 8 + GAP, iconsBottom + Math.round((viewS - fireS * 0.5) / 2));
+            place(view, viewS, rEdge, iconsBottom);
+            place(gear, Math.round(fireS * 0.5), rEdge + viewS + 8 + GAP, iconsBottom + Math.round((viewS - fireS * 0.5) / 2));
         }
-        if (padEl) place(padEl, Math.round(fireS * 1.05), pad + fireS * 1.95, bpad + fireS * 0.55);
+        if (padEl) place(padEl, Math.round(fireS * 1.05), rEdge + fireS * 1.95, bpad + fireS * 0.55);
 
     };
 
@@ -842,6 +853,7 @@ export function initTouchControls(mv, wp, app) {
         if (padEl) discs.push(padEl);
         if (typeof gear !== 'undefined' && gear) discs.push(gear);
         discs.forEach((d) => { if (d) d.style.opacity = dim; });
+        arrowsOn = !!s.arrows;
         turnL.style.display = s.arrows ? '' : 'none';
         turnR.style.display = s.arrows ? '' : 'none';
         if (padEl) padEl.style.display = s.pad ? '' : 'none';
