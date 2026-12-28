@@ -46,6 +46,11 @@ export class Game extends Script {
         if (!isTouchDevice()) return;
         this.touch = initTouchControls(this.mv, this.wp, this.app);
         if (this.hud && this.hud.hint) this.hud.hint.style.display = 'none';
+        if (this.hud && this.hud.ammo) {
+            this.hud.ammo.style.bottom = '172px';
+            this.hud.ammo.style.right = '26px';
+            this.hud.ammo.style.fontSize = '22px';
+        }
     }
 
     // Drop a .glb into asset-loader.mjs and it lands here: viewmodel replaces the
