@@ -116,6 +116,11 @@ export function initTouchControls(mv, wp, app) {
     const stanceBtn = makeButton('STANCE', 0.26);
     const reloadBtn = makeButton('RELOAD', 0.26);
     const view = makeButton('VIEW', 0.22);
+    // Hold-to-turn arrows. He plays inside Telegram's WebView, where the pan
+    // gesture can eat a drag before the page ever sees a move, so these rotate
+    // the camera with a plain press-and-hold and cannot be swallowed by a pan.
+    const turnL = makeButton('\u25c0', 0.32);
+    const turnR = makeButton('\u25b6', 0.32);
 
     // one function owns every size and position, so a rotated screen or a
     // different phone lays out correctly instead of keeping the first size
@@ -153,7 +158,16 @@ export function initTouchControls(mv, wp, app) {
         place(jump, jumpS, pad + fireS * 0.94, pad + Math.round(fireS * 0.06));
         place(stanceBtn, stanceS, pad + fireS * 0.94, pad + fireS * 0.94);
         place(reloadBtn, reloadS, pad + fireS * 1.78, pad + fireS * 0.10);
-        place(view, viewS, pad, h - pad - viewS - Math.round(h * 0.30));
+        // the turn arrows sit above AIM and below VIEW, side by side, so nothing
+        // overlaps on a short screen
+        const turnS = Math.round(fireS * 0.46);
+        place(turnR, turnS, pad, pad + fireS * 1.70);
+        place(turnL, turnS, pad + turnS + Math.round(fireS * 0.10), pad + fireS * 1.70);
+        place(view, viewS, pad, pad + fireS * 2.36);
+        // a chevron at button-font size is unreadable on a phone: the arrows get
+        // their own, much larger glyph
+        turnL.style.fontSize = Math.round(turnS / 2.6) + 'px';
+        turnR.style.fontSize = Math.round(turnS / 2.6) + 'px';
     };
 
     const stickHome = () => {
@@ -448,6 +462,32 @@ export function initTouchControls(mv, wp, app) {
     bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
     bindButton(reloadBtn, () => { if (wp.reload) wp.reload(); }, null);
 
+    // ------------------------------------------------------------- turn buttons
+    // A fixed rate per second, applied every frame while the button is held, on
+    // the same yaw the drag writes. No gesture, no deltas, nothing a WebView can
+    // interrupt.
+    const TURN_RATE = 2.1;
+    let turnDir = 0, turnTimer = 0, turnPrev = 0;
+    // A timer, not a frame callback: the yaw is applied by the game loop anyway,
+    // and a held button must keep turning even when frames are scarce.
+    const turnStep = () => {
+        const now = performance.now();
+        const dt = Math.min(0.25, (now - turnPrev) / 1000) || 0.016;
+        turnPrev = now;
+        mv.yaw -= turnDir * TURN_RATE * dt;
+        dstat.turn = (dstat.turn || 0) + turnDir * TURN_RATE * dt;
+    };
+    const startTurn = (dir) => {
+        turnDir = dir;
+        turnPrev = performance.now();
+        if (!turnTimer) turnTimer = setInterval(turnStep, 16);
+        dstat.ev = 'turn ' + (dir > 0 ? 'right' : 'left');
+        drawDiag();
+    };
+    const stopTurn = () => { turnDir = 0; if (turnTimer) { clearInterval(turnTimer); turnTimer = 0; } };
+    bindButton(turnL, () => startTurn(-1), stopTurn);
+    bindButton(turnR, () => startTurn(1), stopTurn);
+
     // ---------------------------------------------------------------- settings
     // He can move every control and set how solid they are. The layout is kept
     // in localStorage so it survives a reload.
@@ -456,7 +496,7 @@ export function initTouchControls(mv, wp, app) {
     let opacity = saved.opacity !== undefined ? saved.opacity : 0.72;
     let moveMode = false;
 
-    const controls = { FIRE: fire, AIM: aim, JUMP: jump, STANCE: stanceBtn, RELOAD: reloadBtn, VIEW: view, STICK: stick };
+    const controls = { FIRE: fire, AIM: aim, JUMP: jump, STANCE: stanceBtn, RELOAD: reloadBtn, TURN_L: turnL, TURN_R: turnR, VIEW: view, STICK: stick };
     const applyOpacity = () => {
         Object.values(controls).forEach((el) => {
             el.style.opacity = String(opacity);
@@ -501,6 +541,7 @@ export function initTouchControls(mv, wp, app) {
     root.appendChild(panel);   // inside the layer, so hiding the layer hides it
 
     const gear = document.createElement('div');
+    gear.id = 'dust-gear';
     gear.textContent = 'SET';
     gear.style.cssText = [
         // clear of the HUD buttons: this used to sit exactly on VIEW and ate
@@ -551,6 +592,20 @@ export function initTouchControls(mv, wp, app) {
     Object.values(controls).forEach(makeDraggable);
 
 
+    // ------------------------------------------------------- pan capture guard
+    // An Android WebView starts its own pan as soon as a thumb moves and sends
+    // touchcancel to the page, which kills the drag: the legs still work because
+    // the stick is short, the camera never moves because the pan took the
+    // gesture. touch-action:none alone is not always enough there, so the layer
+    // also refuses the default on the way in and on every move. Interactive
+    // elements are left alone so their taps still become clicks.
+    const interactive = (el) => !!(el && el.closest && el.closest('button, input, [data-label], #view-toggle, #touch-toggle, #dust-gear'));
+    const blockStart = (e) => { if (interactive(e.target)) return; if (e.cancelable) e.preventDefault(); };
+    const blockMove = (e) => { if (e.cancelable) e.preventDefault(); };
+    document.addEventListener('touchstart', blockStart, { passive: false, capture: true });
+    document.addEventListener('touchmove', blockMove, { passive: false, capture: true });
+    document.addEventListener('gesturestart', blockMove, { passive: false });
+
     layout();
     const relayout = () => { if (!saved.pos) layout(); };
     window.addEventListener('resize', relayout);
@@ -558,6 +613,10 @@ export function initTouchControls(mv, wp, app) {
 
     mv.touchMode = true;
     root.removeLayer = () => {
+        document.removeEventListener('touchstart', blockStart, { capture: true });
+        document.removeEventListener('touchmove', blockMove, { capture: true });
+        document.removeEventListener('gesturestart', blockMove);
+        stopTurn();
         [window, surface].forEach((target) => {
             target.removeEventListener('pointerdown', onPointerDown, { capture: true });
             target.removeEventListener('pointermove', onPointerMove, { capture: true });
