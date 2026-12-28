@@ -1620,15 +1620,25 @@ export class Game extends Script {
             }
         }
         if (speed > 0.4) {
-            w.phase += speed * dt * 1.6;
+            // stride cadence from the reference: a 0.5 s cycle at about 5 m/s, which
+            // is four steps a second. 2.5 rad per metre gives 0.51 s at 4.95 m/s;
+            // the old 1.6 gave 0.79 s, a full third slower than the footage.
+            w.phase += speed * dt * 2.5;
             const s = Math.sin(w.phase);
-            set(w.thighL, w.bTL, 'y', s * 28 - (cb * 34 + pb * 0));
-            set(w.thighR, w.bTR, 'y', -s * 28 - (cb * 34 + pb * 0));
+            // the planted foot lands under the body, not out in front of it: the
+            // thigh swing is biased backwards so the forward reach is shorter than
+            // the drive back, which is the thing that makes a run read heavy
+            const bias = 7;
+            set(w.thighL, w.bTL, 'y', s * 28 - bias - (cb * 34 + pb * 0));
+            set(w.thighR, w.bTR, 'y', -s * 28 - bias - (cb * 34 + pb * 0));
             set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 38 + (cb * 46 + pb * 8));
             set(w.calfR, w.bCR, 'z', Math.max(0, s) * 38 + (cb * 46 + pb * 8));
             set(w.armL, w.bAL, 'y', -s * 10 + pb * 42);
             set(w.armR, w.bAR, 'y', s * 10 - pb * 42);
-            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.045 - drop, 0);
+            // body bob from the reference: 7 to 9 percent of body height. 0.126 m on
+            // a 1.8 m body is 7 percent; ours was 0.045, about 2.5 percent, a third
+            // of theirs. The weapon bob is a separate number and stays where it is.
+            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.126 - drop, 0);
         } else {
             // standing: a slow breath, so he is not a statue either
             set(w.thighL, w.bTL, 'y', -(cb * 34)); set(w.thighR, w.bTR, 'y', -(cb * 34));
