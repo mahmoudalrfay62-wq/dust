@@ -414,7 +414,9 @@ export class PlayerMovement extends Script {
 
         if (this.camera) {
             this.camera.setLocalPosition(0, this.eye, 0);
-            this.camera.setEulerAngles(this.pitch + this.kick, 0, this.tilt);
+            // setEulerAngles in this build sets WORLD euler, which wiped the player's
+            // yaw on the camera every frame and froze the picture. Local is what we want.
+            this.camera.setLocalEulerAngles(this.pitch + this.kick, 0, this.tilt);
             const cam = this.camera.camera;
             if (cam) {
                 const sprintAdd = this.state === 'sprint' ? this.sprintFovAdd : 0;
