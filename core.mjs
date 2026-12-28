@@ -982,8 +982,18 @@ export class Game extends Script {
             mv.pitch = Math.atan2(dy, Math.hypot(dx, dz));
         };
         this._hitHold = 2500;
-        aim();
-        setTimeout(() => { aim(); wp.cooldown = 0; wp.reloading = false; wp.tryFire(); }, 90);
+        // the shot reads the camera's world direction, so let the camera catch up
+        // to the new yaw over real frames before pulling the trigger
+        let n = 0;
+        const tick = () => {
+            n++;
+            aim();
+            if (n < 3) { requestAnimationFrame(tick); return; }
+            wp.cooldown = 0;
+            wp.reloading = false;
+            wp.tryFire();
+        };
+        requestAnimationFrame(tick);
         return true;
     }
 
