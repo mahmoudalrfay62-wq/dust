@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v=191';
+import { Sfx } from './sfx.mjs?v=192';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -69,13 +69,22 @@ export class Weapon extends Script {
         this.range = w.range;
         this.reloading = false;
         if (this._reloadTimer) { clearTimeout(this._reloadTimer); this._reloadTimer = null; }
+        // ADS belongs to the gun he was holding. The new one comes up at the hip:
+        // otherwise a swap, a death or a pause leaves him scoped into the next gun.
+        if (this.movement) this.movement.ads = false;
         if (this.onWeaponChange) this.onWeaponChange(w);
     }
 
     // swap to the next gun: he pays for it with a beat where the weapon is down and
     // cannot fire, so switching is a decision and not a free instant
     swapTo(i) {
-        if (this.swapT > 0 || this.reloading) return false;
+        if (this.swapT > 0) return false;
+        if (this.reloading) {
+            // refusing silently reads as a broken button: a short click says the
+            // press landed and the reload is why nothing happened
+            try { if (this.sfx) this.sfx.burst({ dur: 0.05, gain: 0.14, f0: 900, f1: 380, pow: 2 }); } catch (e) { }
+            return false;
+        }
         const next = (i == null ? (this.wi + 1) % this.WEAPONS.length : i);
         if (next === this.wi) return false;
         const w = this.WEAPONS[next];

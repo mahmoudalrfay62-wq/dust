@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=191';
+import { Fx } from './fx.mjs?v=192';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2076,7 +2076,13 @@ export class Game extends Script {
         if (v === this.paused) return;
         const now = performance.now();
         this.paused = v;
-        if (v) { this._pausedAt = now; return; }
+        if (v) {
+            this._pausedAt = now;
+            // the gate takes the thumb off AIM without a touch-up, so the aim has to
+            // be released here or he resumes still scoped
+            if (this.mv) this.mv.ads = false;
+            return;
+        }
         const shift = now - (this._pausedAt || now);
         this._pausedAt = 0;
         // every clock that was running gets its remaining time back
@@ -2167,6 +2173,8 @@ export class Game extends Script {
             }
             this._fall = null;
             this._jolt = null;
+            // he comes back at the hip, never scoped
+            if (this.mv) this.mv.ads = false;
             // the cut holds the view on the killer, so it has to be released with the
             // respawn or he comes back facing the man who shot him for the rest of the match
             this._deathCut = null;
