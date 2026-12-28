@@ -282,8 +282,23 @@ export function initTouchControls(mv, wp, app) {
     // ---------------------------------------------------------------- state
     const tMove = { id: null, ox: 0, oy: 0 };
     const tLook = { id: null, lx: 0, ly: 0 };
-    // rate smoother for the look ramp
-    const lookT = { rate: 0, prev: 0 };
+    // angle chase for the look ramp: target follows the finger, current chases it
+    const lookChase = { tYaw: 0, tPitch: 0, cYaw: 0, cPitch: 0, on: false, last: 0, raf: 0, tau: 0.045 };
+    const chaseTick = () => {
+        const now = performance.now();
+        const dt = Math.max(0, Math.min(0.12, (now - lookChase.last) / 1000));
+        lookChase.last = now;
+        const k = 1 - Math.exp(-dt / lookChase.tau);
+        const dYaw = (lookChase.tYaw - lookChase.cYaw) * k;
+        const dPitch = (lookChase.tPitch - lookChase.cPitch) * k;
+        lookChase.cYaw += dYaw;
+        lookChase.cPitch += dPitch;
+        if (Math.abs(dYaw) > 1e-6) mv.yaw -= dYaw;
+        if (Math.abs(dPitch) > 1e-6) mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - dPitch));
+        const left = Math.abs(lookChase.tYaw - lookChase.cYaw) + Math.abs(lookChase.tPitch - lookChase.cPitch);
+        if (left > 1e-4) lookChase.raf = requestAnimationFrame(chaseTick);
+        else { lookChase.on = false; lookChase.tYaw = lookChase.cYaw; lookChase.tPitch = lookChase.cPitch; }
+    };
 
     const point = (sx, sy) => ({ x: sx, y: sy, w: window.innerWidth, h: window.innerHeight });
 
@@ -314,11 +329,19 @@ export function initTouchControls(mv, wp, app) {
         // so a horizontal drag produced pure pitch and the camera looked dead.
         const dsx = sx - tLook.lx, dsy = sy - tLook.ly;
         tLook.lx = sx; tLook.ly = sy;
-        // The rate ramp was built and measured and it is NOT in: it cost half the
-        // turn on a short drag (100 px turned 9 deg instead of 18) because a gain
-        // below one loses distance for good. Keeping the amount, as instructed.
-        if (mv.lookPixels) mv.lookPixels(dsx, dsy, lookSens);
-        else mv.lookDelta(dsx, dsy);
+        // The finger sets a TARGET angle, exactly as before (100 px is still 18
+        // degrees), and the view chases it with a short time constant. A rate
+        // smoother loses distance; an angle chase cannot, because the current angle
+        // always arrives. That is the CoD ramp on the way in and the hard stop on
+        // the way out, with the same total turn for the same drag.
+        const k2 = mv.lookPixels ? lookSens : (mv.mouseSensitivity || 0.0022);
+        lookChase.tYaw += dsx * k2;
+        lookChase.tPitch += dsy * k2;
+        if (!lookChase.on) {
+            lookChase.on = true;
+            lookChase.last = performance.now();
+            lookChase.raf = requestAnimationFrame(chaseTick);
+        }
     };
 
     const beginMove = (sx, sy, id) => {
