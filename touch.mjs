@@ -170,27 +170,50 @@ export function initTouchControls(mv, wp, app) {
     };
 
     // ---------------------------------------------------------------- surface
-    surface.addEventListener('touchstart', (e) => {
+    // Touch lives on the window in the capture phase. In an in-app browser (the
+    // one that opens a link from a chat) a drag can be taken by the page's own
+    // scrolling before any element under the finger sees it, so the game has to
+    // claim the gesture first. The whole screen turns the view except the
+    // stick's corner and the buttons: one thumb anywhere else is a look drag.
+    const isStickZone = (sx, sy) => sx < window.innerWidth * 0.46 && sy > window.innerHeight * 0.52;
+    const overButton = (sx, sy) => {
+        const el = document.elementFromPoint(sx, sy);
+        // the game's own buttons, plus the HUD buttons that are not part of this
+        // layer: a tap on those must not be swallowed by the look surface
+        return !!(el && el.closest && el.closest('[data-label], #view-toggle, #touch-toggle'));
+    };
+    const onTouchStart = (e) => {
+        let claimed = false;
         for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
-            if (t.clientX < window.innerWidth * 0.46) { if (tMove.id === null) beginMove(t.clientX, t.clientY, t.identifier); }
-            else if (tLook.id === null) beginLook(t.clientX, t.clientY, t.identifier);
+            // a finger on one of the buttons belongs to that button: never
+            // preventDefault it, or the tap never becomes a click
+            if (overButton(t.clientX, t.clientY)) continue;
+            claimed = true;
+            if (isStickZone(t.clientX, t.clientY)) {
+                if (tMove.id === null) beginMove(t.clientX, t.clientY, t.identifier);
+            } else if (tLook.id === null) {
+                beginLook(t.clientX, t.clientY, t.identifier);
+            }
         }
-        e.preventDefault();
-    }, { passive: false });
-    surface.addEventListener('touchmove', (e) => {
+        if (claimed) e.preventDefault();
+    };
+    const onTouchMove = (e) => {
+        let claimed = false;
         for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
-            if (t.identifier === tMove.id) stickAt(t.clientX, t.clientY);
-            else if (t.identifier === tLook.id) lookAt(t.clientX, t.clientY);
+            if (t.identifier === tMove.id) { stickAt(t.clientX, t.clientY); claimed = true; }
+            else if (t.identifier === tLook.id) { lookAt(t.clientX, t.clientY); claimed = true; }
         }
-        e.preventDefault();
-    }, { passive: false });
-    const surfEnd = (e) => {
+        if (claimed) e.preventDefault();
+    };
+    const onTouchEnd = (e) => {
         for (let i = 0; i < e.changedTouches.length; i++) endAll(e.changedTouches[i].identifier);
     };
-    surface.addEventListener('touchend', surfEnd, { passive: true });
-    surface.addEventListener('touchcancel', surfEnd, { passive: true });
+    window.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
+    window.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+    window.addEventListener('touchend', onTouchEnd, { capture: true });
+    window.addEventListener('touchcancel', onTouchEnd, { capture: true });
 
     surface.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'touch') return;
@@ -305,7 +328,9 @@ export function initTouchControls(mv, wp, app) {
     const gear = document.createElement('div');
     gear.textContent = 'SET';
     gear.style.cssText = [
-        'position:fixed', 'z-index:141', 'right:12px', 'top:52px', 'padding:7px 11px',
+        // clear of the HUD buttons: this used to sit exactly on VIEW and ate
+        // every tap meant for it
+        'position:fixed', 'z-index:141', 'right:12px', 'bottom:275px', 'padding:7px 11px',
         'border-radius:8px', 'font:600 11px ui-monospace,monospace', 'letter-spacing:.1em',
         'color:#cfe0f0', 'background:rgba(14,20,28,.62)', 'border:1px solid rgba(150,180,210,.45)',
         'pointer-events:auto'
@@ -345,6 +370,10 @@ export function initTouchControls(mv, wp, app) {
 
     mv.touchMode = true;
     root.removeLayer = () => {
+        window.removeEventListener('touchstart', onTouchStart, { capture: true });
+        window.removeEventListener('touchmove', onTouchMove, { capture: true });
+        window.removeEventListener('touchend', onTouchEnd, { capture: true });
+        window.removeEventListener('touchcancel', onTouchEnd, { capture: true });
         root.remove();
         mv.touchMode = false;
         mv.setTouchMove(0, 0, 0);

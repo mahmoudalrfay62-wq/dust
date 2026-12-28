@@ -77,10 +77,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=53';
-import { PlayerMovement } from './player-movement.mjs?v=53';
-import { Weapon } from './gun.mjs?v=53';
-import { isTouchDevice } from './touch.mjs?v=53';
+import { Game } from './core.mjs?v=59';
+import { PlayerMovement } from './player-movement.mjs?v=59';
+import { Weapon } from './gun.mjs?v=59';
+import { isTouchDevice } from './touch.mjs?v=59';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -199,6 +199,19 @@ viewBtn.addEventListener('click', (e) => {
   setTimeout(syncViewBtn, 60);
 }, true);
 setInterval(syncViewBtn, 500);
+
+// In an in-app browser a tap on a HUD button does not always become a click,
+// and this one has to work on his phone. Fire the action from touchend itself
+// and cancel the synthetic click so it cannot fire twice.
+for (const id of ['view-toggle', 'touch-toggle']) {
+  const el = document.getElementById(id);
+  if (!el) continue;
+  el.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    el.click();
+  }, { passive: false });
+}
 
 const loadEl = document.getElementById('load');
 const loadTick = setInterval(() => {

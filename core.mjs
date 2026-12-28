@@ -950,7 +950,21 @@ export class Game extends Script {
                 box: { min: new Vec3(spots[i][0] - 0.45, baseY + 0.15, spots[i][1] - 0.45),
                        max: new Vec3(spots[i][0] + 0.45, baseY + 1.85, spots[i][1] + 0.45) }
             };
-            const bot = { holder, body, flash, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0 };
+            // the rig ships with no animation clips, so the walk is procedural:
+            // the legs swing from the distance he has actually travelled, which
+            // is what stops him gliding across the snow like a statue
+            const bones = {};
+            const indexBones = (e) => { bones[e.name] = e; e.children.forEach(indexBones); };
+            indexBones(body);
+            const boneOf = (re) => { const k = Object.keys(bones).find((n) => re.test(n)); return k ? bones[k] : null; };
+            const snap = (e) => { if (!e) return null; const a = e.getLocalEulerAngles(); return { x: a.x, y: a.y, z: a.z }; };
+            const thighL = boneOf(/Bip01_L_Thigh/), thighR = boneOf(/Bip01_R_Thigh/);
+            const calfL = boneOf(/Bip01_L_Calf/), calfR = boneOf(/Bip01_R_Calf/);
+            const armL = boneOf(/Bip01_L_UpperArm/), armR = boneOf(/Bip01_R_UpperArm/);
+            const walk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR,
+                bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR),
+                bAL: snap(armL), bAR: snap(armR) };
+            const bot = { holder, body, flash, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk };
             t.onDeath = () => {
                 t.dead = true;
                 holder.enabled = false;
@@ -1047,11 +1061,14 @@ export class Game extends Script {
             const dx = p.x - hp.x, dz = p.z - hp.z;
             const d = Math.hypot(dx, dz) || 1;
             const hold = b.holdDist || 11;
+            let moved = 0;
             if (d > hold) {
                 const speed = now < (this._botsQuiet || 0) ? 1.5 : 2.1;
                 const step = Math.min(speed * dt, d - hold);
                 b.holder.setPosition(hp.x + (dx / d) * step, baseY, hp.z + (dz / d) * step);
+                moved = step;
             }
+            this.animateBotWalk(b, moved, baseY);
             // face him
             b.holder.setEulerAngles(0, Math.atan2(dx, dz) * 180 / Math.PI + 180, 0);
             // hit box follows the body
@@ -1078,6 +1095,47 @@ export class Game extends Script {
                 }
             }
         }
+    }
+
+    // The walk cycle: thighs swing opposite each other, the knee only bends one
+    // way, the arms counter-swing and the body bobs on each step. Driven by
+    // distance travelled, so a bot that is standing still does not walk on the spot.
+    animateBotWalk(b, moved, baseY) {
+        const w = b.walk;
+        if (!w) return;
+        if (moved <= 0) {
+            // standing: legs back to rest, a slow breath so he is not a statue
+            const t = performance.now() / 1000;
+            const set0 = (bone, base) => { if (bone && base) bone.setLocalEulerAngles(base.x, base.y, base.z); };
+            set0(w.thighL, w.bTL); set0(w.thighR, w.bTR); set0(w.calfL, w.bCL); set0(w.calfR, w.bCR);
+            set0(w.armL, w.bAL); set0(w.armR, w.bAR);
+            if (b.body) b.body.setLocalEulerAngles(-90, 180, 0);
+            const p0 = b.holder.getPosition();
+            b.holder.setPosition(p0.x, baseY + Math.sin(t * 1.1) * 0.008, p0.z);
+            return;
+        }
+        w.phase += moved * 4.4;
+        const s = Math.sin(w.phase);
+        // measured on this rig: the thigh swings about its local Y and the knee
+        // bends about its local Z. X is the twist axis and does nothing visible.
+        const set = (bone, base, ax, v) => {
+            if (!bone || !base) return;
+            const a = { x: base.x, y: base.y, z: base.z };
+            a[ax] = base[ax] + v;
+            bone.setLocalEulerAngles(a.x, a.y, a.z);
+        };
+        set(w.thighL, w.bTL, 'y', s * 30);
+        set(w.thighR, w.bTR, 'y', -s * 30);
+        set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 40);
+        set(w.calfR, w.bCR, 'z', Math.max(0, s) * 40);
+        set(w.armL, w.bAL, 'y', -s * 14);
+        set(w.armR, w.bAR, 'y', s * 14);
+        // shoulders roll with the stride and the body rises on each step: from
+        // the front, that sway is what reads as walking rather than gliding
+        if (b.body) b.body.setLocalEulerAngles(-90, 180, s * 2.6);
+        const p = b.holder.getPosition();
+        const bob = Math.abs(Math.sin(w.phase)) * 0.045;
+        b.holder.setPosition(p.x, baseY + bob, p.z);
     }
 
     // ------------------------------------------------------------- hud
