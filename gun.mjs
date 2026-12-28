@@ -345,7 +345,7 @@ export class Weapon extends Script {
         if (!bestTarget) {
             // loud enough to read on a phone: the main puff, plus a small fast one
             // that shoots up out of the hit point and is gone in a blink
-            this._puff('impact', hit, { pool: 8, from: 0.10, to: 0.38, alpha: 0.62, life: 0.30, rise: 0.35 });
+            this._puff('impact', hit, { pool: 8, from: 0.10, to: 0.50, alpha: 0.62, life: 0.35, rise: 0.40 });
             this._puff('spark', hit, { pool: 8, from: 0.05, to: 0.16, alpha: 0.5, life: 0.16, rise: 1.4 });
         }
         if (bestTarget) {
