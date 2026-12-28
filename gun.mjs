@@ -165,6 +165,8 @@ export class Weapon extends Script {
 
     setWorld(targets, solids) { this.targets = targets; this.solids = solids; }
 
+    setVoxelWorld(vw) { this.voxel = vw; }
+
     reload() {
         if (this.reloading || this.ammo === this.magazine) return;
         this.reloading = true;
@@ -283,9 +285,14 @@ export class Weapon extends Script {
             const t = this._rayAabb(origin, dir, tg.box);
             if (t > 0 && t < bestT) { bestT = t; bestTarget = tg; }
         }
-        for (let i = 0; i < this.solids.length; i++) {
-            const t = this._rayAabb(origin, dir, this.solids[i]);
-            if (t > 0 && t < bestT) { bestT = t; bestTarget = null; }
+        if (this.voxel) {
+            const tSolid = this.voxel.raycast(origin, dir, 150);
+            if (tSolid > 0 && tSolid < bestT) { bestT = tSolid; bestTarget = null; }
+        } else {
+            for (let i = 0; i < this.solids.length; i++) {
+                const t = this._rayAabb(origin, dir, this.solids[i]);
+                if (t > 0 && t < bestT) { bestT = t; bestTarget = null; }
+            }
         }
         const hit = new Vec3(origin.x + dir.x * bestT, origin.y + dir.y * bestT, origin.z + dir.z * bestT);
         this.spawnTracer(hit);

@@ -18,7 +18,9 @@
 //   targets   - replaces the red target plates.
 
 export const ASSET_SLOTS = {
-    viewmodel: null,   // e.g. { url: './assets/rifle.glb', scale: 1, position: [0.2, -0.18, -0.35], rotation: [0, 0, 0] }
+    // the map replaces the blockout arena entirely; scale 1 assumes metres
+    map: { url: './assets/coverfire_map.glb', scale: 1, vox: './assets/map.vox' },
+    viewmodel: null,   // procedural rifle until the Fennec viewmodel is oriented
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],
@@ -52,7 +54,7 @@ export function loadModel(app, url, opts) {
 export function loadSlots(app, slots, onLoaded) {
     const jobs = [];
     if (slots.viewmodel && slots.viewmodel.url) {
-        jobs.push(loadModel(app, slots.viewmodel.url, { name: 'ViewmodelModel' })
+        jobs.push(loadModel(app, slots.viewmodel.url, Object.assign({ name: 'ViewmodelModel' }, slots.viewmodel))
             .then((e) => onLoaded('viewmodel', e))
             .catch((e) => console.warn('viewmodel slot failed, keeping procedural rifle:', e.message)));
     }

@@ -90,6 +90,9 @@ export class PlayerMovement extends Script {
         this.touchMoveX = 0;
         this.touchMoveY = 0;
         this.touchSprint = false;
+        this.groundY = 0;
+        this.voxel = null;
+        this.radius = 0.42;
         this.time = 0;
 
         const dom = this.app.graphicsDevice.canvas;
@@ -123,11 +126,31 @@ export class PlayerMovement extends Script {
         window.addEventListener('contextmenu', this._onContext);
         document.addEventListener('pointerlockchange', this._onLockChange);
 
-        this.entity.setPosition(0, 0, 0);
+        this.entity.setPosition(0, this.groundY, 0);
         this._applyCamera(0);
     }
 
     setCamera(entity) { this.camera = entity; }
+
+    setGroundY(y) { this.groundY = y; }
+
+    setVoxelWorld(vw) { this.voxel = vw; }
+
+    // capsule test against the voxel grid: a ring of points at knee, waist and chest
+    blocked(x, y, z) {
+        const vw = this.voxel;
+        if (!vw) return false;
+        const r = this.radius;
+        const hs = [y + 0.18, y + 0.85, y + 1.55];
+        for (let h = 0; h < hs.length; h++) {
+            if (vw.blocks(x, hs[h], z, y)) return true;
+            for (let a = 0; a < 8; a++) {
+                const ang = (a * Math.PI) / 4;
+                if (vw.blocks(x + Math.cos(ang) * r, hs[h], z + Math.sin(ang) * r, y)) return true;
+            }
+        }
+        return false;
+    }
 
     // touch input: x = strafe (-1..1), y = forward (1 = forward), mag = stick deflection
     setTouchMove(x, y, mag) {
@@ -238,9 +261,38 @@ export class PlayerMovement extends Script {
         // gravity + integration
         this.vel.y -= this.gravity * dt;
         const pos = this.entity.getPosition();
+
+        if (this.voxel) {
+            // voxel path: axis-separated moves so he slides along walls instead of sticking
+            let nx = pos.x + this.vel.x * dt;
+            let nz = pos.z + this.vel.z * dt;
+            if (this.blocked(nx, pos.y, pos.z)) { nx = pos.x; this.vel.x *= 0.2; }
+            if (this.blocked(nx, pos.y, nz)) { nz = pos.z; this.vel.z *= 0.2; }
+
+            let ny = pos.y + this.vel.y * dt;
+            const ground = this.voxel.floorAt(nx, pos.y + 0.6, nz, 4);
+            if (this.vel.y <= 0 && isFinite(ground) && ny <= ground + 0.02) {
+                ny = ground;
+                this.vel.y = 0;
+                if (!this.onGround) this.state = 'ground';
+                this.onGround = true;
+            } else if (this.vel.y > 0 && this.blocked(nx, ny + 0.05, nz)) {
+                ny = pos.y;
+                this.vel.y = 0;
+            } else {
+                this.onGround = false;
+            }
+
+            this.entity.setPosition(nx, ny, nz);
+            this.speed = Math.hypot(this.vel.x, this.vel.z);
+            this._applyCamera(dt, strafing, fx);
+            return;
+        }
+
         const next = new Vec3(pos.x + this.vel.x * dt, pos.y + this.vel.y * dt, pos.z + this.vel.z * dt);
-        if (next.y <= 0) { next.y = 0; this.vel.y = 0; if (!this.onGround) this.state = 'ground'; this.onGround = true; }
-        else if (next.y > 0.02) this.onGround = false;
+        const gy = this.groundY;
+        if (next.y <= gy) { next.y = gy; this.vel.y = 0; if (!this.onGround) this.state = 'ground'; this.onGround = true; }
+        else if (next.y > gy + 0.02) this.onGround = false;
 
         this._resolve(next);
 
@@ -266,7 +318,10 @@ export class PlayerMovement extends Script {
                 p.x = cx + (dx / d) * r;
                 p.z = cz + (dz / d) * r;
             } else {
-                // inside the box: push out on the shallowest axis
+                // inside the box: push out on the shallowest axis, but never fling the
+                // player across a big building he was spawned inside
+                const spanX = b.max.x - b.min.x, spanZ = b.max.z - b.min.z;
+                if (Math.max(spanX, spanZ) > 4) continue;
                 const left = p.x - b.min.x, right = b.max.x - p.x;
                 const back = p.z - b.min.z, front = b.max.z - p.z;
                 const m = Math.min(left, right, back, front);

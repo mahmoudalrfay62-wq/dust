@@ -1,14 +1,17 @@
 import { Script, Vec3, Vec2, Color, Entity, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
-import { ASSET_SLOTS, loadSlots } from './asset-loader.mjs';
+import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
+import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
-// the whole test arena, the player rig, the weapon and the HUD at runtime:
-//   World  -> lights, ground, walls, cover, targets
-//   Player -> playerMovement (kinematic controller) + Camera -> weapon (viewmodel + hitscan)
-// The arena hands its box colliders to the controller and its target boxes to the weapon.
+// the world, the player rig, the weapon and the HUD at runtime.
+//
+// If ASSET_SLOTS.map has a url, the real map replaces the blockout: it is loaded,
+// its mesh bounds become solid cover for the player and for bullets, the floor
+// height comes from its own bounds, and the spawn is chosen on clear ground.
+// Without a map the blockout arena below is built instead.
 
 export class Game extends Script {
     static scriptName = 'game';
@@ -27,57 +30,27 @@ export class Game extends Script {
         this.score = 0;
         this.kills = 0;
         this.lastShotAt = 0;
+        this.groundY = 0;
+        this.mapSlot = ASSET_SLOTS.map || null;
+        this.usingMap = !!(this.mapSlot && this.mapSlot.url);
 
-        this.app.scene.ambientLight = new Color(0.28, 0.30, 0.34);
+        this.app.scene.ambientLight = new Color(0.34, 0.37, 0.42);
         this.app.scene.fog.type = 'linear';
-        this.app.scene.fog.color = new Color(0.63, 0.69, 0.76);
-        this.app.scene.fog.start = 90;
-        this.app.scene.fog.end = 220;
+        this.app.scene.fog.color = new Color(0.66, 0.72, 0.79);
+        this.app.scene.fog.start = 120;
+        this.app.scene.fog.end = 420;
 
-        this.buildWorld();
+        this.world = new Entity('World');
+        this.app.root.addChild(this.world);
+
+        this.buildLights();
+        if (!this.usingMap) this.buildBlockout();
         this.buildTargets();
         this.buildPlayer();
         this.buildHud();
         this.initTouch();
         this.applyAssetSlots();
-    }
-
-    initTouch() {
-        if (!isTouchDevice()) return;
-        this.touch = initTouchControls(this.mv, this.wp, this.app);
-        if (this.hud && this.hud.hint) this.hud.hint.style.display = 'none';
-        if (this.hud && this.hud.ammo) {
-            this.hud.ammo.style.bottom = '172px';
-            this.hud.ammo.style.right = '26px';
-            this.hud.ammo.style.fontSize = '22px';
-        }
-    }
-
-    // Drop a .glb into asset-loader.mjs and it lands here: viewmodel replaces the
-    // procedural rifle, props become solid cover, targets replace the plates.
-    applyAssetSlots() {
-        loadSlots(this.app, ASSET_SLOTS, (kind, entity, opts) => {
-            if (kind === 'viewmodel') {
-                if (this.wp) this.wp.attachModel(entity);
-            } else if (kind === 'prop' && opts) {
-                const p = opts.position || [0, 0, 0];
-                const s = opts.scale || 1;
-                const sx = Array.isArray(s) ? s[0] : s, sy = Array.isArray(s) ? s[1] : s, sz = Array.isArray(s) ? s[2] : s;
-                const b = {
-                    min: new Vec3(p[0] - sx / 2, p[1] - sy / 2, p[2] - sz / 2),
-                    max: new Vec3(p[0] + sx / 2, p[1] + sy / 2, p[2] + sz / 2)
-                };
-                this.solids.push(b); this.colliders.push(b);
-            } else if (kind === 'targets') {
-                for (const t of this.targets) {
-                    if (t.entity.render) t.entity.render.enabled = false;
-                    const m = entity.clone();
-                    m.setPosition(t.entity.getPosition());
-                    this.world.addChild(m);
-                    t.model = m;
-                }
-            }
-        });
+        if (this.usingMap) this.loadMap();
     }
 
     // ------------------------------------------------------------- helpers
@@ -132,22 +105,22 @@ export class Game extends Script {
         return tex;
     }
 
-    // ------------------------------------------------------------- world
-    buildWorld() {
-        const world = new Entity('World');
-        this.app.root.addChild(world);
-        this.world = world;
-
+    // ------------------------------------------------------------- lights
+    buildLights() {
         const sun = new Entity('Sun');
-        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.96, 0.88), intensity: 1.35, castShadows: false });
-        sun.setEulerAngles(48, 34, 0);
-        world.addChild(sun);
+        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.97, 0.92), intensity: 1.25, castShadows: false });
+        sun.setEulerAngles(52, 38, 0);
+        this.world.addChild(sun);
 
         const fill = new Entity('Fill');
-        fill.addComponent('light', { type: 'directional', color: new Color(0.55, 0.66, 0.85), intensity: 0.45, castShadows: false });
-        fill.setEulerAngles(-30, -140, 0);
-        world.addChild(fill);
+        fill.addComponent('light', { type: 'directional', color: new Color(0.58, 0.68, 0.86), intensity: 0.45, castShadows: false });
+        fill.setEulerAngles(-28, -140, 0);
+        this.world.addChild(fill);
+    }
 
+    // ------------------------------------------------------------- blockout
+    buildBlockout() {
+        const world = this.world;
         const tex = this.concreteTexture();
         const groundMat = this.mat(new Color(0.82, 0.84, 0.86), { map: tex, tile: this.arenaSize / 2.2, metalness: 0.05, gloss: 0.2 });
         const ground = new Entity('Ground');
@@ -166,11 +139,6 @@ export class Game extends Script {
         this.box(world, 'WallE', [h, wallH / 2, 0], [1.2, wallH, this.arenaSize], wallMat);
         this.box(world, 'WallW', [-h, wallH / 2, 0], [1.2, wallH, this.arenaSize], wallMat);
 
-        // a lit back wall so the arena reads in screenshots
-        const backdrop = this.box(world, 'Backdrop', [0, 3.2, -h + 0.9], [this.arenaSize - 3, 6, 0.2], this.mat(new Color(0.20, 0.23, 0.27)), { solid: false });
-        backdrop.entity.render.material.emissive = new Color(0.05, 0.06, 0.08);
-
-        // cover: crates, barriers, pillars. Deliberately arranged so a slide has room.
         const crateMat = this.mat(new Color(0.30, 0.33, 0.30), { metalness: 0.05, gloss: 0.3 });
         const crates = [
             [-9, 0.9, -12, 1.8], [-9, 2.7, -12, 1.8],
@@ -190,19 +158,239 @@ export class Game extends Script {
             this.box(world, 'Pillar', [p[0], 4, p[1]], [2.4, 8, 2.4], pillarMat);
         }
 
-        // low barriers: the thing you slide behind
         const barrierMat = this.mat(new Color(0.55, 0.57, 0.50), { metalness: 0.1, gloss: 0.3 });
         for (const b of [[-11, 0.6, 1, 6, 1.2, 1.0], [11, 0.6, -7, 5, 1.2, 1.0], [-18, 0.6, -6, 1.0, 1.2, 8], [18, 0.6, -14, 1.0, 1.2, 6]]) {
             this.box(world, 'Barrier', [b[0], b[1], b[2]], [b[3], b[4], b[5]], barrierMat);
         }
 
-        // painted start line so movement is legible in a still
         this.box(world, 'StartLine', [0, 0.02, 6], [10, 0.04, 0.35], accentMat, { solid: false });
+    }
+
+    // ------------------------------------------------------------- real map
+    loadMap() {
+        loadModel(this.app, this.mapSlot.url, {
+            name: 'Map',
+            scale: this.mapSlot.scale || 1,
+            position: this.mapSlot.position || [0, 0, 0],
+            rotation: this.mapSlot.rotation,
+            parent: this.world
+        }).then((entity) => {
+            this.mapEntity = entity;
+            // give the renderer two frames to compute world bounds before measuring
+            let frames = 0;
+            const wait = () => {
+                frames++;
+                if (frames < 3) { this.app.once('frameend', wait); return; }
+                this.buildMapWorld(entity);
+            };
+            this.app.once('frameend', wait);
+        }).catch((e) => {
+            console.warn('map failed to load, keeping the blockout:', e && e.message);
+            this.usingMap = false;
+            this.buildBlockout();
+        });
+    }
+
+    buildMapWorld(entity) {
+        const t0 = performance.now();
+        const url = this.mapSlot.vox || './assets/map.vox';
+        return VoxelWorld.load(url).then((vw) => this.applyVoxelWorld(vw, t0)).catch((e) => {
+            console.warn('voxel load failed, keeping the blockout:', e && e.message);
+            this.usingMap = false;
+            this.buildBlockout();
+        });
+    }
+
+    applyVoxelWorld(vw, t0) {
+        this.voxel = vw;
+        this.mv.setVoxelWorld(vw);
+        this.wp.setVoxelWorld(vw);
+
+        // find a spawn: a column with floor under it and 1.9 m of clear air above
+        // a spawn needs room to move: 2.2 m of clear air in every direction, not just
+        // enough to stand, otherwise he starts nose-first into a silo
+        const clear = (x, z) => {
+            const floor = vw.floorAt(x, vw.maxY, z, vw.maxY - vw.minY);
+            if (!isFinite(floor)) return null;
+            const hs = [0.4, 1.2, 1.75];
+            for (let h = 0; h < hs.length; h++) if (vw.isSolid(x, floor + hs[h], z)) return null;
+            for (const r of [0.6, 1.2, 1.8, 2.2]) {
+                for (let a = 0; a < 12; a++) {
+                    const ang = (a * Math.PI) / 6;
+                    const px = x + Math.cos(ang) * r, pz = z + Math.sin(ang) * r;
+                    if (vw.blocks(px, floor + 0.4, pz, floor) || vw.blocks(px, floor + 1.2, pz, floor)) return null;
+                }
+            }
+            return floor;
+        };
+        const cx = (vw.minX + vw.maxX) / 2, cz = (vw.minZ + vw.maxZ) / 2;
+        // collect every standable spot, then take the most common floor level: that is
+        // the yard itself, not a catwalk or a container roof
+        const spots = [];
+        const heights = new Map();
+        for (let x = vw.minX + 6; x <= vw.maxX - 6; x += 2) {
+            for (let z = vw.minZ + 6; z <= vw.maxZ - 6; z += 2) {
+                const f = clear(x, z);
+                if (f === null) continue;
+                spots.push({ x, z, f });
+                heights.set(f, (heights.get(f) || 0) + 1);
+            }
+        }
+        let yardLevel = 0, bestCount = -1;
+        heights.forEach((count, level) => { if (count > bestCount) { bestCount = count; yardLevel = level; } });
+        let spawn = null, floorY = yardLevel;
+        let bestD = Infinity;
+        for (const s of spots) {
+            if (Math.abs(s.f - yardLevel) > 0.3) continue;
+            const d = Math.hypot(s.x - cx, s.z - cz);
+            if (d < bestD) { bestD = d; spawn = { x: s.x, z: s.z }; floorY = s.f; }
+        }
+        this.spawnSpots = spots.length;
+        if (this.mapSlot.spawn) { spawn = { x: this.mapSlot.spawn[0], z: this.mapSlot.spawn[1] }; }
+        if (!spawn) { spawn = { x: cx, z: cz }; }
+        if (this.mapSlot.floorY !== undefined) floorY = this.mapSlot.floorY;
+
+        this.spawn = spawn;
+        this.groundY = floorY;
+        this.player.setPosition(spawn.x, floorY + 0.05, spawn.z);
+        this.mv.setGroundY(floorY);
+        this.mv.vel.set(0, 0, 0);
+        this.placeTargets(spawn, floorY);
+        if (this.hud && this.hud.state) this.hud.state.textContent = 'map ready';
+        console.log('voxel', vw.nx + 'x' + vw.ny + 'x' + vw.nz, 'tris', vw.triangles,
+            'cell', vw.cell, 'built in', Math.round(performance.now() - t0) + 'ms',
+            'floor', floorY.toFixed(2), 'spawn', spawn.x.toFixed(1), spawn.z.toFixed(1));
+    }
+
+    buildMapColliders(entity) {
+        const boxes = [];
+        const scale = new Vec3();
+        const center = new Vec3();
+        const renders = entity.findComponents('render');
+        for (let i = 0; i < renders.length; i++) {
+            const r = renders[i];
+            for (let m = 0; m < r.meshInstances.length; m++) {
+                const mi = r.meshInstances[m];
+                if (!mi || !mi.aabb) continue;
+                // mi.aabb is already in world space
+                const hx = mi.aabb.halfExtents.x;
+                const hy = mi.aabb.halfExtents.y;
+                const hz = mi.aabb.halfExtents.z;
+                center.copy(mi.aabb.center);
+                if (hy < 0.25 || (hx < 0.25 && hz < 0.25)) continue;      // railings, wires, clutter
+                boxes.push({
+                    min: new Vec3(center.x - hx, center.y - hy, center.z - hz),
+                    max: new Vec3(center.x + hx, center.y + hy, center.z + hz),
+                    vol: (hx * 2) * (hy * 2) * (hz * 2)
+                });
+            }
+        }
+        // overall bounds: floor height and the playable footprint
+        let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const b of boxes) {
+            minX = Math.min(minX, b.min.x); maxX = Math.max(maxX, b.max.x);
+            minZ = Math.min(minZ, b.min.z); maxZ = Math.max(maxZ, b.max.z);
+            minY = Math.min(minY, b.min.y); maxY = Math.max(maxY, b.max.y);
+        }
+        if (!isFinite(minY)) { this.buildBlockout(); return; }
+
+        // the ground and the mountain ring are huge: anything spanning most of the map is scenery
+        const spanX = maxX - minX, spanZ = maxZ - minZ;
+        const kept = boxes.filter((b) => {
+            const sx = b.max.x - b.min.x, sz = b.max.z - b.min.z;
+            return !(sx > spanX * 0.8 && sz > spanZ * 0.8);
+        });
+        kept.sort((a, b) => b.vol - a.vol);
+        const cap = 240;
+        const use = kept.slice(0, cap);
+
+        this.solids.length = 0;
+        this.colliders.length = 0;
+        for (const b of use) {
+            this.solids.push(b);
+            this.colliders.push(b);
+        }
+
+        // the yard floor: the top of the largest flat slab near the middle of the map
+        const midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
+        // floor = the top of the biggest slab that actually sits under the middle of
+        // the map, so we stand on the yard and not on a container roof
+        let floorY = 0, floorArea = 0;
+        let yard = null;
+        for (const b of boxes) {
+            const sx = b.max.x - b.min.x, sz = b.max.z - b.min.z;
+            const area = sx * sz;
+            if (area < 200) continue;
+            if (b.max.y < -8 || b.max.y > 8) continue;
+            if (sx > spanX * 0.7 && sz > spanZ * 0.7) continue;   // the terrain shell, not the yard
+            if (area > floorArea) { floorArea = area; floorY = b.max.y; yard = b; }
+        }
+        // an explicit floor/spawn in the slot always wins: every map is different
+        if (this.mapSlot.floorY !== undefined) floorY = this.mapSlot.floorY;
+        this.groundY = floorY;
+        this.mapBounds = { minX, maxX, minZ, maxZ, minY, maxY };
+
+        // spawn on clear ground: walk a coarse grid from the middle of the map
+        const cx = yard ? (yard.min.x + yard.max.x) / 2 : (minX + maxX) / 2;
+        const cz = yard ? (yard.min.z + yard.max.z) / 2 : (minZ + maxZ) / 2;
+        let spawn = null;
+        const step = 3;
+        const free = (x, z) => {
+            const r = 2.2;
+            for (let i = 0; i < use.length; i++) {
+                const b = use[i];
+                if (b.max.y <= floorY + 0.4) continue;                 // walkable ground
+                if (b.min.y >= floorY + 1.9) continue;                 // overhead: catwalks, bridges
+                const dx = Math.max(b.min.x - x, 0, x - b.max.x);
+                const dz = Math.max(b.min.z - z, 0, z - b.max.z);
+                if (dx * dx + dz * dz < r * r) return false;
+            }
+            return true;
+        };
+        for (let ring = 0; ring < 24 && !spawn; ring++) {
+            for (let a = 0; a < 16 && !spawn; a++) {
+                const ang = (a / 16) * Math.PI * 2;
+                const x = cx + Math.cos(ang) * ring * step;
+                const z = cz + Math.sin(ang) * ring * step;
+                if (x < minX + 4 || x > maxX - 4 || z < minZ + 4 || z > maxZ - 4) continue;
+                if (yard && (x < yard.min.x + 3 || x > yard.max.x - 3 || z < yard.min.z + 3 || z > yard.max.z - 3)) continue;
+                if (free(x, z)) spawn = { x, z };
+            }
+        }
+        if (!spawn) spawn = { x: cx, z: cz };
+        if (this.mapSlot.spawn) spawn = { x: this.mapSlot.spawn[0], z: this.mapSlot.spawn[1] };
+
+        this.spawn = spawn;
+        this.player.setPosition(spawn.x, floorY + 0.05, spawn.z);
+        this.mv.setGroundY(floorY);
+        this.mv.vel.set(0, 0, 0);
+        this.placeTargets(spawn, floorY);
+
+        if (this.hud && this.hud.state) this.hud.state.textContent = 'map loaded';
+        console.log('map colliders', use.length, 'of', boxes.length, 'floor', minY.toFixed(2), 'spawn', spawn.x.toFixed(1), spawn.z.toFixed(1));
+    }
+
+    placeTargets(spawn, floorY) {
+        // a fan of plates down range from the spawn, on whatever clear ground is there
+        const spots = [];
+        for (let i = 0; i < this.targets.length; i++) {
+            const row = i % 3;
+            const col = Math.floor(i / 3);
+            const dist = 12 + col * 6;
+            const spread = (row - 1) * 6;
+            spots.push([spawn.x + spread, floorY + 1.4, spawn.z - dist]);
+        }
+        for (let i = 0; i < this.targets.length; i++) {
+            const t = this.targets[i];
+            const s = spots[i];
+            t.entity.setPosition(s[0], s[1], s[2]);
+            t.box.min.set(s[0] - 0.55, s[1] - 0.75, s[2] - 0.18);
+            t.box.max.set(s[0] + 0.55, s[1] + 0.75, s[2] + 0.18);
+        }
     }
 
     // ------------------------------------------------------------- targets
     buildTargets() {
-        const world = this.world;
         const plateMat = this.mat(new Color(0.62, 0.16, 0.14), { metalness: 0.25, gloss: 0.55 });
         const pedestalMat = this.mat(new Color(0.25, 0.27, 0.29), { metalness: 0.3, gloss: 0.4 });
         const spots = [
@@ -210,22 +398,21 @@ export class Game extends Script {
             [-18, -8], [18, -8],
             [-10, 12], [10, 12], [0, 16]
         ];
-        for (let i = 0; i < Math.min(this.targetCount, spots.length); i++) {
-            const s = spots[i];
-            const ped = this.box(world, 'Pedestal' + i, [s[0], 0.5, s[1]], [0.9, 1.0, 0.9], pedestalMat);
+        for (let i = 0; i < this.targetCount; i++) {
+            const s = spots[i % spots.length];
+            if (!this.usingMap) this.box(this.world, 'Pedestal' + i, [s[0], 0.5, s[1]], [0.9, 1.0, 0.9], pedestalMat);
             const plate = new Entity('Target' + i);
             plate.addComponent('render', { type: 'box', material: plateMat.clone(), castShadows: false });
             plate.setPosition(s[0], 1.75, s[1]);
             plate.setLocalScale(1.1, 1.5, 0.35);
-            world.addChild(plate);
+            this.world.addChild(plate);
             const box = {
                 min: new Vec3(s[0] - 0.55, 1.0, s[1] - 0.18),
                 max: new Vec3(s[0] + 0.55, 2.5, s[1] + 0.18)
             };
             const t = {
                 entity: plate, box, hp: 100, dead: false, flash: 0,
-                baseColor: new Color(0.62, 0.16, 0.14), home: plate.getPosition().clone(),
-                onDeath: null
+                baseColor: new Color(0.62, 0.16, 0.14)
             };
             t.onDeath = () => {
                 t.dead = true;
@@ -235,11 +422,10 @@ export class Game extends Script {
                 this.updateHud();
                 setTimeout(() => {
                     t.hp = 100; t.dead = false; t.entity.enabled = true;
-                    t.entity.render.material.diffuse = t.baseColor.clone();
+                    if (t.entity.render) t.entity.render.material.diffuse = t.baseColor.clone();
                 }, this.targetRespawn * 1000);
             };
             this.targets.push(t);
-            void ped;
         }
     }
 
@@ -252,10 +438,10 @@ export class Game extends Script {
 
         const camera = new Entity('Camera');
         camera.addComponent('camera', {
-            clearColor: new Color(0.62, 0.70, 0.80),
+            clearColor: new Color(0.66, 0.73, 0.82),
             fov: 78,
             nearClip: 0.05,
-            farClip: 260
+            farClip: 600
         });
         camera.setLocalPosition(0, 1.68, 0);
         player.addChild(camera);
@@ -271,9 +457,43 @@ export class Game extends Script {
         this.wp.setMovement(this.mv);
         this.wp.setWorld(this.targets, this.solids);
         this.wp.onShot = () => { this.lastShotAt = performance.now(); this.updateHud(); };
+    }
 
-        // invisible body so the shadow/position reads; kept out of the way
-        void this.colliders.length;
+    // ------------------------------------------------------------- asset slots
+    initTouch() {
+        if (!isTouchDevice()) return;
+        this.touch = initTouchControls(this.mv, this.wp, this.app);
+        if (this.hud && this.hud.hint) this.hud.hint.style.display = 'none';
+        if (this.hud && this.hud.ammo) {
+            this.hud.ammo.style.bottom = '172px';
+            this.hud.ammo.style.right = '26px';
+            this.hud.ammo.style.fontSize = '22px';
+        }
+    }
+
+    applyAssetSlots() {
+        loadSlots(this.app, ASSET_SLOTS, (kind, entity, opts) => {
+            if (kind === 'viewmodel') {
+                if (this.wp) this.wp.attachModel(entity);
+            } else if (kind === 'prop' && opts) {
+                const p = opts.position || [0, 0, 0];
+                const s = opts.scale || 1;
+                const sx = Array.isArray(s) ? s[0] : s, sy = Array.isArray(s) ? s[1] : s, sz = Array.isArray(s) ? s[2] : s;
+                const b = {
+                    min: new Vec3(p[0] - sx / 2, p[1] - sy / 2, p[2] - sz / 2),
+                    max: new Vec3(p[0] + sx / 2, p[1] + sy / 2, p[2] + sz / 2)
+                };
+                this.solids.push(b); this.colliders.push(b);
+            } else if (kind === 'targets') {
+                for (const t of this.targets) {
+                    if (t.entity.render) t.entity.render.enabled = false;
+                    const m = entity.clone();
+                    m.setPosition(t.entity.getPosition());
+                    this.world.addChild(m);
+                    t.model = m;
+                }
+            }
+        });
     }
 
     // ------------------------------------------------------------- hud
@@ -321,7 +541,6 @@ export class Game extends Script {
             if (this.hud.speed) this.hud.speed.textContent = mv.speed.toFixed(1) + ' m/s';
             if (this.hud.hint) this.hud.hint.style.opacity = document.pointerLockElement ? '0' : '0.9';
         }
-        // target hit flash
         for (let i = 0; i < this.targets.length; i++) {
             const t = this.targets[i];
             if (t.flash > 0) {
