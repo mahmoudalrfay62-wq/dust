@@ -355,6 +355,16 @@ export class Game extends Script {
             slot.mat.opacity = a;
             slot.e.enabled = true;
         };
+        // the prop quads are built the moment the map lands, before the voxel
+        // floor is known, so their height is corrected here every frame
+        if (this._propShadows && this._propShadows.length) {
+            const py = (this.groundY || 0) + 0.08;
+            for (let i = 0; i < this._propShadows.length; i++) {
+                const sp = this._propShadows[i];
+                const q = sp.e.getPosition();
+                sp.e.setPosition(q.x, py, q.z);
+            }
+        }
         place(this._contact.player, this.player, 0.9);
         const bots = this._bots || [];
         for (let i = 0; i < bots.length; i++) {
