@@ -321,6 +321,8 @@ export class Game extends Script {
 
     // ------------------------------------------------------------- blockout
     buildBlockout() {
+        // the fallback world: mark the map ready too, or the title card never lifts
+        this.mapReady = true;
         const world = this.world;
         const tex = this.concreteTexture();
         const groundMat = this.mat(new Color(0.82, 0.84, 0.86), { map: tex, tile: this.arenaSize / 2.2, metalness: 0.05, gloss: 0.2 });
@@ -402,7 +404,15 @@ export class Game extends Script {
         });
     }
 
-    applyVoxelWorld(vw, t0) {
+    // yield to the browser so the page can paint between slices of the spawn scan
+    _yieldFrame() {
+        return new Promise((resolve) => {
+            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+            else setTimeout(resolve, 0);
+        });
+    }
+
+    async applyVoxelWorld(vw, t0) {
         this.voxel = vw;
         this.mv.setVoxelWorld(vw);
         this.wp.setVoxelWorld(vw);
@@ -427,14 +437,25 @@ export class Game extends Script {
         const cx = (vw.minX + vw.maxX) / 2, cz = (vw.minZ + vw.maxZ) / 2;
         // collect every standable spot, then take the most common floor level: that is
         // the yard itself, not a catwalk or a container roof
+        // This scan is the load freeze: every column costs a floor search down
+        // the whole map plus 96 clearance probes, and on a phone that is many
+        // seconds of a dead page. It runs in slices now, yielding a frame
+        // between them, so the indicator keeps moving and the page breathes.
         const spots = [];
         const heights = new Map();
+        let slice = 0;
         for (let x = vw.minX + 6; x <= vw.maxX - 6; x += 2) {
             for (let z = vw.minZ + 6; z <= vw.maxZ - 6; z += 2) {
                 const f = clear(x, z);
                 if (f === null) continue;
                 spots.push({ x, z, f });
                 heights.set(f, (heights.get(f) || 0) + 1);
+            }
+            if (++slice % 6 === 0) {
+                const pct = Math.round(((x - vw.minX) / Math.max(1, vw.maxX - vw.minX)) * 100);
+                const el = document.getElementById('load');
+                if (el) el.textContent = 'BUILDING MAP ' + Math.min(99, pct) + '%';
+                await this._yieldFrame();
             }
         }
         let yardLevel = 0, bestCount = -1;
@@ -459,6 +480,7 @@ export class Game extends Script {
         this.mv.vel.set(0, 0, 0);
         this.placeTargets(spawn, floorY);
         if (this.hud && this.hud.state) this.hud.state.textContent = 'map ready';
+        this.mapReady = true;
         console.log('voxel', vw.nx + 'x' + vw.ny + 'x' + vw.nz, 'tris', vw.triangles,
             'cell', vw.cell, 'built in', Math.round(performance.now() - t0) + 'ms',
             'floor', floorY.toFixed(2), 'spawn', spawn.x.toFixed(1), spawn.z.toFixed(1));

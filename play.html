@@ -85,10 +85,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=67';
-import { PlayerMovement } from './player-movement.mjs?v=67';
-import { Weapon } from './gun.mjs?v=67';
-import { isTouchDevice } from './touch.mjs?v=67';
+import { Game } from './core.mjs?v=69';
+import { PlayerMovement } from './player-movement.mjs?v=69';
+import { Weapon } from './gun.mjs?v=69';
+import { isTouchDevice } from './touch.mjs?v=69';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -120,12 +120,30 @@ app.start();
 // drop the title card once the first frames are on screen and lock the mouse on click
 const boot = document.getElementById('boot');
 let hidden = false;
-const hide = () => {
-  if (hidden) return; hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+let wantPlay = false;
+const tryHide = () => {
+  if (!wantPlay || hidden) return;
+  // the map's spawn scan takes seconds on a phone: keep the card up until the
+  // world is actually there, instead of dropping him into an empty yard
+  if (window.DUST && window.DUST.game && !window.DUST.game.mapReady) {
+    const el = document.getElementById('load');
+    if (el) el.textContent = 'BUILDING MAP';
+    return;
+  }
+  hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
   // he only starts playing now, so the bots' quiet beat starts now too
   if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
   if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
 };
+const hide = () => { wantPlay = true; tryHide(); };
+setInterval(() => { if (!hidden) tryHide(); }, 200);
+// safety net: the card must never trap him if the map somehow never reports ready
+setTimeout(() => {
+  if (hidden || !wantPlay) return;
+  hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+  if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
+  if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
+}, 60000);
 const touch = isTouchDevice();
 if (touch) {
   const keys = boot.querySelector('.keys');
