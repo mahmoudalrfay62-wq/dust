@@ -357,8 +357,16 @@ export function initTouchControls(mv, wp, app) {
         // always arrives. That is the CoD ramp on the way in and the hard stop on
         // the way out, with the same total turn for the same drag.
         const k2 = mv.lookPixels ? lookSens : (mv.mouseSensitivity || 0.0022);
-        lookChase.tYaw += dsx * k2;
-        lookChase.tPitch += dsy * k2;
+        // half of every delta is applied in the handler itself, so the view always
+        // answers the finger even if the frame loop is starved; the other half is
+        // eased in by the chase, which is what gives the ramp and the soft stop
+        const nowMove = dsx * k2, nowPitch = dsy * k2;
+        lookChase.tYaw += nowMove;
+        lookChase.tPitch += nowPitch;
+        lookChase.cYaw += nowMove * 0.5;
+        lookChase.cPitch += nowPitch * 0.5;
+        mv.yaw -= nowMove * 0.5;
+        mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - nowPitch * 0.5));
         if (!lookChase.on) {
             lookChase.on = true;
             lookChase.last = performance.now();
