@@ -198,9 +198,27 @@ export function initTouchControls(mv, wp, app) {
         // the small icons group under the minimap with a real gap, instead of
         // touching its bottom edge
         const mapSize = 76;
-        const iconsBottom = h - pad - mapSize - 12 - viewS;
-        place(view, viewS, pad, iconsBottom);
-        place(gear, Math.round(fireS * 0.5), pad + viewS + 8 + GAP, iconsBottom + Math.round((viewS - fireS * 0.5) / 2));
+        // where the right-hand cluster ends, so the small icons can never land on it
+        const clusterTop = bpad + fireS * 1.70 + GAP + turnS + GAP;
+        let iconsBottom = h - pad - mapSize - 12 - viewS;
+        if (iconsBottom < clusterTop + GAP) {
+            // no room between the minimap and the discs at this button size: the
+            // small icons move to the top left under the score instead of stacking
+            // on top of AIM and the turn arrow
+            place(view, viewS, 0, 0);
+            view.style.right = 'auto';
+            view.style.bottom = 'auto';
+            view.style.left = 'calc(' + pad + 'px + env(safe-area-inset-left,0px))';
+            view.style.top = 'calc(' + Math.round(pad + 34) + 'px + env(safe-area-inset-top,0px))';
+            place(gear, Math.round(fireS * 0.5), 0, 0);
+            gear.style.right = 'auto';
+            gear.style.bottom = 'auto';
+            gear.style.left = 'calc(' + Math.round(pad + viewS + 8 + GAP) + 'px + env(safe-area-inset-left,0px))';
+            gear.style.top = 'calc(' + Math.round(pad + 34 + (viewS - fireS * 0.5) / 2) + 'px + env(safe-area-inset-top,0px))';
+        } else {
+            place(view, viewS, pad, iconsBottom);
+            place(gear, Math.round(fireS * 0.5), pad + viewS + 8 + GAP, iconsBottom + Math.round((viewS - fireS * 0.5) / 2));
+        }
         if (padEl) place(padEl, Math.round(fireS * 1.05), pad + fireS * 1.95, bpad + fireS * 0.55);
 
     };
