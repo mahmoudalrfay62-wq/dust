@@ -610,7 +610,21 @@ export function initTouchControls(mv, wp, app) {
 
     bindButton(fire, () => wp.setFiring(true), () => wp.setFiring(false));
     bindButton(aim, () => { mv.ads = true; }, () => { mv.ads = false; });
-    bindButton(jump, () => mv.jump(), null);
+    // JUMP keeps its tap; a long press throws a grenade, so nothing new is on screen
+    let jumpHold = null, jumpNaded = false;
+    bindButton(jump, () => {
+        jumpNaded = false;
+        clearTimeout(jumpHold);
+        jumpHold = setTimeout(() => {
+            jumpNaded = true;
+            const g = window.DUST && window.DUST.game;
+            if (g && g.throwGrenade) g.throwGrenade();
+            try { if (navigator.vibrate) navigator.vibrate(16); } catch (e) { }
+        }, 380);
+    }, () => {
+        clearTimeout(jumpHold);
+        if (!jumpNaded) mv.jump();
+    });
     // one button for the stance, the way CoD does it: a tap while sprinting
     // slides, a tap while standing crouches, the next tap goes prone, then back up
     // one button for the stance, the way CoD does it: a tap while sprinting
@@ -639,17 +653,35 @@ export function initTouchControls(mv, wp, app) {
         else if (mv.toggleCrouch) mv.toggleCrouch();
     }, null);
     bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
-    // RELOAD keeps its tap, and a long press swaps to the next gun. No new disc,
-    // and the swap costs him the weapon being down for its swap time.
-    let reloadHold = null, reloadSwapped = false;
+    // RELOAD keeps its tap, and a long press swaps to the next gun. No new disc.
+    // The long press is deliberately hard to trigger by accident: 650 ms (a tap is
+    // 100-200 ms), only with a full magazine, and it is cancelled if he fires or
+    // starts moving during the hold. A reload that runs long must never hand him a
+    // different gun.
+    let reloadHold = null, reloadSwapped = false, reloadShots = 0, reloadPos = null;
     bindButton(reloadBtn, () => {
         reloadSwapped = false;
+        reloadShots = wp.shots || 0;
+        const pp = window.DUST && window.DUST.game && window.DUST.game.player;
+        reloadPos = pp ? pp.getPosition().clone() : null;
         clearTimeout(reloadHold);
         reloadHold = setTimeout(() => {
+            if (!wp.swapTo || wp.swapT > 0 || wp.reloading) return;
+            // full magazine only: mid-reload or near-empty does nothing at all
+            if (wp.ammo !== wp.magazine) return;
+            // he fired during the hold
+            if ((wp.shots || 0) !== reloadShots) return;
+            // or he started moving faster than a walk
+            const pp2 = window.DUST && window.DUST.game && window.DUST.game.player;
+            if (reloadPos && pp2) {
+                const q = pp2.getPosition();
+                if (Math.hypot(q.x - reloadPos.x, q.z - reloadPos.z) > 0.35) return;
+            }
+            if (mv && mv.speed > (mv.walkSpeed || 4) * 1.2) return;
             reloadSwapped = true;
-            if (wp.swapTo) wp.swapTo();
+            wp.swapTo();
             try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) { }
-        }, 380);
+        }, 650);
     }, () => {
         clearTimeout(reloadHold);
         if (!reloadSwapped && wp.reload) wp.reload();

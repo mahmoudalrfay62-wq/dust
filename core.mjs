@@ -31,6 +31,8 @@ export class Game extends Script {
         this.colliders = [];
         this.solids = [];
         this.targets = [];
+        this._nades = [];
+        this._nadeCd = 0;
         this.score = 0;
         // health starts full and is the only health there is: the HUD used to read
         // a property on the movement script that never existed
@@ -1691,6 +1693,7 @@ export class Game extends Script {
             <div id="hud-speed" style="display:none;">0.0 m/s</div>
             <div id="hud-health" style="display:none;">100 HP</div>
           </div>
+          <div id="hud-pop" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);font:700 16px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:#ffd9a3;opacity:0;text-shadow:0 1px 4px rgba(0,0,0,.95);pointer-events:none;transition:opacity 240ms ease-out,transform 240ms ease-out;">+100</div>
           <div id="hud-feed" style="position:absolute;top:calc(44px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));font-size:10.5px;line-height:1.55;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.02em;"></div>
           <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div id="hud-dead-by" style="font-size:15px;letter-spacing:.14em;margin-top:12px;color:#ffb59a;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div><div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
           <div id="hud-ammo" style="position:absolute;right:calc(30% + env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:baseline;gap:5px;${chip}padding:3px 8px 4px 8px;">
@@ -1737,6 +1740,7 @@ export class Game extends Script {
             ammo: wrap.querySelector('#hud-ammo'),
             hint: wrap.querySelector('#hud-hint'),
             hit: wrap.querySelector('#hud-hit'),
+            pop: wrap.querySelector('#hud-pop'),
             dmg: wrap.querySelector('#hud-dmg'),
             arc: wrap.querySelector('#hud-arc'),
             feed: feed
@@ -1744,6 +1748,24 @@ export class Game extends Script {
         this._hudTick = 0;
         this._killLine = 0;
         this.updateHud();
+    }
+
+    // the points for a kill, where he is looking: CoD holds it about 1.2 s. It is
+    // the difference between a number ticking in the corner and "that was worth it".
+    scorePop(points) {
+        const el = this.hud && this.hud.pop;
+        if (!el) return;
+        el.textContent = '+' + Math.round(points || 0);
+        el.style.transition = 'none';
+        el.style.opacity = '1';
+        el.style.transform = 'translate(-50%,-50%) scale(1.12)';
+        clearTimeout(this._popT);
+        clearTimeout(this._popFade);
+        this._popT = setTimeout(() => {
+            el.style.transition = 'opacity 240ms ease-out, transform 240ms ease-out';
+            el.style.opacity = '0';
+            el.style.transform = 'translate(-50%,-92%) scale(.94)';
+        }, 1200);
     }
 
     // a confirmed hit flashes four ticks at the centre; a kill turns them orange
@@ -1866,6 +1888,113 @@ export class Game extends Script {
             }
             this.updateHud();
         }, 2600);
+    }
+
+    // ------------------------------------------------------------- grenades
+    // One type: a frag with an arc, a 2.5 s fuse, damage that falls off with
+    // distance and a blast he can see. Thrown from the JUMP disc on a long press.
+    throwGrenade() {
+        if (!this.grenadeReady()) return false;
+        const cam = this.wp && this.wp.entity;
+        if (!cam) return false;
+        this._nadeCd = performance.now() + 700;
+        const f = cam.forward.clone();
+        const o = cam.getPosition().clone();
+        const ent = new Entity('Grenade');
+        ent.addComponent('render', { type: 'sphere', material: this._nadeMat(), castShadows: false });
+        ent.setLocalScale(0.16, 0.16, 0.16);
+        ent.setPosition(o.x + f.x * 0.6, o.y + f.y * 0.6, o.z + f.z * 0.6);
+        this.world.addChild(ent);
+        const g = { ent, fuse: 2.5, t: 0, vel: new Vec3(f.x * 19 + (this.mv ? 0 : 0), f.y * 19 + 5.2, f.z * 19) };
+        this._nades.push(g);
+        return true;
+    }
+
+    grenadeReady() {
+        return !(this._nadeCd && performance.now() < this._nadeCd);
+    }
+
+    _nadeMat() {
+        if (!this._nadeM) {
+            this._nadeM = new StandardMaterial();
+            this._nadeM.diffuse = new Color(0.16, 0.19, 0.14);
+            this._nadeM.metalness = 0.5;
+            this._nadeM.gloss = 0.4;
+            this._nadeM.update();
+        }
+        return this._nadeM;
+    }
+
+    _blastMat() {
+        if (!this._blastM) {
+            this._blastM = new StandardMaterial();
+            this._blastM.emissive = new Color(1.0, 0.55, 0.16);
+            this._blastM.diffuse = new Color(0.3, 0.12, 0.02);
+            this._blastM.opacity = 0.85;
+            this._blastM.blendType = BLEND_NORMAL;
+            this._blastM.useFog = false;
+            this._blastM.update();
+        }
+        return this._blastM;
+    }
+
+    updateGrenades(dt) {
+        if (!this._nades || !this._nades.length) return;
+        const ground = (this.groundY != null ? this.groundY : 0) + 0.08;
+        for (let i = this._nades.length - 1; i >= 0; i--) {
+            const g = this._nades[i];
+            g.t += dt;
+            g.vel.y -= 18 * dt;
+            const p = g.ent.getPosition();
+            let nx = p.x + g.vel.x * dt, ny = p.y + g.vel.y * dt, nz = p.z + g.vel.z * dt;
+            // the map is solid: stop it on a wall rather than through it
+            try {
+                if (this.voxel && this.voxel.blocks && this.voxel.blocks(nx, ny, nz, ny - 0.08)) { nx = p.x; nz = p.z; g.vel.x *= -0.35; g.vel.z *= -0.35; }
+            } catch (e) { }
+            if (ny < ground) { ny = ground; g.vel.y = -g.vel.y * 0.32; g.vel.x *= 0.62; g.vel.z *= 0.62; if (Math.abs(g.vel.y) < 1.2) g.vel.y = 0; }
+            g.ent.setPosition(nx, ny, nz);
+            if (g.t >= g.fuse) { this._nades.splice(i, 1); this.explode(nx, ny, nz, g.ent); }
+        }
+    }
+
+    explode(x, y, z, ent) {
+        const R = 6.5, MAX = 120;
+        // the flash: a sphere that swells and goes out
+        const blast = new Entity('Blast');
+        blast.addComponent('render', { type: 'sphere', material: this._blastMat(), castShadows: false });
+        blast.setPosition(x, y, z);
+        blast.setLocalScale(0.4, 0.4, 0.4);
+        this.world.addChild(blast);
+        const t0 = performance.now();
+        const grow = () => {
+            const k = (performance.now() - t0) / 380;
+            if (k >= 1) { blast.destroy(); return; }
+            const s = 0.4 + k * R * 1.5;
+            blast.setLocalScale(s, s, s);
+            requestAnimationFrame(grow);
+        };
+        requestAnimationFrame(grow);
+        try { if (this.wp && this.wp._puff) this.wp._puff('spark', new Vec3(x, y, z), { pool: 14, from: 0.1, to: 0.5, alpha: 0.8, life: 0.4, rise: 2.2 }); } catch (e) { }
+        if (ent) setTimeout(() => { try { ent.destroy(); } catch (e) { } }, 60);
+        // damage by distance, plates and bots alike
+        const list = (this.wp && this.wp.targets) || [];
+        for (const t of list) {
+            if (t.dead || !t.box) continue;
+            const cx = (t.box.min.x + t.box.max.x) / 2, cy = (t.box.min.y + t.box.max.y) / 2, cz = (t.box.min.z + t.box.max.z) / 2;
+            const d = Math.hypot(cx - x, cy - y, cz - z);
+            if (d > R) continue;
+            const dmg = MAX * (1 - d / R);
+            t.hp -= dmg;
+            t.flash = 0.12;
+            const killed = t.hp <= 0;
+            if (killed && t.onDeath) t.onDeath();
+        }
+        // and to him, if he stayed in it
+        const pp = this.player && this.player.getPosition();
+        if (pp) {
+            const d = Math.hypot(pp.x - x, pp.y + 0.9 - y, pp.z - z);
+            if (d < R && this.health > 0) this.takeDamage(MAX * (1 - d / R), null);
+        }
     }
 
     // debug aid for a browser that cannot take pointer lock: aim at the nearest
@@ -2081,6 +2210,7 @@ export class Game extends Script {
         if (!mv) return;
         // the death turn: ease the yaw toward the killer for a third of a second.
         // This writes yaw only; the camera euler path is untouched.
+        if (this._nades && this._nades.length) this.updateGrenades(dt);
         if (this._deathTurn) {
             const k = Math.min(1, (performance.now() - this._deathTurn.t0) / this._deathTurn.ms);
             const e = 1 - Math.pow(1 - k, 3);
@@ -2102,6 +2232,7 @@ export class Game extends Script {
             this.wp.onHit = (kill) => {
                 this.hitmark(kill);
                 this.hitCue(kill);
+                if (kill) this.scorePop(100);
                 // a hit freezes the world for a frame or two: that is what makes
                 // a shot land rather than just draw a mark
                 this._hitStopUntil = performance.now() + (kill ? 95 : 55);
