@@ -118,20 +118,26 @@ export class Game extends Script {
         const set = (re, x, y, z) => { const b = bone(re); if (b) b.setLocalEulerAngles(x, y, z); };
         // tested on the live rig: Z on the upper arm swings it down against the
         // torso, X on the forearm is the elbow hinge (Z and Y send the arm out)
-        set(/Bip01_R_UpperArm/, 0, 0, -60);
-        set(/Bip01_R_Forearm/, 75, 0, 0);
-        set(/Bip01_L_UpperArm/, 0, 0, -60);
-        set(/Bip01_L_Forearm/, 75, 0, 0);
+        // -60 drops the arm to the hip; -10 with a deep elbow bend puts the hand
+        // at 1.23 m, chest height, which is what a low-ready carry needs
+        set(/Bip01_R_UpperArm/, 0, 0, -10);
+        set(/Bip01_R_Forearm/, 130, 0, 0);
+        set(/Bip01_L_UpperArm/, 0, 0, -10);
+        set(/Bip01_L_Forearm/, 130, 0, 0);
         this.charBones = bones;
         this.handBone = bone(/Anim_Attachment_RH_012$/);
     }
 
     // ------------------------------------------------------- held weapon
     // Third person needs a rifle in his hands. The Fennec rig is parented to the
-    // right hand attachment bone; the local rotation is solved once so the
-    // barrel points where the soldier faces, whatever the player's yaw.
+    // right hand attachment bone. Two facts about the rig were measured on the
+    // live model rather than guessed: the barrel runs along the rig's own +Y,
+    // and the grip sits at (-2.47, -17.33, -12.36) in the rig's own units
+    // (0.0254 m each, so 0.06 m left, 0.44 m back, 0.31 m below its origin).
+    // Mounting the rig's origin at the bone is what left the rifle floating
+    // beside the hand with its muzzle in the floor.
     mountHeldWeapon() {
-        if (this.heldWeapon || !this.handBone || !this.viewmodelEntity) return;
+        if (this.heldWeapon || !this.handBone || !this.viewmodelEntity || !this.character) return;
         const bone = this.handBone;
         const clone = this.viewmodelEntity.clone();
         clone.name = 'HeldWeapon';
@@ -147,69 +153,33 @@ export class Game extends Script {
         fix(clone);
         bone.addChild(clone);
         const Quat = clone.getRotation().constructor;
-        // the Fennec's barrel runs along the rig's +Y, so the rotation that
-        // points it away from the soldier is a quarter turn about X inside a
-        // half turn about Y; the extra -8 tips the muzzle down a touch
+        const Vec3 = clone.getPosition().constructor;
+        // muzzle down the body's own forward axis with a 12 deg drop and a 12
+        // deg swing across the chest, so it reads as carried rather than
+        // shouldered; the body's yaw cancels out of the local rotation, so this
+        // holds whatever direction he is facing when it mounts
         const desired = new Quat();
-        // canted across the body so the rifle reads from behind instead of
-        // disappearing down its own barrel line: 155 yaw, muzzle down 15
-        desired.setFromEulerAngles(0, 155, 0);
-        const tip = new Quat();
-        tip.setFromEulerAngles(-105, 0, 0);
-        desired.mul(tip);
-        const world = new Quat();
-        world.set(0, 0, 0, 1);
+        desired.setFromEulerAngles(-102, 0, 0);
+        const swing = new Quat();
+        swing.setFromEulerAngles(0, 0, -12);
+        desired.mul(swing);
+        const body = this.character.getRotation();
+        const world = new Quat(body.x, body.y, body.z, body.w);
+        world.mul(desired);
         const chain = [];
         let e = bone;
         while (e) { chain.push(e); e = e.parent; }
-        for (let i = chain.length - 1; i >= 0; i--) world.mul(chain[i].getRotation());
-        const local = new Quat(world.x, world.y, world.z, world.w).invert();
-        local.mul(desired);
+        const total = new Quat();
+        total.set(0, 0, 0, 1);
+        for (let i = chain.length - 1; i >= 0; i--) total.mul(chain[i].getRotation());
+        const local = new Quat(total.x, total.y, total.z, total.w).invert();
+        local.mul(world);
         clone.setLocalRotation(local);
-        // the Fennec's geometry sits a long way from its own origin, so a
-        // straight mount leaves the rifle floating beside the hand. Measure the
-        // weapon in the bone's space and slide it back until it is in the palm.
-        const inv = new Mat4();
-        let tries = 0;
-        const settle = () => {
-            inv.copy(bone.getWorldTransform()).invert();
-            const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
-            const p = new Vec3();
-            const walk = (e) => {
-                if (e.render && e.render.enabled) {
-                    for (const mi of e.render.meshInstances) {
-                        const a = mi.aabb;
-                        if (!a || !a.center) continue;
-                        for (let k = 0; k < 8; k++) {
-                            p.set(a.center.x + ((k & 1) ? a.halfExtents.x : -a.halfExtents.x),
-                                  a.center.y + ((k & 2) ? a.halfExtents.y : -a.halfExtents.y),
-                                  a.center.z + ((k & 4) ? a.halfExtents.z : -a.halfExtents.z));
-                            inv.transformPoint(p, p);
-                            mn[0] = Math.min(mn[0], p.x); mx[0] = Math.max(mx[0], p.x);
-                            mn[1] = Math.min(mn[1], p.y); mx[1] = Math.max(mx[1], p.y);
-                            mn[2] = Math.min(mn[2], p.z); mx[2] = Math.max(mx[2], p.z);
-                        }
-                    }
-                }
-                e.children.forEach(walk);
-            };
-            walk(clone);
-            if (mn[0] > 1e8) return false;
-            const c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
-            clone.setLocalPosition(-c[0], -c[1] - 0.02, -c[2]);
-            return true;
-        };
-        // the rig's geometry sits well ahead of its origin along the barrel, so
-        // centring the box on the hand buried the rifle inside his body. Mount
-        // at the bone, then nudge it out to his right and down a touch so it
-        // clears his torso and reads from behind instead of vanishing into his
-        // silhouette.
-        void settle;
-        const boneInv = bone.getWorldTransform().clone().invert();
-        const hand = bone.getPosition();
-        const target = new Vec3(hand.x + 0.11, hand.y - 0.04, hand.z - 0.03);
-        boneInv.transformPoint(target, target);
-        clone.setLocalPosition(target.x, target.y, target.z);
+        // slide the rig so the measured grip point lands in the palm
+        const grip = new Vec3(-2.47, -17.33, -12.36);
+        const off = new Vec3();
+        local.transformVector(grip, off);
+        clone.setLocalPosition(-off.x, -off.y, -off.z);
         this.heldWeapon = clone;
     }
 
@@ -323,11 +293,11 @@ export class Game extends Script {
     // ------------------------------------------------------------- lights
     buildLights() {
         const sun = new Entity('Sun');
-        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.97, 0.92), intensity: 1.55,
-            castShadows: true, shadowResolution: 1024, shadowDistance: 70, normalOffsetBias: 0.08, shadowIntensity: 0.85 });
+        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.97, 0.92), intensity: 1.35,
+            castShadows: true, shadowResolution: 1024, shadowDistance: 70, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
         // a lower sun throws long shadows across the yard, which is the depth
         // cue a flat white floor is missing
-        sun.setEulerAngles(38, 34, 0);
+        sun.setEulerAngles(34, 34, 0);
         this.world.addChild(sun);
         this.sun = sun;
 
@@ -667,7 +637,7 @@ export class Game extends Script {
         });
         camera.camera.toneMapping = TONEMAP_ACES;
         this.buildSky(camera);
-        this.app.scene.exposure = 0.95;
+        this.app.scene.exposure = 0.90;
         this.loadSkyPack();
         const camRig = new Entity('CameraRig');
         player.addChild(camRig);
