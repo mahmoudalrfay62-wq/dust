@@ -555,7 +555,10 @@ export class Game extends Script {
         }).then((entity) => {
             console.log('tl mapglb', Math.round(performance.now()));
             this.mapEntity = entity;
-            this.buildPropShadows(entity);
+            // container quads are OFF: they rendered as pale outlined rectangles on
+            // the snow, which is worse than no shadow. The character shadows are the
+            // only contact shadow in the build until a prop version looks like them.
+            this._propShadows = [];
             this.buildMapWorld(entity);
         }).catch((e) => {
             console.warn('map failed to load, keeping the blockout:', e && e.message);
