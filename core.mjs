@@ -588,7 +588,7 @@ export class Game extends Script {
           <div style="position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#eaf2ff;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,.9);"></div>
           <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim</div>
         `;
-        document.body.appendChild(wrap);
+        (document.getElementById('stage') || document.body).appendChild(wrap);
         this.hud = {
             score: wrap.querySelector('#hud-score'),
             state: wrap.querySelector('#hud-state'),

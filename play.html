@@ -6,7 +6,11 @@
 <title>DUST</title>
 <style>
   html, body { margin: 0; height: 100%; background: #0b0f13; overflow: hidden; font-family: ui-sans-serif, system-ui, sans-serif; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
-  #c { width: 100vw; height: 100vh; display: block; outline: none; touch-action: none; }
+  #stage { position: fixed; top: 0; left: 0; width: 100%; height: 100%; transform-origin: top left; overflow: hidden; background: #0b0f13; }
+  #c { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+  /* portrait phone: the whole game is turned on its side inside the upright
+     screen, so it fills edge to edge without asking him to rotate anything */
+  body.dust-rotated #stage { width: 100vh; height: 100vw; transform: translateX(100vw) rotate(90deg); }
   #boot {
     position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
     background: radial-gradient(circle at 50% 35%, #24303c 0%, #0b0f13 70%); color: #e7eef7; z-index: 100;
@@ -27,21 +31,10 @@
     -webkit-tap-highlight-color: transparent; user-select: none;
   }
   #touch-toggle.on { color: #0b0f13; background: #ff8a3d; border-color: #ff8a3d; }
-  #rotate {
-    position: fixed; inset: 0; z-index: 140; display: none; flex-direction: column; align-items: center; justify-content: center;
-    background: #0b0f13; color: #e7eef7; text-align: center; padding: 24px; gap: 18px;
-  }
-  #rotate .phone {
-    width: 74px; height: 124px; border: 3px solid #ff8a3d; border-radius: 14px; animation: rot 2.2s ease-in-out infinite;
-  }
-  @keyframes rot { 0%,35% { transform: rotate(0deg) } 65%,100% { transform: rotate(-90deg) } }
-  #rotate .t { font-size: 16px; letter-spacing: .16em; text-transform: uppercase; }
-  #rotate .s { font-size: 12px; color: #8fa4b8; letter-spacing: .08em; }
-  body.portrait-phone #rotate { display: flex; }
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
+<div id="stage"><canvas id="c"></canvas>
 <div id="boot">
   <h1>DUST</h1>
   <div class="sub">vertical slice</div>
@@ -51,9 +44,8 @@
   </div>
   <div class="go" id="go">click to play</div>
 </div>
+<div id="touch-toggle">TOUCH</div></div>
 <div id="err"></div>
-<div id="rotate"><div class="phone"></div><div class="t">Rotate your phone</div><div class="s">DUST plays in landscape</div></div>
-<div id="touch-toggle">TOUCH</div>
 
 <script type="importmap">
 { "imports": { "playcanvas": "./pc.mjs" } }
@@ -71,7 +63,7 @@ window.addEventListener('unhandledrejection', (e) => { errBox.textContent = 'err
 
 const canvas = document.getElementById('c');
 const app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true, alpha: false } });
-app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+app.setCanvasFillMode(pc.FILLMODE_NONE);
 app.setCanvasResolution(pc.RESOLUTION_AUTO);
 app.graphicsDevice.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 
@@ -96,7 +88,6 @@ if (touch) {
   const keys = boot.querySelector('.keys');
   if (keys) keys.innerHTML = '<b>LEFT STICK</b> move, push to the rim to sprint<br><b>RIGHT SIDE</b> drag to look<br><b>SLIDE</b> while sprinting &nbsp; <b>JUMP</b> cancels it<br><b>FIRE</b> shoot &nbsp; <b>AIM</b> aim down sights';
 }
-const rotateBox = document.getElementById('rotate');
 const toggleBtn = document.getElementById('touch-toggle');
 
 const syncTouchBtn = () => {
@@ -104,46 +95,46 @@ const syncTouchBtn = () => {
   toggleBtn.classList.toggle('on', on);
   toggleBtn.textContent = on ? 'TOUCH ON' : 'TOUCH OFF';
 };
+
+// The game is laid out for landscape. On a phone held upright we turn the whole
+// stage a quarter turn so it fills the screen instead of asking him to rotate.
 const syncOrientation = () => {
-  // before the first tap he sees the title card, not the overlay; the overlay
-  // appears once he has started and the phone is still upright
-  const portrait = touch && window.__dustStarted && window.innerHeight > window.innerWidth;
-  document.body.classList.toggle('portrait-phone', portrait);
+  const portrait = touch && window.innerHeight > window.innerWidth;
+  const want = portrait ? 'add' : 'remove';
+  document.body.classList[want]('dust-rotated');
+  try { app.resizeCanvas(); } catch (e) { }
 };
 window.addEventListener('resize', syncOrientation);
 window.addEventListener('orientationchange', () => setTimeout(syncOrientation, 220));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', syncOrientation);
 syncOrientation();
+setTimeout(syncOrientation, 300);
 setTimeout(syncTouchBtn, 400);
 
-// one gesture, on the first tap: fullscreen, then a landscape lock. If the phone
-// refuses the lock the rotate overlay stays up instead of a portrait game.
+// one gesture: fullscreen, so the browser chrome stops eating the screen
 let asked = false;
-const goLandscape = async () => {
-  if (!touch) return;
-  window.__dustStarted = true;
-  syncOrientation();
-  if (asked) return;
+const goFullscreen = async () => {
+  if (!touch || asked) return;
   asked = true;
   try {
     const el = document.documentElement;
     if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
-  } catch (e) { /* refused */ }
-  try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) { /* refused */ }
+  } catch (e) { /* refused, the page still works */ }
   syncOrientation();
   setTimeout(syncOrientation, 400);
 };
 
 document.addEventListener('click', () => {
   hide();
-  goLandscape();
+  goFullscreen();
   if (!touch && document.pointerLockElement !== canvas) canvas.requestPointerLock && canvas.requestPointerLock();
 }, true);
-document.addEventListener('touchend', () => { hide(); goLandscape(); }, true);
+document.addEventListener('touchend', () => { hide(); goFullscreen(); }, true);
 
 toggleBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   hide();
-  goLandscape();
+  goFullscreen();
   if (game && game.toggleTouch) game.toggleTouch();
   setTimeout(syncTouchBtn, 120);
 }, true);
