@@ -1346,7 +1346,9 @@ export class Game extends Script {
                     } else {
                         const k = Math.min(1, (b.dying - STAG - FALL - REST) / SINK);
                         tip = -90;
-                        sink = 0.6 * k;
+                        // only 0.35 at rest: at 0.6 a prone body was already buried
+                        // to the shoulder and read as clipping, not as sinking
+                        sink = 0.35 * k;
                     }
                     b.holder.setEulerAngles(tip, dy, 0);
                     const q0 = b.holder.getPosition();
