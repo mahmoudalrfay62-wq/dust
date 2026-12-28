@@ -123,6 +123,7 @@ export function initTouchControls(mv, wp, app) {
     const jump = makeButton('JUMP', 54, 26, 180, 0.24);
     const reloadBtn = makeButton('RELOAD', 54, 142, 180, 0.24);
     const view = makeButton('VIEW', 54, 200, 180, 0.22);
+    const stance = makeButton('STANCE', 54, 200, 240, 0.22);
 
     document.body.appendChild(root);
 
@@ -289,6 +290,7 @@ export function initTouchControls(mv, wp, app) {
     bindButton(slide, () => mv.toggleCrouch(), null);
     bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
     bindButton(reloadBtn, () => { if (wp.reload) wp.reload(); }, null);
+    bindButton(stance, () => mv.cycleStance(), null);
 
     // ---------------------------------------------------------------- settings
     // He can move every control and set how solid they are. The layout is kept
@@ -298,7 +300,7 @@ export function initTouchControls(mv, wp, app) {
     let opacity = saved.opacity !== undefined ? saved.opacity : 0.72;
     let moveMode = false;
 
-    const controls = { FIRE: fire, SLIDE: slide, JUMP: jump, AIM: aim, VIEW: view, RELOAD: reloadBtn, STICK: stick };
+    const controls = { FIRE: fire, SLIDE: slide, JUMP: jump, AIM: aim, VIEW: view, RELOAD: reloadBtn, STANCE: stance, STICK: stick };
     const applyOpacity = () => {
         Object.values(controls).forEach((el) => {
             el.style.opacity = String(opacity);

@@ -1,4 +1,4 @@
-import { Script, Vec3, Vec2, Mat4, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, BLEND_ADDITIVE } from 'playcanvas';
+import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, BLEND_ADDITIVE } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
@@ -1336,22 +1336,37 @@ export class Game extends Script {
             bone.setLocalEulerAngles(a.x, a.y, a.z);
         };
         const t = performance.now() / 1000;
+        // stance: the body sinks into a crouch and tips over onto its front for
+        // prone, pivoting at the feet so it does not float
+        const cb = mv ? (mv.crouchBlend || 0) : 0;
+        const pb = mv ? (mv.proneBlend || 0) : 0;
+        const drop = cb * 0.34 + pb * 0.22;
+        const tip = cb * 14 + pb * 74;
+        // Tip about the parent's right axis, not the rig's own X: the rig is Z-up
+        // with a 180 yaw, so adding to its Euler X rolled him onto his side.
+        if (!this._standQ) { this._standQ = new Quat(); this._standQ.setFromEulerAngles(-90, 180, 0); }
+        const axis = new Vec3(1, 0, 0);
+        const tipQ = new Quat();
+        tipQ.setFromAxisAngle(axis, -tip);
+        const outQ = new Quat();
+        outQ.mul2(tipQ, this._standQ);
+        this.character.setRotation(outQ);
         if (speed > 0.4) {
             w.phase += speed * dt * 1.6;
             const s = Math.sin(w.phase);
-            set(w.thighL, w.bTL, 'y', s * 28);
-            set(w.thighR, w.bTR, 'y', -s * 28);
-            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 38);
-            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 38);
+            set(w.thighL, w.bTL, 'y', s * 28 - (cb * 34 + pb * 10));
+            set(w.thighR, w.bTR, 'y', -s * 28 - (cb * 34 + pb * 10));
+            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 38 + (cb * 46 + pb * 26));
+            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 38 + (cb * 46 + pb * 26));
             set(w.armL, w.bAL, 'y', -s * 10);
             set(w.armR, w.bAR, 'y', s * 10);
-            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.045, 0);
+            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.045 - drop, 0);
         } else {
             // standing: a slow breath, so he is not a statue either
-            set(w.thighL, w.bTL, 'y', 0); set(w.thighR, w.bTR, 'y', 0);
-            set(w.calfL, w.bCL, 'z', 0); set(w.calfR, w.bCR, 'z', 0);
+            set(w.thighL, w.bTL, 'y', -(cb * 34 + pb * 10)); set(w.thighR, w.bTR, 'y', -(cb * 34 + pb * 10));
+            set(w.calfL, w.bCL, 'z', cb * 46 + pb * 26); set(w.calfR, w.bCR, 'z', cb * 46 + pb * 26);
             set(w.armL, w.bAL, 'y', 0); set(w.armR, w.bAR, 'y', 0);
-            this.character.setLocalPosition(0, Math.sin(t * 1.1) * 0.008, 0);
+            this.character.setLocalPosition(0, Math.sin(t * 1.1) * 0.008 - drop, 0);
         }
     }
 

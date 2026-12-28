@@ -7,7 +7,7 @@ import { Script, Vec3, math } from 'playcanvas';
 // Everything is kinematic and collision is resolved against AABBs handed
 // to the script by the arena builder, so the feel never depends on physics ticks.
 
-const K = { W: 87, A: 65, S: 83, D: 68, SHIFT: 16, CTRL: 17, C: 67, SPACE: 32, R: 82 };
+const K = { W: 87, A: 65, S: 83, D: 68, SHIFT: 16, CTRL: 17, C: 67, X: 88, SPACE: 32, R: 82 };
 
 export class PlayerMovement extends Script {
     static scriptName = 'playerMovement';
@@ -38,6 +38,18 @@ export class PlayerMovement extends Script {
     standEyeHeight = 1.68;
     /** @attribute */
     slideEyeHeight = 0.62;
+    /** @attribute */
+    crouchEyeHeight = 1.06;
+    /** @attribute */
+    proneEyeHeight = 0.34;
+    /** @attribute */
+    crouchSpeedMul = 0.55;
+    /** @attribute */
+    proneSpeedMul = 0.22;
+    /** @attribute */
+    crouchSpreadMul = 0.75;
+    /** @attribute */
+    proneSpreadMul = 0.5;
     /** @attribute */
     stanceLerp = 14;
     /** @attribute */
@@ -90,6 +102,9 @@ export class PlayerMovement extends Script {
         this.onGround = true;
         this.speed = 0;
         this.crouchLatch = false;
+        this.stanceLevel = 0;          // 0 stand, 1 crouch, 2 prone
+        this.crouchBlend = 0;
+        this.proneBlend = 0;
         this.touchMode = false;
         this.touchMoveX = 0;
         this.touchMoveY = 0;
@@ -104,6 +119,7 @@ export class PlayerMovement extends Script {
         this._onKeyDown = (e) => {
             this.keys[e.keyCode] = true;
             if (e.keyCode === K.C || e.keyCode === K.CTRL) this.toggleCrouch();
+            if (e.keyCode === K.X) this.cycleStance();
             if (e.keyCode === K.SPACE) this.jump();
             if (e.keyCode === K.SPACE || e.keyCode === K.CTRL) e.preventDefault();
         };
@@ -181,12 +197,30 @@ export class PlayerMovement extends Script {
 
     get isSprinting() { return this.sprintHeld && this.state !== 'slide' && this.onGround && this.speed > this.walkSpeed * 1.05; }
     get isSliding() { return this.slideT > 0; }
-    get stance() { return this.slideT > 0 ? 'slide' : 'stand'; }
+    get stance() {
+        if (this.slideT > 0) return 'slide';
+        return this.stanceLevel === 2 ? 'prone' : (this.stanceLevel === 1 ? 'crouch' : 'stand');
+    }
+    // prone and crouch are slower on the ground and tighter with the weapon
+    get speedMul() { return this.stanceLevel === 2 ? this.proneSpeedMul : (this.stanceLevel === 1 ? this.crouchSpeedMul : 1); }
+    get spreadMul() { return this.stanceLevel === 2 ? this.proneSpreadMul : (this.stanceLevel === 1 ? this.crouchSpreadMul : 1); }
+
+    setStance(level) {
+        this.stanceLevel = Math.max(0, Math.min(2, level));
+    }
+
+    // stand -> crouch -> prone -> stand, for the touch button
+    cycleStance() {
+        if (this.slideT > 0) { this.endSlide(false); return; }
+        if (!this.onGround) return;
+        this.setStance(this.stanceLevel === 0 ? 1 : (this.stanceLevel === 1 ? 2 : 0));
+    }
 
     toggleCrouch() {
         if (this.slideT > 0) { this.endSlide(false); return; }          // slide cancel
         if (!this.onGround) return;
-        if (this.speed > this.walkSpeed * 1.25) this.startSlide();      // sprint into slide
+        if (this.speed > this.walkSpeed * 1.25 && this.stanceLevel === 0) { this.startSlide(); return; }
+        this.setStance(this.stanceLevel === 1 ? 0 : 1);
     }
 
     startSlide() {
@@ -209,6 +243,7 @@ export class PlayerMovement extends Script {
 
     jump() {
         if (!this.onGround) return;
+        this.setStance(0);                                              // a jump stands him up
         if (this.slideT > 0) this.endSlide(true);                        // jump cancel
         this.vel.y = this.jumpVelocity;
         this.onGround = false;
@@ -230,7 +265,8 @@ export class PlayerMovement extends Script {
     update(dt) {
         dt = Math.min(dt, 0.05);
         this.time += dt;
-        const sprint = !!(this.keys[K.SHIFT]) || this.touchSprint;
+        // you cannot sprint crouched or prone: the stance owns the speed
+        const sprint = (!!(this.keys[K.SHIFT]) || this.touchSprint) && this.stanceLevel === 0;
         this.sprintHeld = sprint;
 
         // wish direction in yaw space
@@ -261,7 +297,7 @@ export class PlayerMovement extends Script {
             const sp = Math.hypot(this.vel.x, this.vel.z);
             if (this.slideT <= 0 || sp < this.slideEndSpeed) this.endSlide(false);
         } else {
-            const target = sprint && wl > 0 ? this.sprintSpeed : this.walkSpeed;
+            const target = (sprint && wl > 0 ? this.sprintSpeed : this.walkSpeed) * this.speedMul;
             const wantX = this.wish.x * target, wantZ = this.wish.z * target;
             const rate = this.onGround ? (wl > 0 ? this.groundAccel : this.groundDecel) : this.airControl;
             const k = 1 - Math.exp(-rate * dt);
@@ -347,7 +383,13 @@ export class PlayerMovement extends Script {
     }
 
     _applyCamera(dt, strafing, strafeAxis) {
-        const targetEye = this.slideT > 0 ? this.slideEyeHeight : this.standEyeHeight;
+        const targetEye = this.slideT > 0 ? this.slideEyeHeight
+            : (this.stanceLevel === 2 ? this.proneEyeHeight : (this.stanceLevel === 1 ? this.crouchEyeHeight : this.standEyeHeight));
+        // blends for the body pose: the third-person model leans into a crouch and
+        // tips over onto its front for prone
+        const bl = dt > 0 ? 1 - Math.exp(-10 * dt) : 1;
+        this.crouchBlend += ((this.stanceLevel === 1 ? 1 : 0) - this.crouchBlend) * bl;
+        this.proneBlend += ((this.stanceLevel === 2 ? 1 : 0) - this.proneBlend) * bl;
         const eyeLerp = dt > 0 ? 1 - Math.exp(-this.stanceLerp * dt) : 1;
         this.eye += (targetEye - this.eye) * eyeLerp;
 

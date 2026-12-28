@@ -288,7 +288,8 @@ export class Weapon extends Script {
         const camEnt = this.entity;
         const origin = camEnt.getPosition().clone();
         const dir = camEnt.forward.clone();
-        const spread = mv && mv.ads ? this.adsSpread : this.spread;
+        // crouched and prone shots are tighter: the stance is worth something
+        const spread = (mv && mv.ads ? this.adsSpread : this.spread) * (mv && mv.spreadMul ? mv.spreadMul : 1);
         dir.x += (Math.random() - 0.5) * spread * 2;
         dir.y += (Math.random() - 0.5) * spread * 2;
         dir.z += (Math.random() - 0.5) * spread * 2;
