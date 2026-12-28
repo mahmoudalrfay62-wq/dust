@@ -26,6 +26,7 @@
   #err { position: fixed; left: 12px; bottom: 12px; color: #ff6b6b; font: 12px ui-monospace, monospace; z-index: 200; white-space: pre; }
   #touch-toggle {
     position: fixed; z-index: 130; right: calc(10px + env(safe-area-inset-right,0px)); top: calc(10px + env(safe-area-inset-top,0px));
+    transform: none;
     padding: 7px 11px; border-radius: 8px; font: 600 11px ui-monospace, monospace; letter-spacing: .1em;
     color: #cfe0f0; background: rgba(14,20,28,.62); border: 1px solid rgba(150,180,210,.45); cursor: pointer;
     -webkit-tap-highlight-color: transparent; user-select: none;
@@ -44,7 +45,8 @@
   </div>
   <div class="go" id="go">click to play</div>
 </div>
-<div id="touch-toggle">TOUCH</div></div>
+</div>
+<div id="touch-toggle">TOUCH</div>
 <div id="err"></div>
 
 <script type="importmap">
