@@ -458,8 +458,10 @@ export class Game extends Script {
         const vmLayer = new Layer({ name: 'Viewmodel' });
         this.app.scene.layers.push(vmLayer);
         this.vmLayer = vmLayer;
-        const worldLayer = this.app.scene.layers.getLayerByName('World');
-        if (worldLayer) camera.camera.layers = [worldLayer.id];
+        // the main camera draws everything except the viewmodel layer
+        const allLayers = this.app.scene.layers.layerList || [];
+        const worldIds = allLayers.filter((l) => l.id !== vmLayer.id).map((l) => l.id);
+        camera.camera.layers = worldIds.length ? worldIds : [0];
 
         const vmCamera = new Entity('ViewModelCamera');
         vmCamera.addComponent('camera', {
