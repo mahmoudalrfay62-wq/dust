@@ -414,11 +414,11 @@ export class PlayerMovement extends Script {
 
         if (this.camera) {
             this.camera.setLocalPosition(0, this.eye, 0);
-            // This build's setEulerAngles sets WORLD euler, and the camera is a
-            // grandchild of the player, so the world call is the one that actually
-            // reaches the render: pass the yaw with it. Local writes on the child
-            // never propagated, which is why the picture stayed frozen.
-            this.camera.setEulerAngles(this.pitch + this.kick, this.yaw + this.kickYaw, this.tilt);
+            // setEulerAngles takes DEGREES in this build. We hold pitch, yaw and
+            // tilt in radians, so feeding them straight in turned the camera by
+            // 0.96 degrees instead of 55 - which reads as "the screen does not move".
+            const R2D = 180 / Math.PI;
+            this.camera.setEulerAngles((this.pitch + this.kick) * R2D, (this.yaw + this.kickYaw) * R2D, this.tilt * R2D);
             const cam = this.camera.camera;
             if (cam) {
                 const sprintAdd = this.state === 'sprint' ? this.sprintFovAdd : 0;
@@ -428,7 +428,7 @@ export class PlayerMovement extends Script {
                 cam.fov += (targetFov - cam.fov) * k;
             }
         }
-        this.entity.setEulerAngles(0, this.yaw + this.kickYaw, 0);
+        this.entity.setEulerAngles(0, (this.yaw + this.kickYaw) * (180 / Math.PI), 0);
     }
 
     onDestroy() {
