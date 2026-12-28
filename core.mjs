@@ -986,10 +986,15 @@ export class Game extends Script {
             fx = f.x / fl; fz = f.z / fl;
         } catch (e) { }
         const rx = -fz, rz = fx;                       // right-hand side of his view
-        const layout = [[8, 0], [15, -7], [19, 8]];
+        // the near bot has to read as a person walking at him, not a dot: at
+        // this camera's 78 degree vertical field of view a 1.9 m soldier is only
+        // ~57 px tall at 8 m, so he spawns at 5 m and walks in to 4.2 m
+        const layout = [[5, 0], [15, -7], [19, 8]];
+        const holds = [4.2, 11, 12];
         for (let i = 0; i < this._bots.length; i++) {
             const spec = layout[i] || layout[0];
             const b = this._bots[i];
+            b.holdDist = holds[i] || 11;
             const x = p.x + fx * spec[0] + rx * spec[1];
             const z = p.z + fz * spec[0] + rz * spec[1];
             b.holder.setPosition(x, p.y, z);
@@ -1041,9 +1046,10 @@ export class Game extends Script {
             const hp = b.holder.getPosition();
             const dx = p.x - hp.x, dz = p.z - hp.z;
             const d = Math.hypot(dx, dz) || 1;
-            if (d > 11) {
+            const hold = b.holdDist || 11;
+            if (d > hold) {
                 const speed = now < (this._botsQuiet || 0) ? 1.5 : 2.1;
-                const step = Math.min(speed * dt, d - 11);
+                const step = Math.min(speed * dt, d - hold);
                 b.holder.setPosition(hp.x + (dx / d) * step, baseY, hp.z + (dz / d) * step);
             }
             // face him
