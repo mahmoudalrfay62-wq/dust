@@ -498,10 +498,12 @@ export class Game extends Script {
             if (mode === 'third') {
                 this.camRig.setLocalPosition(0, 0.55, 3.4);
                 if (this.vmGroup) this.vmGroup.enabled = false;
+                if (this.vmCamera) this.vmCamera.enabled = false;
                 if (this.character) this.character.enabled = true;
             } else {
                 this.camRig.setLocalPosition(0, 0, 0);
                 if (this.vmGroup) this.vmGroup.enabled = true;
+                if (this.vmCamera) this.vmCamera.enabled = true;
                 if (this.character) this.character.enabled = false;
             }
         };
