@@ -25,6 +25,9 @@ export class Game extends Script {
     targetRespawn = 2.4;
 
     initialize() {
+        // ?slowdeath=1 runs the death clock at a tenth speed so the fall can be
+        // looked at frame by frame; __dustDeathClock pins it to one value
+        this.deathClockScale = /[?&]slowdeath=1/.test(location.search) ? 0.1 : 1;
         this.colliders = [];
         this.solids = [];
         this.targets = [];
@@ -1239,7 +1242,9 @@ export class Game extends Script {
             const t = b.target;
             if (t.dead) {
                 if (b.dying !== undefined && b.dying >= 0) {
-                    b.dying += dt;
+                    b.dying += dt * this.deathClockScale;
+                    if (typeof window.__dustDeathClock === 'number') b.dying = window.__dustDeathClock;
+                    if (window.DUST_DIAG) window.DUST_DIAG.death = b.dying;
                     // stagger, then go over backwards, then lie there a beat and
                     // sink. Call of Duty's bodies do not snap to the floor.
                     const STAG = 0.10, FALL = 0.52, REST = 0.70, SINK = 0.45;
@@ -1261,7 +1266,13 @@ export class Game extends Script {
                     b.holder.setEulerAngles(tip, dy, 0);
                     const q0 = b.holder.getPosition();
                     b.holder.setPosition(q0.x, baseY + 0.05 - sink, q0.z);
-                    if (b.dying > STAG + FALL + REST + SINK) { b.dying = -1; b.holder.enabled = false; }
+                    if (b.dying > STAG + FALL + REST + SINK) {
+                        // remember the clock value at the moment he is hidden, so a
+                        // probe can prove the body was not taken away early
+                        b.hiddenClock = b.dying;
+                        b.dying = -1;
+                        b.holder.enabled = false;
+                    }
                 }
                 if (now > b.respawnAt) {
                     // come back away from him, so he never has one in his face

@@ -233,7 +233,8 @@ export function initTouchControls(mv, wp, app) {
         const deg = ((-dstat.yaw * 180 / Math.PI) % 360 + 360) % 360;
         diag.textContent = 'INPUT ' + (dstat.ev || 'none') +
             '\nYAW ' + Math.round(deg) + '\u00b0' +
-            '\n' + ((dstat.fps || 0) < 10 ? (dstat.fps || 0).toFixed(1) : Math.round(dstat.fps)) + ' FPS';
+            '\n' + ((dstat.fps || 0) < 10 ? (dstat.fps || 0).toFixed(1) : Math.round(dstat.fps)) + ' FPS' +
+            (typeof dstat.death === 'number' ? '\nDEATH ' + dstat.death.toFixed(2) + 's' : '');
     };
     // frame rate, so one screenshot says whether the phone is rendering at all
     (() => {
