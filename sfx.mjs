@@ -1,4 +1,4 @@
-import { SFX_B64 } from './sfx-assets.mjs?v=189';
+import { SFX_B64 } from './sfx-assets.mjs?v=190';
 
 // Sample playback. One decode at boot, then every shot reuses the buffer.
 //

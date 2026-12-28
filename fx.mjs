@@ -1,5 +1,5 @@
-import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL, PRIMITIVE_TRIANGLES } from 'playcanvas';
-import { FX_B64 } from './fx-assets.mjs?v=189';
+import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL, PRIMITIVE_TRIANGLES, BoundingBox } from 'playcanvas';
+import { FX_B64 } from './fx-assets.mjs?v=190';
 
 // Hit feedback: puffs on surfaces, a puff on a body, and holes that stay.
 //
@@ -145,7 +145,12 @@ export class Fx {
             indices.push(v, v + 1, v + 2, v, v + 2, v + 3);
         }
         const mesh = createMesh(dev, positions, { uvs: uvs, indices: indices, normals: normals });
+        // a batch whose vertices are rewritten every frame cannot be frustum-culled
+        // against the bounds it was born with (all zeros, at the origin): the whole
+        // batch vanished. Give it bounds that always intersect.
+        mesh.aabb = new BoundingBox(new Vec3(-1e4, -1e4, -1e4), new Vec3(1e4, 1e4, 1e4));
         const mi = new MeshInstance(mesh, mat);
+        if ('cull' in mi) mi.cull = false;
         mi.castShadow = false;
         mi.receiveShadows = false;
         const e = new Entity(name);

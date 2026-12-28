@@ -18,7 +18,12 @@ export const DEFAULTS = {
     arrows: 0,      // turn arrows OFF: CoD Mobile has none and they cost the corner
     volume: 70,
     haptics: 1,
-    shadows: 1,   // the sun's shadow pass. Off is the cheap mode for a slow phone.
+    // OFF by default. The pass costs about 650 draw calls a frame and nothing in
+    // the scene samples it: receiveShadows is 0 on every mesh instance, so the
+    // depth pass renders 650 casters into a shadow map no material reads. It is
+    // invisible, and it is two thirds of the frame. The switch is here for the day
+    // shadows are made real, not because they are on.
+    shadows: 0,
     res: 'auto'   // render scale: 'auto', '100', '85', '70'
 };
 
