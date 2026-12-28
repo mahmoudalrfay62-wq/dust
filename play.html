@@ -85,10 +85,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=61';
-import { PlayerMovement } from './player-movement.mjs?v=61';
-import { Weapon } from './gun.mjs?v=61';
-import { isTouchDevice } from './touch.mjs?v=61';
+import { Game } from './core.mjs?v=62';
+import { PlayerMovement } from './player-movement.mjs?v=62';
+import { Weapon } from './gun.mjs?v=62';
+import { isTouchDevice } from './touch.mjs?v=62';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -189,7 +189,14 @@ toggleBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   hide();
   goFullscreen();
-  if (game && game.toggleTouch) game.toggleTouch();
+  if (touch) {
+    // on a phone there is no other input: this button only ever turns the
+    // controls ON. It used to toggle them off, and a stray touch would remount
+    // the layer only for the click to tear it down again, leaving him stuck.
+    if (game && game.enableTouch) game.enableTouch();
+  } else if (game && game.toggleTouch) {
+    game.toggleTouch();
+  }
   setTimeout(syncTouchBtn, 120);
 }, true);
 const viewBtn = document.getElementById('view-toggle');
