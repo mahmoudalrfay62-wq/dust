@@ -108,6 +108,96 @@ export function initTouchControls(mv, wp, app) {
 
     document.body.appendChild(root);
 
+    // ---------------------------------------------------------------- settings
+    // He can move every control and set how solid they are. The layout is kept
+    // in localStorage so it survives a reload.
+    const SKEY = 'dust-touch-layout-v1';
+    const saved = (() => { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } })();
+    let opacity = saved.opacity !== undefined ? saved.opacity : 0.5;
+    let moveMode = false;
+
+    const controls = { FIRE: fire, SLIDE: slide, JUMP: jump, AIM: aim, VIEW: view, STICK: stick };
+    const applyOpacity = () => {
+        Object.values(controls).forEach((el) => {
+            el.style.opacity = String(opacity);
+        });
+    };
+    const saveLayout = () => {
+        const o = { opacity, pos: {} };
+        Object.entries(controls).forEach(([k, el]) => {
+            o.pos[k] = [el.style.left, el.style.top, el.style.right, el.style.bottom];
+        });
+        try { localStorage.setItem(SKEY, JSON.stringify(o)); } catch (e) { }
+    };
+    if (saved.pos) {
+        Object.entries(saved.pos).forEach(([k, v]) => {
+            const el = controls[k];
+            if (!el || !v) return;
+            el.style.left = v[0] || ''; el.style.top = v[1] || '';
+            el.style.right = v[2] || ''; el.style.bottom = v[3] || '';
+        });
+    }
+    applyOpacity();
+
+    const panel = document.createElement('div');
+    panel.style.cssText = [
+        'position:fixed', 'z-index:140', 'right:12px', 'top:52px', 'width:210px',
+        'padding:12px', 'border-radius:12px', 'background:rgba(10,15,20,.92)',
+        'border:1px solid rgba(150,180,210,.35)', 'color:#dfe9f3', 'display:none',
+        'font:12px ui-monospace,monospace', 'pointer-events:auto'
+    ].join(';');
+    panel.innerHTML = `
+      <div style="font-weight:700;letter-spacing:.1em;margin-bottom:10px">CONTROLS</div>
+      <div style="opacity:.8;margin-bottom:4px">Transparency</div>
+      <input id="dust-opacity" type="range" min="20" max="100" value="${Math.round(opacity * 100)}" style="width:100%">
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <div id="dust-move" style="flex:1;text-align:center;padding:8px 0;border-radius:8px;border:1px solid rgba(150,180,210,.45)">MOVE</div>
+        <div id="dust-reset" style="flex:1;text-align:center;padding:8px 0;border-radius:8px;border:1px solid rgba(150,180,210,.45)">RESET</div>
+      </div>
+      <div style="opacity:.6;margin-top:8px;line-height:1.4">MOVE on, then drag any control where you want it.</div>`;
+    document.body.appendChild(panel);
+
+    const gear = document.createElement('div');
+    gear.textContent = 'SET';
+    gear.style.cssText = [
+        'position:fixed', 'z-index:141', 'right:12px', 'top:12px', 'padding:7px 11px',
+        'border-radius:8px', 'font:600 11px ui-monospace,monospace', 'letter-spacing:.1em',
+        'color:#cfe0f0', 'background:rgba(14,20,28,.62)', 'border:1px solid rgba(150,180,210,.45)',
+        'pointer-events:auto'
+    ].join(';');
+    document.body.appendChild(gear);
+    gear.addEventListener('click', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
+    gear.addEventListener('touchstart', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; e.preventDefault(); }, { passive: false });
+
+    panel.querySelector('#dust-opacity').addEventListener('input', (e) => { opacity = Number(e.target.value) / 100; applyOpacity(); saveLayout(); });
+    const moveBtn = panel.querySelector('#dust-move');
+    moveBtn.addEventListener('click', () => { moveMode = !moveMode; moveBtn.style.background = moveMode ? 'rgba(255,138,61,.75)' : ''; moveBtn.style.color = moveMode ? '#0b0f13' : ''; });
+    panel.querySelector('#dust-reset').addEventListener('click', () => { try { localStorage.removeItem(SKEY); } catch (e) { } location.reload(); });
+
+    // dragging a control in move mode repositions it instead of using it
+    const makeDraggable = (el) => {
+        let start = null;
+        el.addEventListener('touchstart', (e) => {
+            if (!moveMode) return;
+            const t = e.changedTouches[0];
+            const r = el.getBoundingClientRect();
+            start = { x: t.clientX, y: t.clientY, left: r.left, top: r.top };
+            el.style.right = 'auto'; el.style.bottom = 'auto';
+            el.style.left = r.left + 'px'; el.style.top = r.top + 'px';
+            e.stopPropagation(); e.preventDefault();
+        }, { passive: false, capture: true });
+        el.addEventListener('touchmove', (e) => {
+            if (!moveMode || !start) return;
+            const t = e.changedTouches[0];
+            el.style.left = Math.max(0, start.left + (t.clientX - start.x)) + 'px';
+            el.style.top = Math.max(0, start.top + (t.clientY - start.y)) + 'px';
+            e.stopPropagation(); e.preventDefault();
+        }, { passive: false, capture: true });
+        el.addEventListener('touchend', (e) => { if (moveMode && start) { start = null; saveLayout(); e.stopPropagation(); } }, { passive: false, capture: true });
+    };
+    Object.values(controls).forEach(makeDraggable);
+
+
     // ---------------------------------------------------------------- stick logic
     let stickId = null, scx = 0, scy = 0, sradius = STICK / 2;
     const knobHome = () => { knob.style.transform = 'translate(0px, 0px)'; };
