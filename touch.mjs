@@ -244,8 +244,11 @@ export function initTouchControls(mv, wp, app) {
         const tick = () => {
             n++;
             try {
+                // the counter is reset at the top of a frame, so only latch a real
+                // positive reading or the readout sits on a dash
                 const dev = window.DUST && window.DUST.app && window.DUST.app.graphicsDevice;
-                if (dev && dev._drawCallsPerFrame != null) window.__dustDraws = dev._drawCallsPerFrame;
+                const d = dev && dev._drawCallsPerFrame;
+                if (typeof d === 'number' && d > 0) window.__dustDraws = d;
             } catch (e) { }
             const now = performance.now();
             if (now - t0 > 500) { dstat.fps = (n * 1000) / (now - t0); n = 0; t0 = now; if (diagWanted()) drawDiag(); }
