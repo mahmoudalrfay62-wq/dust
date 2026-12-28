@@ -475,8 +475,12 @@ export class Game extends Script {
         // group the viewmodel hangs off: the rig's eye sits 64.3 Source units
         // above the model origin, which at 0.0254 is 1.63 m
         const vmGroup = new Entity('ViewModelGroup');
-        vmGroup.setLocalPosition(0, -1.63, 0);
-        vmGroup.setLocalScale(0.0254, 0.0254, 0.0254);
+        // the Fennec's receiver sits at the model origin and its barrel runs
+        // along +X, so a quarter turn puts the muzzle down -Z, then the group is
+        // nudged low and right the way a first-person weapon sits
+        vmGroup.setLocalEulerAngles(-90, 90, 0);
+        vmGroup.setLocalPosition(0.13, -0.11, -0.42);
+        vmGroup.setLocalScale(0.02, 0.02, 0.02);
         vmCamera.addChild(vmGroup);
         this.vmGroup = vmGroup;
 
@@ -537,6 +541,17 @@ export class Game extends Script {
                     entity.setLocalPosition(0, 0, 0);
                     entity.setLocalScale(1, 1, 1);
                     entity.setLocalEulerAngles(0, 0, 0);
+                    // the rig is a full body: its arms sit at eye height and its
+                    // weapon near the origin. First person wants the weapon only.
+                    // the rig ships arms and gloves with the weapon; first person
+                    // wants the weapon only. The arm meshes are the ones whose
+                    // geometry is much taller than a weapon part.
+                    // the rig's children come in a fixed order: six weapon parts,
+                    // then the arms, gloves and a spare magazine. Keep the weapon.
+                    const keep = new Set([0, 1, 2, 3, 4, 5, 9]);
+                    entity.children.forEach((c, i) => {
+                        if (c.render && !keep.has(i)) c.render.enabled = false;
+                    });
                     // the model's meshes are born on the world layer; the viewmodel
                     // camera only draws the viewmodel layer, so move every mesh
                     const vmId = this.vmLayer.id;

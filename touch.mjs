@@ -48,7 +48,7 @@ export function initTouchControls(mv, wp, app) {
     const root = document.createElement('div');
     root.id = 'dust-touch';
     root.style.cssText = [
-        'position:absolute', 'inset:0', 'z-index:60', 'touch-action:none', 'pointer-events:auto',
+        'position:absolute', 'inset:0', 'z-index:60', 'touch-action:none', 'pointer-events:none',
         'font-family:ui-monospace,SFMono-Regular,Menlo,monospace',
         'user-select:none', '-webkit-user-select:none', '-webkit-tap-highlight-color:transparent'
     ].join(';');
@@ -61,7 +61,7 @@ export function initTouchControls(mv, wp, app) {
         'position:absolute', 'left:18px', 'bottom:18px',
         `width:${STICK}px`, `height:${STICK}px`, 'border-radius:50%',
         'background:rgba(16,24,32,.42)', 'border:2px solid rgba(160,190,220,.45)',
-        'box-sizing:border-box'
+        'box-sizing:border-box', 'z-index:3', 'touch-action:none', 'pointer-events:auto'
     ].join(';');
     const knob = document.createElement('div');
     const KNOB = 64;
@@ -87,11 +87,19 @@ export function initTouchControls(mv, wp, app) {
             `font-size:${Math.round(size / 6.2)}px`, 'font-weight:700', 'letter-spacing:.06em',
             'color:#eef4fb', `background:rgba(18,26,34,${alpha})`,
             'border:2px solid rgba(160,190,220,.5)', 'box-sizing:border-box',
-            'text-shadow:0 1px 3px rgba(0,0,0,.6)', 'transition:transform .06s, background .06s'
+            'text-shadow:0 1px 3px rgba(0,0,0,.6)', 'transition:transform .06s, background .06s',
+            'z-index:3', 'pointer-events:auto'
         ].join(';');
         root.appendChild(el);
         return el;
     };
+    // a dedicated look surface on the right: it sits above the canvas and below
+    // the buttons, so a drag here can only ever turn the camera
+    const lookzone = document.createElement('div');
+    lookzone.id = 'dust-lookzone';
+    lookzone.style.cssText = 'position:absolute;left:28%;right:0;top:0;bottom:0;z-index:1;background:transparent;touch-action:none;pointer-events:auto';
+    root.appendChild(lookzone);
+
     const fire = makeButton('FIRE', 104, 18, 18, 0.5);
     const slide = makeButton('SLIDE', 84, 30, 130, 0.46);
     const jump = makeButton('JUMP', 72, 130, 24, 0.42);
@@ -176,68 +184,62 @@ export function initTouchControls(mv, wp, app) {
     bindButton(slide, () => mv.toggleCrouch(), null);
 
     // ---------------------------------------------------------------- wiring
-    // Touch events first (every phone has them, including in-app webviews);
-    // pointer events cover a touchscreen desktop. Both paths convert to stage
-    // space, and neither can run the other's logic twice.
-    let usingTouch = false;
-    const onTouchStart = (e) => {
-        usingTouch = true;
-        for (let i = 0; i < e.changedTouches.length; i++) {
-            const t = e.changedTouches[i];
-            if (t.target === stick || stick.contains(t.target)) {
-                if (stickId === null) { stickId = t.identifier; measureStick(); stickAt({ x: t.clientX, y: t.clientY }); knob.style.background = 'rgba(255,138,61,.8)'; }
-            } else if (!isButton(t.target) && lookId === null) {
-                const p = { x: t.clientX, y: t.clientY };
-                if (p.x >= window.innerWidth * 0.26) lookBegin(p, t.identifier);
+    // One element per job: the stick circle moves him, the look surface turns the
+    // camera, the buttons fire. Nothing shares a handler, so a drag can never be
+    // read as movement and a stick touch can never be read as a look.
+    const bindSurface = (el, onStart, onMove, onEnd) => {
+        let id = null;
+        el.addEventListener('touchstart', (e) => {
+            if (id !== null) return;
+            const t = e.changedTouches[0];
+            id = t.identifier;
+            onStart({ x: t.clientX, y: t.clientY }, id);
+            e.preventDefault(); e.stopPropagation();
+        }, { passive: false });
+        el.addEventListener('touchmove', (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === id) { onMove({ x: t.clientX, y: t.clientY }); e.preventDefault(); }
             }
-        }
-        if (!isButton(e.target)) e.preventDefault();
+            e.stopPropagation();
+        }, { passive: false });
+        const done = (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === id) { id = null; onEnd(); }
+            }
+            e.stopPropagation();
+        };
+        el.addEventListener('touchend', done, { passive: true });
+        el.addEventListener('touchcancel', done, { passive: true });
+        // pointer fallback for a touchscreen desktop
+        let pid = null;
+        el.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'touch') return;      // the touch path already has it
+            if (pid !== null) return;
+            pid = e.pointerId;
+            onStart({ x: e.clientX, y: e.clientY }, e.pointerId);
+            try { el.setPointerCapture(e.pointerId); } catch (err) { }
+            e.preventDefault(); e.stopPropagation();
+        });
+        el.addEventListener('pointermove', (e) => {
+            if (e.pointerId !== pid) return;
+            onMove({ x: e.clientX, y: e.clientY });
+            e.stopPropagation();
+        });
+        const pdone = (e) => { if (e.pointerId === pid) { pid = null; onEnd(); } };
+        el.addEventListener('pointerup', pdone);
+        el.addEventListener('pointercancel', pdone);
     };
-    const onTouchMove = (e) => {
-        for (let i = 0; i < e.changedTouches.length; i++) {
-            const t = e.changedTouches[i];
-            if (t.identifier === stickId) stickAt({ x: t.clientX, y: t.clientY });
-            else if (t.identifier === lookId) lookMoveTo({ x: t.clientX, y: t.clientY });
-        }
-        e.preventDefault();
-    };
-    const onTouchEnd = (e) => {
-        for (let i = 0; i < e.changedTouches.length; i++) {
-            const id = e.changedTouches[i].identifier;
-            if (id === stickId) stickRelease();
-            if (id === lookId) lookEnd(id);
-        }
-    };
-    root.addEventListener('touchstart', onTouchStart, { passive: false });
-    root.addEventListener('touchmove', onTouchMove, { passive: false });
-    root.addEventListener('touchend', onTouchEnd, { passive: true });
-    root.addEventListener('touchcancel', onTouchEnd, { passive: true });
 
-    let pStick = null, pLook = null;
-    root.addEventListener('pointerdown', (e) => {
-        if (usingTouch) return;
-        if (e.target === stick || stick.contains(e.target)) {
-            pStick = e.pointerId; measureStick(); stickAt({ x: e.clientX, y: e.clientY });
-            try { root.setPointerCapture(e.pointerId); } catch (err) { }
-        } else if (!isButton(e.target)) {
-            const p = { x: e.clientX, y: e.clientY };
-            if (p.x >= window.innerWidth * 0.26) { pLook = e.pointerId; lookBegin(p, e.pointerId); }
-            try { root.setPointerCapture(e.pointerId); } catch (err) { }
-        }
-    });
-    const onPointerMove = (e) => {
-        if (usingTouch) return;
-        if (e.pointerId === pStick) stickAt({ x: e.clientX, y: e.clientY });
-        else if (e.pointerId === pLook) lookMoveTo({ x: e.clientX, y: e.clientY });
-    };
-    root.addEventListener('pointermove', onPointerMove);
-    const onPointerUp = (e) => {
-        if (usingTouch) return;
-        if (e.pointerId === pStick) { pStick = null; stickRelease(); }
-        if (e.pointerId === pLook) { pLook = null; lookEnd(e.pointerId); }
-    };
-    root.addEventListener('pointerup', onPointerUp);
-    root.addEventListener('pointercancel', onPointerUp);
+    bindSurface(stick,
+        (p) => { measureStick(); knob.style.background = 'rgba(255,138,61,.8)'; stickAt(p); },
+        (p) => stickAt(p),
+        () => stickRelease());
+
+    bindSurface(lookzone,
+        (p) => lookBegin(p, 1),
+        (p) => lookMoveTo(p),
+        () => lookEnd());
 
     mv.touchMode = true;
     root.removeLayer = () => {
