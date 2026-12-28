@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { applyDustSky } from './dust-sky.mjs?v=25';
+import { applyDustSky } from './dust-sky.mjs?v=26';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
@@ -197,8 +197,10 @@ export class Game extends Script {
             clone.setLocalPosition(-c[0], -c[1] - 0.02, -c[2]);
             return true;
         };
-        const tick = () => { if (settle() || ++tries > 40) return; setTimeout(tick, 100); };
-        setTimeout(tick, 150);
+        // centring the box on the hand buried the rifle inside his body, because
+        // the rig's geometry sits well ahead of its origin along the barrel.
+        // Mounting at the bone origin lets the barrel run forward from the palm.
+        void settle;
         this.heldWeapon = clone;
     }
 
