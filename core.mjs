@@ -1,4 +1,4 @@
-import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, BLEND_ADDITIVE } from 'playcanvas';
+import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel, loadAnimatedViewmodel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
@@ -288,6 +288,86 @@ export class Game extends Script {
         if (!this.vmAnim) return;
         if (this.viewmodelEntity) this.viewmodelEntity.enabled = false;
         if (this.wp && this.wp.vm) this.wp.vm.enabled = false;
+    }
+
+    // ------------------------------------------------- contact shadows
+    // The engine's own shadow map never allocates in this build: ShadowMap.create
+    // throws in create2dMap because shadowTypeInfo.get() misses for every type,
+    // including the default, so the sun's shadow pass is dead. Until that is
+    // fixed upstream, a dark sprite pinned to the ground under each body is the
+    // depth cue the white yard needs.
+    _contactTex() {
+        if (this._contactTexture) return this._contactTexture;
+        const cv = document.createElement('canvas');
+        cv.width = 64; cv.height = 64;
+        const g = cv.getContext('2d');
+        const grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+        grad.addColorStop(0, 'rgba(0,0,0,0.95)');
+        grad.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 64, 64);
+        const tex = new Texture(this.app.graphicsDevice, {
+            width: 64, height: 64, format: PIXELFORMAT_RGBA8, mipmaps: false,
+            addressU: 1, addressV: 1, name: 'contact'
+        });
+        tex.setSource(cv);
+        this._contactTexture = tex;
+        return tex;
+    }
+
+    _makeContact(size) {
+        const mat = new StandardMaterial();
+        mat.useLighting = false;
+        mat.diffuse = new Color(0, 0, 0);
+        mat.emissive = new Color(0, 0, 0);
+        mat.opacityMap = this._contactTex();
+        mat.blendType = BLEND_NORMAL;
+        mat.depthWrite = false;
+        mat.cull = CULLFACE_NONE;
+        mat.opacity = 0.35;
+        mat.update();
+        const e = new Entity('ContactShadow');
+        // a flat box, not a plane: the plane primitive draws nothing here
+        e.addComponent('render', { type: 'box', material: mat, castShadows: false, receiveShadows: false });
+        e.setLocalScale(size, 0.01, size);
+        this.world.addChild(e);
+        return { e, mat };
+    }
+
+    setupContactShadows() {
+        if (this._contact) return;
+        this._contact = { bots: [], player: this._makeContact(0.9) };
+    }
+
+    updateContactShadows() {
+        if (!this._contact) return;
+        const cam = this.camera || (this.wp && this.wp.entity);
+        const camPos = cam ? cam.getPosition() : null;
+        const place = (slot, ent, size) => {
+            if (!ent) { slot.e.enabled = false; return; }
+            const p = ent.getPosition();
+            const y = (this.groundY != null ? Math.max(this.groundY, p.y) : p.y) + 0.02;
+            slot.e.setPosition(p.x, y, p.z);
+            slot.e.setLocalScale(size, 0.01, size);
+            let a = 0.35;
+            if (camPos) {
+                const d = Math.hypot(camPos.x - p.x, camPos.z - p.z);
+                a = 0.35 * Math.max(0.15, Math.min(1, 1 - d / 45));
+            }
+            slot.mat.opacity = a;
+            slot.e.enabled = true;
+        };
+        place(this._contact.player, this.player, 0.9);
+        const bots = this._bots || [];
+        for (let i = 0; i < bots.length; i++) {
+            const b = bots[i];
+            if (!this._contact.bots[i]) this._contact.bots[i] = this._makeContact(0.6);
+            const holder = b && b.holder;
+            const alive = holder && holder.enabled && !(b.target && b.target.dead) && !b.dying;
+            if (!alive) { this._contact.bots[i].e.enabled = false; continue; }
+            place(this._contact.bots[i], holder, 0.6);
+        }
     }
 
     playVmClip(index, holdSeconds) {
@@ -591,6 +671,7 @@ export class Game extends Script {
         this.mv.setGroundY(floorY);
         this.mv.vel.set(0, 0, 0);
         this.placeTargets(spawn, floorY);
+        this.setupContactShadows();
         if (this.hud && this.hud.state) this.hud.state.textContent = 'map ready';
         this.mapReady = true;
         console.log('voxel', vw.nx + 'x' + vw.ny + 'x' + vw.nz, 'tris', vw.triangles,
@@ -1718,6 +1799,7 @@ export class Game extends Script {
         this.updatePlayerWalk(dt);
         this.updateMagazine(dt);
         this.updateVmAnim();
+        this.updateContactShadows();
         this._hudTick += dt;
         if (this._hudTick > 0.08) {
             this._hudTick = 0;

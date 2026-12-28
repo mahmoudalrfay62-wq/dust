@@ -21,13 +21,13 @@ import { BoundingBox, Vec3 } from 'playcanvas';
 
 export const ASSET_SLOTS = {
     // the map replaces the blockout arena entirely; scale 1 assumes metres
-    map: { url: './assets/coverfire_map.glb?v=89', scale: 1, vox: './assets/map.vox?v=89' },
-    viewmodel: { url: './assets/fennec.glb?v=89' },
+    map: { url: './assets/coverfire_map.glb?v=90', scale: 1, vox: './assets/map.vox?v=90' },
+    viewmodel: { url: './assets/fennec.glb?v=90' },
     // A whole first-person rig: weapon, sleeves and gloves skinned on one 89-joint
     // skeleton, with Take / Shoot / Reload / Watch / Hide clips. Swapped in for the
     // fennec when ?vm=anim is set, so the old viewmodel stays the fallback.
-    viewmodelAnim: { url: './assets/animated-rifle.glb?v=89', position: [0, -1.2498, -0.5], rotation: [0, 180, 0], scale: 0.03676 },
-    character: { url: './assets/velikan.glb?v=89', scale: 1 },
+    viewmodelAnim: { url: './assets/animated-rifle.glb?v=90', position: [0, -1.2498, -0.5], rotation: [0, 180, 0], scale: 0.03676 },
+    character: { url: './assets/velikan.glb?v=90', scale: 1 },
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],
