@@ -1631,10 +1631,13 @@ export class Game extends Script {
             const bias = 7;
             set(w.thighL, w.bTL, 'y', s * 28 - bias - (cb * 34 + pb * 0));
             set(w.thighR, w.bTR, 'y', -s * 28 - bias - (cb * 34 + pb * 0));
-            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 38 + (cb * 46 + pb * 8));
-            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 38 + (cb * 46 + pb * 8));
-            set(w.armL, w.bAL, 'y', -s * 10 + pb * 42);
-            set(w.armR, w.bAR, 'y', s * 10 - pb * 42);
+            // the trailing heel comes up toward the seat in the reference: a 38 degree
+            // knee bend read as a shuffle, so the bend is 95 now
+            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 95 + (cb * 46 + pb * 8));
+            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 95 + (cb * 46 + pb * 8));
+            // and the arms swing opposite the legs, which 10 degrees did not show
+            set(w.armL, w.bAL, 'y', -s * 26 + pb * 42);
+            set(w.armR, w.bAR, 'y', s * 26 - pb * 42);
             // body bob from the reference: 7 to 9 percent of body height. 0.126 m on
             // a 1.8 m body is 7 percent; ours was 0.045, about 2.5 percent, a third
             // of theirs. The weapon bob is a separate number and stays where it is.
