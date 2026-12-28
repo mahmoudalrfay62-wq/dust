@@ -364,6 +364,10 @@ export class Weapon extends Script {
         const camEnt = this.entity;
         const origin = camEnt.getPosition().clone();
         let dir = camEnt.forward.clone();
+        // the assist measures the distance from where he AIMED to the target, not from
+        // the randomised bullet: judging it after spread made the edge of the cone a
+        // coin toss, so a shot 2.8 degrees off could silently lose its help
+        const aimDir = camEnt.forward.clone();
         // crouched and prone shots are tighter: the stance is worth something
         const ads = !!(mv && mv.ads);
         let spread = (ads ? this.adsSpread : this.spread) * (mv && mv.spreadMul ? mv.spreadMul : 1);
@@ -424,7 +428,7 @@ export class Weapon extends Script {
                 const len = to.length();
                 if (len < 1.2 || len > 45) continue;
                 to.mul(1 / len);
-                const dot = to.x * dir.x + to.y * dir.y + to.z * dir.z;
+                const dot = to.x * aimDir.x + to.y * aimDir.y + to.z * aimDir.z;
                 if (dot > bestDot) { bestDot = dot; bestDir = to; bestLen = len; }
             }
             if (bestDir) {
