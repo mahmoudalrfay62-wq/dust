@@ -1,4 +1,4 @@
-import { Script, Vec3, Vec2, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR } from 'playcanvas';
+import { Script, Vec3, Vec2, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
@@ -108,7 +108,8 @@ export class Game extends Script {
     // ------------------------------------------------------------- lights
     buildLights() {
         const sun = new Entity('Sun');
-        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.97, 0.92), intensity: 1.25, castShadows: false });
+        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.97, 0.92), intensity: 1.55,
+            castShadows: true, shadowResolution: 1024, shadowDistance: 70, normalOffsetBias: 0.08, shadowIntensity: 0.85 });
         sun.setEulerAngles(52, 38, 0);
         this.world.addChild(sun);
 
@@ -443,6 +444,8 @@ export class Game extends Script {
             nearClip: 0.05,
             farClip: 600
         });
+        camera.camera.toneMapping = TONEMAP_ACES;
+        this.app.scene.exposure = 1.1;
         const camRig = new Entity('CameraRig');
         player.addChild(camRig);
         this.camRig = camRig;
@@ -473,6 +476,7 @@ export class Game extends Script {
             priority: 1,
             layers: [vmLayer.id]
         });
+        vmCamera.camera.toneMapping = TONEMAP_ACES;
         vmCamera.setLocalPosition(0, 1.68, 0);
         player.addChild(vmCamera);
         this.vmCamera = vmCamera;
@@ -484,8 +488,8 @@ export class Game extends Script {
         // along +X, so a quarter turn puts the muzzle down -Z, then the group is
         // nudged low and right the way a first-person weapon sits
         vmGroup.setLocalEulerAngles(0, 90, 0);
-        vmGroup.setLocalPosition(0.20, -0.15, -0.42);
-        vmGroup.setLocalScale(0.03, 0.03, 0.03);
+        vmGroup.setLocalPosition(0.19, -0.17, -0.50);
+        vmGroup.setLocalScale(0.018, 0.018, 0.018);
         vmCamera.addChild(vmGroup);
         this.vmGroup = vmGroup;
 
@@ -594,6 +598,23 @@ export class Game extends Script {
                         e.children.forEach(setLayers);
                     };
                     setLayers(entity);
+                    // glTF defaults metallicFactor to 1 and this scene has no
+                    // environment map, so every metal part resolves to black.
+                    // Clamp metalness so the baked texture reads.
+                    const fixMat = (e) => {
+                        if (e.render) {
+                            for (const m of e.render.meshInstances) {
+                                const mat = m.material;
+                                if (mat && 'metalness' in mat) {
+                                    mat.metalness = 0.15;
+                                    mat.gloss = 0.45;
+                                    mat.update();
+                                }
+                            }
+                        }
+                        e.children.forEach(fixMat);
+                    };
+                    fixMat(entity);
                     if (this.wp && this.wp.vm) {
                         this.wp.vm.children.forEach((c) => {
                             if (c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
