@@ -285,6 +285,35 @@ export class Weapon extends Script {
         dir.z += (Math.random() - 0.5) * spread * 2;
         dir.normalize();
 
+        // Aim assist, because he aims with a thumb on glass. If a live bot sits
+        // inside a narrow cone of the shot, bend the bullet a little toward the
+        // nearest point on it. It never turns the camera, it gets weaker with
+        // range, and it cannot shoot through cover: the ray test below still
+        // stops the bullet at the first wall, whichever way it was bent.
+        const touchAim = !!(mv && mv.touchMode) || document.body.classList.contains('dust-touch-on');
+        const cone = touchAim ? 0.085 : 0.045;          // ~4.9 / 2.6 degrees
+        const pull = touchAim ? 0.65 : 0.3;
+        let bestDot = Math.cos(cone), bestDir = null, bestLen = 0;
+        for (let i = 0; i < this.targets.length; i++) {
+            const tg = this.targets[i];
+            if (tg.dead || !tg.box) continue;
+            const c = new Vec3((tg.box.min.x + tg.box.max.x) / 2, (tg.box.min.y + tg.box.max.y) / 2, (tg.box.min.z + tg.box.max.z) / 2);
+            const to = c.sub(origin);
+            const len = to.length();
+            if (len < 1.2 || len > 45) continue;
+            to.mul(1 / len);
+            const dot = to.x * dir.x + to.y * dir.y + to.z * dir.z;
+            if (dot > bestDot) { bestDot = dot; bestDir = to; bestLen = len; }
+        }
+        if (bestDir) {
+            const near = 1 - Math.min(1, Math.max(0, (bestLen - 4) / 26));   // 1 up close, 0 at 30 m
+            const k = pull * near;
+            dir.x = dir.x * (1 - k) + bestDir.x * k;
+            dir.y = dir.y * (1 - k) + bestDir.y * k;
+            dir.z = dir.z * (1 - k) + bestDir.z * k;
+            dir.normalize();
+        }
+
         let bestT = 120, bestTarget = null;
         for (let i = 0; i < this.targets.length; i++) {
             const tg = this.targets[i];

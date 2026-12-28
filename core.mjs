@@ -1092,6 +1092,7 @@ export class Game extends Script {
                 b.nextFire = now + 1100 + Math.random() * 900;
                 b.flash.enabled = true;
                 setTimeout(() => { b.flash.enabled = false; }, 70);
+                this.botShot(d);
                 if (Math.random() < 0.42) {
                     // angle of the shooter relative to where he is looking, so
                     // the damage arc points at the right side of the screen
@@ -1107,6 +1108,56 @@ export class Game extends Script {
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------- audio
+    // Bots used to fire in complete silence, which made the red flash read as a
+    // glitch rather than as being shot at. Same synth as the weapon, quieter and
+    // pitched down, and one short cue for a hit or a kill.
+    _audioCtx() {
+        const wp = this.wp;
+        if (!wp) return null;
+        if (!wp.audio) { try { wp._ensureAudio(); } catch (e) { } }
+        const ac = wp.audio;
+        if (!ac) return null;
+        if (ac.state === 'suspended') { try { ac.resume(); } catch (e) { } }
+        return ac;
+    }
+
+    botShot(dist) {
+        const ac = this._audioCtx();
+        if (!ac || ac.state !== 'running') return;
+        const now = ac.currentTime;
+        const dur = 0.17;
+        const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < data.length; i++) { const t = i / data.length; data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3); }
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1150, now);
+        lp.frequency.exponentialRampToValueAtTime(240, now + dur);
+        const g = ac.createGain();
+        const vol = 0.18 * Math.max(0.22, 1 - (dist || 0) / 40);
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(lp); lp.connect(g); g.connect(ac.destination);
+        src.start(now);
+    }
+
+    hitCue(kill) {
+        const ac = this._audioCtx();
+        if (!ac || ac.state !== 'running') return;
+        const now = ac.currentTime;
+        const o = ac.createOscillator();
+        const g = ac.createGain();
+        o.type = 'square';
+        o.frequency.setValueAtTime(kill ? 700 : 1150, now);
+        g.gain.setValueAtTime(0.05, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        o.connect(g); g.connect(ac.destination);
+        o.start(now); o.stop(now + 0.08);
     }
 
     // The walk cycle: thighs swing opposite each other, the knee only bends one
@@ -1370,6 +1421,7 @@ export class Game extends Script {
             this.wp._hooked = true;
             this.wp.onHit = (kill) => {
                 this.hitmark(kill);
+                this.hitCue(kill);
                 // a hit freezes the world for a frame or two: that is what makes
                 // a shot land rather than just draw a mark
                 this._hitStopUntil = performance.now() + (kill ? 95 : 55);
