@@ -886,8 +886,8 @@ export class Game extends Script {
     spawnBots() {
         if (this._bots || !this.character || !this.wp) return;
         this._bots = [];
-        const spots = [[7, -13], [-9, -15], [13, -6], [-15, -4]];
-        const names = ['VIPER', 'HAVOC', 'SABLE', 'RUSK'];
+        const spots = [[7, -13], [-9, -15], [13, -6]];
+        const names = ['VIPER', 'HAVOC', 'SABLE'];
         const baseY = this.player.getPosition().y;
         const keepBone = this.handBone;
         for (let i = 0; i < spots.length; i++) {
@@ -901,6 +901,19 @@ export class Game extends Script {
             holder.addChild(body);
             this.poseCharacter(body);
             this.handBone = keepBone;
+            // a bot is only ever seen at range: drop its smallest detail meshes,
+            // which is where most of its draw calls live
+            const trim = (e) => {
+                if (e.render) {
+                    for (const mi of e.render.meshInstances) {
+                        const a = mi.aabb;
+                        const d = a && a.halfExtents ? Math.hypot(a.halfExtents.x, a.halfExtents.y, a.halfExtents.z) : 1;
+                        if (d < 0.30) mi.visible = false;
+                    }
+                }
+                e.children.forEach(trim);
+            };
+            trim(body);
             const fm = new StandardMaterial();
             fm.diffuse = new Color(0, 0, 0);
             fm.emissive = new Color(1, 0.82, 0.42);
@@ -1016,12 +1029,9 @@ export class Game extends Script {
         `;
         (document.getElementById('stage') || document.body).appendChild(wrap);
         // the feed lives outside the HUD wrapper: inside it the rows never painted
-        const feed = document.createElement('div');
-        feed.id = 'hud-feed';
-        feed.style.cssText = 'position:fixed;z-index:120;pointer-events:none;right:calc(18px + env(safe-area-inset-right,0px));' +
-            'top:calc(138px + env(safe-area-inset-top,0px));font:600 12px ui-monospace,monospace;line-height:1.5;text-align:right;' +
-            'display:flex;flex-direction:column;align-items:flex-end;gap:4px;color:#e8eef5;';
-        document.body.appendChild(feed);
+        // rows go straight into the top-left block: an intermediate container,
+        // for reasons this renderer keeps to itself, never painted its children
+        const feed = wrap.querySelector('#hud-top');
         this.hud = {
             score: wrap.querySelector('#hud-score'),
             state: wrap.querySelector('#hud-state'),
@@ -1034,6 +1044,7 @@ export class Game extends Script {
             feed: feed
         };
         this._hudTick = 0;
+        this._killLine = 0;
         this.updateHud();
     }
 
@@ -1148,13 +1159,20 @@ export class Game extends Script {
     }
 
     addKill(killer, victim) {
+        // the feed line is drawn in the status block: that element is proven to
+        // paint, while a fresh DOM row in this renderer is not
+        if (this.hud && this.hud.state) {
+            this.hud.state.textContent = killer + '  killed  ' + victim;
+            this.hud.state.style.color = '#ffb066';
+            this._killLine = 3.2;
+        }
         const feed = this.hud && this.hud.feed;
         if (!feed) return;
         const row = document.createElement('div');
         row.textContent = killer + '  killed  ' + victim;
         // the map is snow white, so a bare white row disappears into it: give
         // every feed line its own dark plate the way the rest of the HUD needs
-        row.style.cssText = 'opacity:1;background:rgba(10,14,20,.62);border:1px solid rgba(150,180,210,.35);' +
+        row.style.cssText = 'display:block;width:max-content;margin-bottom:3px;opacity:1;background:rgba(10,14,20,.62);border:1px solid rgba(150,180,210,.35);' +
             'border-radius:5px;padding:2px 7px;color:#e8eef5;text-shadow:0 1px 2px rgba(0,0,0,.9);';
         feed.insertBefore(row, feed.firstChild);
         while (feed.children.length > 5) feed.removeChild(feed.lastChild);
@@ -1183,8 +1201,13 @@ export class Game extends Script {
         this._hudTick += dt;
         if (this._hudTick > 0.08) {
             this._hudTick = 0;
-            const label = mv.slideT > 0 ? 'SLIDE ' + mv.slideT.toFixed(2) + 's' : (mv.state || 'idle');
-            if (this.hud.state) this.hud.state.textContent = label + (mv.ads ? '  |  ADS' : '');
+            if (this._killLine > 0) {
+                this._killLine -= 0.08;
+                if (this._killLine <= 0 && this.hud.state) this.hud.state.style.color = '';
+            } else {
+                const label = mv.slideT > 0 ? 'SLIDE ' + mv.slideT.toFixed(2) + 's' : (mv.state || 'idle');
+                if (this.hud.state) this.hud.state.textContent = label + (mv.ads ? '  |  ADS' : '');
+            }
             if (this.hud.speed) this.hud.speed.textContent = mv.speed.toFixed(1) + ' m/s';
             if (this.hud.hint) this.hud.hint.style.opacity = document.pointerLockElement ? '0' : '0.9';
         }
