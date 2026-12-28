@@ -856,6 +856,7 @@ export class Game extends Script {
                 // soldier reads as standing, not as a mannequin on a rack
                 this.poseCharacter(entity);
                 this.mountHeldWeapon();
+                if (/[?&]bots=1/.test(location.search)) this.spawnBots();
             } else if (kind === 'prop' && opts) {
                 const p = opts.position || [0, 0, 0];
                 const s = opts.scale || 1;
@@ -875,6 +876,122 @@ export class Game extends Script {
                 }
             }
         });
+    }
+
+    // ------------------------------------------------------------- bots
+    // Optional opposition behind ?bots=1, so the plain URL stays a clean range
+    // and a broken bot can never break the link that ships. Small on purpose:
+    // they walk at him, stop, shoot with a hit chance, die to his hits and come
+    // back. No navmesh, no cover, no squads.
+    spawnBots() {
+        if (this._bots || !this.character || !this.wp) return;
+        this._bots = [];
+        const spots = [[7, -13], [-9, -15], [13, -6], [-15, -4]];
+        const names = ['VIPER', 'HAVOC', 'SABLE', 'RUSK'];
+        const baseY = this.player.getPosition().y;
+        const keepBone = this.handBone;
+        for (let i = 0; i < spots.length; i++) {
+            const holder = new Entity('BotHolder' + i);
+            this.world.addChild(holder);
+            const body = this.character.clone();
+            body.name = 'BotBody' + i;
+            body.setLocalScale(0.0254, 0.0254, 0.0254);
+            body.setLocalEulerAngles(-90, 180, 0);
+            body.enabled = true;
+            holder.addChild(body);
+            this.poseCharacter(body);
+            this.handBone = keepBone;
+            const fm = new StandardMaterial();
+            fm.diffuse = new Color(0, 0, 0);
+            fm.emissive = new Color(1, 0.82, 0.42);
+            fm.emissiveIntensity = 2.6;
+            fm.blendType = BLEND_ADDITIVE;
+            fm.useLighting = false;
+            fm.depthWrite = false;
+            const flash = new Entity('BotFlash');
+            flash.addComponent('render', { type: 'plane', material: fm, castShadows: false });
+            flash.setLocalScale(0.26, 0.26, 0.26);
+            flash.setLocalPosition(0.34, 1.32, 0.5);
+            flash.enabled = false;
+            holder.addChild(flash);
+            holder.setPosition(spots[i][0], baseY, spots[i][1]);
+            const t = {
+                entity: holder, hp: 100, dead: false, flash: 0,
+                box: { min: new Vec3(spots[i][0] - 0.45, baseY + 0.15, spots[i][1] - 0.45),
+                       max: new Vec3(spots[i][0] + 0.45, baseY + 1.85, spots[i][1] + 0.45) }
+            };
+            const bot = { holder, body, flash, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0 };
+            t.onDeath = () => {
+                t.dead = true;
+                holder.enabled = false;
+                this.kills++;
+                this.score += 100;
+                this.updateHud();
+                this.addKill('YOU', bot.name);
+                bot.respawnAt = performance.now() + 5000;
+            };
+            this.wp.targets.push(t);
+            this._bots.push(bot);
+        }
+    }
+
+    updateBots(dt) {
+        if (!this._bots || !this.player) return;
+        const p = this.player.getPosition();
+        const now = performance.now();
+        const baseY = p.y;
+        const cam = this.app.root.findByName('Camera') || null;
+        for (const b of this._bots) {
+            const t = b.target;
+            if (t.dead) {
+                if (now > b.respawnAt) {
+                    // come back away from him, so he never has one in his face
+                    let best = b.spot, bd = -1;
+                    for (const sp of b.spot.length ? [b.spot] : [b.spot]) { /* keep the spawn */ }
+                    const ang = Math.random() * Math.PI * 2;
+                    const dist = 16 + Math.random() * 8;
+                    best = [p.x + Math.cos(ang) * dist, p.z + Math.sin(ang) * dist];
+                    b.holder.setPosition(best[0], baseY, best[1]);
+                    t.hp = 100;
+                    t.dead = false;
+                    b.holder.enabled = true;
+                    b.nextFire = now + 900;
+                }
+                continue;
+            }
+            const hp = b.holder.getPosition();
+            const dx = p.x - hp.x, dz = p.z - hp.z;
+            const d = Math.hypot(dx, dz) || 1;
+            if (d > 11) {
+                const step = Math.min(2.1 * dt, d - 11);
+                b.holder.setPosition(hp.x + (dx / d) * step, baseY, hp.z + (dz / d) * step);
+            }
+            // face him
+            b.holder.setEulerAngles(0, Math.atan2(dx, dz) * 180 / Math.PI + 180, 0);
+            // hit box follows the body
+            const np = b.holder.getPosition();
+            t.box.min.set(np.x - 0.45, np.y + 0.15, np.z - 0.45);
+            t.box.max.set(np.x + 0.45, np.y + 1.85, np.z + 0.45);
+            // shoot back
+            if (d < 30 && now > b.nextFire) {
+                b.nextFire = now + 1100 + Math.random() * 900;
+                b.flash.enabled = true;
+                setTimeout(() => { b.flash.enabled = false; }, 70);
+                if (Math.random() < 0.42) {
+                    // angle of the shooter relative to where he is looking, so
+                    // the damage arc points at the right side of the screen
+                    let angDeg = 0;
+                    if (cam) {
+                        const f = cam.forward;
+                        const fl = Math.hypot(f.x, f.z) || 1;
+                        const fx = f.x / fl, fz = f.z / fl;
+                        const vx = (np.x - p.x) / d, vz = (np.z - p.z) / d;
+                        angDeg = Math.atan2(fx * vz - fz * vx, fx * vx + fz * vz) * 180 / Math.PI;
+                    }
+                    this.takeDamage(6 + Math.random() * 6, angDeg);
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------- hud
@@ -997,6 +1114,14 @@ export class Game extends Script {
         return true;
     }
 
+    // proves the hit-confirmation path itself, with no ballistics in the way
+    debugHitDemo() {
+        this._hitHold = 2500;
+        this.hitmark(false);
+        this.addKill('YOU', 'TARGET');
+        return true;
+    }
+
     addKill(killer, victim) {
         const feed = this.hud && this.hud.feed;
         if (!feed) return;
@@ -1029,6 +1154,7 @@ export class Game extends Script {
             this.wp._hooked = true;
             this.wp.onHit = (kill) => this.hitmark(kill);
         }
+        this.updateBots(dt);
         this._hudTick += dt;
         if (this._hudTick > 0.08) {
             this._hudTick = 0;

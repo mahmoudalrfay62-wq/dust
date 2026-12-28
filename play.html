@@ -77,14 +77,19 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=42';
-import { PlayerMovement } from './player-movement.mjs?v=42';
-import { Weapon } from './gun.mjs?v=42';
-import { isTouchDevice } from './touch.mjs?v=42';
+import { Game } from './core.mjs?v=43';
+import { PlayerMovement } from './player-movement.mjs?v=43';
+import { Weapon } from './gun.mjs?v=43';
+import { isTouchDevice } from './touch.mjs?v=43';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
-window.addEventListener('unhandledrejection', (e) => { errBox.textContent = 'error: ' + (e.reason && e.reason.message || e.reason); });
+window.addEventListener('unhandledrejection', (e) => {
+  // a refused pointer lock is normal (touch, no user gesture) and is not a bug
+  const msg = String((e.reason && e.reason.message) || e.reason || '');
+  if (/pointer ?lock/i.test(msg)) { e.preventDefault && e.preventDefault(); return; }
+  errBox.textContent = 'error: ' + msg;
+});
 
 const canvas = document.getElementById('c');
 const app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true, alpha: false } });
@@ -153,7 +158,11 @@ document.addEventListener('click', (e) => {
   if (e.target && e.target.closest && e.target.closest('#view-toggle, #touch-toggle')) return;
   hide();
   goFullscreen();
-  if (!touch && document.pointerLockElement !== canvas) canvas.requestPointerLock && canvas.requestPointerLock();
+  if (!touch && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+    // rejected locks are expected without a real user gesture; swallow them so
+    // they never reach the on-screen error line
+    try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* ignore */ }
+  }
 }, true);
 document.addEventListener('touchend', () => { hide(); goFullscreen(); }, true);
 
@@ -180,7 +189,9 @@ const syncViewBtn = () => {
 const testBtn = document.getElementById('test-hit');
 testBtn.addEventListener('click', (e) => {
   e.stopPropagation();
-  if (game && game.debugFireAtTarget) game.debugFireAtTarget();
+  // a debug aid's job is to prove the hitmarker and the feed fire, not to prove
+  // ballistics (the K key still does that)
+  if (game && game.debugHitDemo) game.debugHitDemo();
 }, true);
 
 viewBtn.addEventListener('click', (e) => {
