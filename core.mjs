@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=182';
+import { Fx } from './fx.mjs?v=183';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -72,7 +72,10 @@ export class Game extends Script {
                 // timer can catch a half-drawn frame and show a nonsense number
                 self._fpsDrawHist.push(self._fpsDraws);
                 if (self._fpsDrawHist.length > 10) self._fpsDrawHist.shift();
-                self._fpsLastDraws = Math.round(self._fpsDrawHist.reduce((a, b) => a + b, 0) / self._fpsDrawHist.length);
+                // median of the frames that actually drew something: a throttled or
+                // half-drawn frame must not drag the number the player reads
+                const real = self._fpsDrawHist.filter(v => v > 20).sort((a, b) => a - b);
+                self._fpsLastDraws = real.length ? real[Math.floor(real.length / 2)] : (self._fpsDrawHist[self._fpsDrawHist.length - 1] || 0);
                 self._fpsDraws = 0;
             });
         } catch (e) { }
