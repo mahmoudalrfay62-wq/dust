@@ -1157,6 +1157,9 @@ export class Game extends Script {
                 // he drops where he stood instead of blinking out: the body tips
                 // over and settles, then disappears
                 bot.dying = 0;
+                // remember which way he was facing, so the body goes over backwards
+                // away from the shot instead of always folding the same way
+                try { bot.deathYaw = holder.getEulerAngles().y; } catch (e) { bot.deathYaw = 0; }
                 this.kills++;
                 this.score += 100;
                 this.updateHud();
@@ -1237,11 +1240,28 @@ export class Game extends Script {
             if (t.dead) {
                 if (b.dying !== undefined && b.dying >= 0) {
                     b.dying += dt;
-                    const k = Math.min(1, b.dying / 0.45);
-                    b.holder.setEulerAngles(-90 * k * k, b.holder.getEulerAngles().y, 0);
+                    // stagger, then go over backwards, then lie there a beat and
+                    // sink. Call of Duty's bodies do not snap to the floor.
+                    const STAG = 0.10, FALL = 0.52, REST = 0.70, SINK = 0.45;
+                    const dy = b.deathYaw !== undefined ? b.deathYaw : b.holder.getEulerAngles().y;
+                    let tip = 0, sink = 0;
+                    if (b.dying < STAG) {
+                        tip = -7 * (b.dying / STAG);
+                    } else if (b.dying < STAG + FALL) {
+                        const k = (b.dying - STAG) / FALL;
+                        const e = 1 - Math.pow(1 - k, 3);
+                        tip = -7 - 83 * e;
+                    } else if (b.dying < STAG + FALL + REST) {
+                        tip = -90;
+                    } else {
+                        const k = Math.min(1, (b.dying - STAG - FALL - REST) / SINK);
+                        tip = -90;
+                        sink = 0.6 * k;
+                    }
+                    b.holder.setEulerAngles(tip, dy, 0);
                     const q0 = b.holder.getPosition();
-                    b.holder.setPosition(q0.x, baseY + 0.05 - 0.25 * k, q0.z);
-                    if (b.dying > 1.5) { b.dying = -1; b.holder.enabled = false; }
+                    b.holder.setPosition(q0.x, baseY + 0.05 - sink, q0.z);
+                    if (b.dying > STAG + FALL + REST + SINK) { b.dying = -1; b.holder.enabled = false; }
                 }
                 if (now > b.respawnAt) {
                     // come back away from him, so he never has one in his face
@@ -1265,7 +1285,9 @@ export class Game extends Script {
             const d = Math.hypot(dx, dz) || 1;
             const hold = b.holdDist || 11;
             let moved = 0;
-            const speed = now < (this._botsQuiet || 0) ? 1.5 : 2.1;
+            // far away they run in, close up they walk: a bot that crawls at one
+            // speed reads like a target dummy
+            const speed = now < (this._botsQuiet || 0) ? 1.5 : (d > 18 ? 3.5 : 2.3);
             if (d > hold + 0.8) {
                 // close the gap
                 const step = Math.min(speed * dt, d - hold);
