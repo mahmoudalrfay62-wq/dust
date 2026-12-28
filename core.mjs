@@ -964,11 +964,9 @@ export class Game extends Script {
         if (!feed) return;
         const row = document.createElement('div');
         row.textContent = killer + '  killed  ' + victim;
-        row.style.opacity = '0';
-        row.style.transition = 'opacity 160ms linear';
+        row.style.opacity = '1';
         feed.insertBefore(row, feed.firstChild);
         while (feed.children.length > 5) feed.removeChild(feed.lastChild);
-        requestAnimationFrame(() => { row.style.opacity = '1'; });
         setTimeout(() => {
             row.style.transition = 'opacity 600ms linear';
             row.style.opacity = '0';
