@@ -142,8 +142,8 @@ export class Game extends Script {
         // left hand up on the foregrip: the arm comes forward and across with
         // the elbow bent, so he reads as carrying the rifle two-handed at
         // low-ready instead of dangling it one-handed at his side
-        set(/Bip01_L_UpperArm/, -45, 0, -55);
-        set(/Bip01_L_Forearm/, 110, 0, 0);
+        set(/Bip01_L_UpperArm/, 0, 0, -58);
+        set(/Bip01_L_Forearm/, 22, 0, 0);
         this.charBones = bones;
         this.handBone = bone(/Anim_Attachment_RH_012$/);
     }
@@ -179,9 +179,9 @@ export class Game extends Script {
         // shouldered; the body's yaw cancels out of the local rotation, so this
         // holds whatever direction he is facing when it mounts
         const desired = new Quat();
-        desired.setFromEulerAngles(-102, 0, 0);
+        desired.setFromEulerAngles(90, 0, 0);
         const swing = new Quat();
-        swing.setFromEulerAngles(0, 0, -12);
+        swing.setFromEulerAngles(0, 0, -14);
         desired.mul(swing);
         const body = this.character.getRotation();
         const world = new Quat(body.x, body.y, body.z, body.w);
@@ -1595,8 +1595,15 @@ export class Game extends Script {
         const axis = new Vec3(1, 0, 0);
         const tipQ = new Quat();
         tipQ.setFromAxisAngle(axis, tip);
+        // forward lean into the run, from the reference sheet: a slight pitch that
+        // grows with speed and fades out the moment he crouches or goes prone
+        const leanAmt = Math.min(1, Math.max(0, (speed - 1.5) / 3.5)) * 0.10 * (1 - Math.min(1, cb + pb));
+        const leanQ = new Quat();
+        leanQ.setFromAxisAngle(axis, leanAmt);
+        const q1 = new Quat();
+        q1.mul2(tipQ, this._standQ);
         const outQ = new Quat();
-        outQ.mul2(tipQ, this._standQ);
+        outQ.mul2(leanQ, q1);
         this.character.setRotation(outQ);
         // The root sits at his feet, so tipping him over leaves the body in the air.
         // Drop the body until its lowest bone touches the ground, measured, not guessed.
@@ -1637,7 +1644,7 @@ export class Game extends Script {
             set(w.calfR, w.bCR, 'z', Math.max(0, s) * 95 + (cb * 46 + pb * 8));
             // and the arms swing opposite the legs, which 10 degrees did not show
             set(w.armL, w.bAL, 'y', -s * 26 + pb * 42);
-            set(w.armR, w.bAR, 'y', s * 26 - pb * 42);
+            set(w.armR, w.bAR, 'y', s * 8 - pb * 42);
             // body bob from the reference: 7 to 9 percent of body height. 0.126 m on
             // a 1.8 m body is 7 percent; ours was 0.045, about 2.5 percent, a third
             // of theirs. The weapon bob is a separate number and stays where it is.
