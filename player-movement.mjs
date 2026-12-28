@@ -53,6 +53,10 @@ export class PlayerMovement extends Script {
     /** @attribute */
     proneSpreadMul = 0.5;
     /** @attribute */
+    crouchRecoilMul = 0.75;
+    /** @attribute */
+    proneRecoilMul = 0.45;
+    /** @attribute */
     stanceLerp = 14;
     /** @attribute */
     baseFov = 78;
@@ -206,6 +210,8 @@ export class PlayerMovement extends Script {
     // prone and crouch are slower on the ground and tighter with the weapon
     get speedMul() { return this.stanceLevel === 2 ? this.proneSpeedMul : (this.stanceLevel === 1 ? this.crouchSpeedMul : 1); }
     get spreadMul() { return this.stanceLevel === 2 ? this.proneSpreadMul : (this.stanceLevel === 1 ? this.crouchSpreadMul : 1); }
+    // and the third thing a stance buys: the weapon kicks less the lower he is
+    get recoilMul() { return this.stanceLevel === 2 ? this.proneRecoilMul : (this.stanceLevel === 1 ? this.crouchRecoilMul : 1); }
 
     setStance(level) {
         this.stanceLevel = Math.max(0, Math.min(2, level));

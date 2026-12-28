@@ -108,7 +108,9 @@ export function initTouchControls(mv, wp, app) {
         view: '<path d="M8 24s6-8 16-8 16 8 16 8-6 8-16 8-16-8-16-8z" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="24" cy="24" r="4.2" fill="currentColor"/>',
         left: '<path d="M29 12L16 24l13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
         right: '<path d="M19 12l13 12-13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
-        look: '<path d="M16 24h16M24 16v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/>'
+        look: '<path d="M16 24h16M24 16v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/>',
+        stand: '<circle cx="24" cy="12.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M24 17v13M24 30l-5.5 9M24 30l5.5 9M18.5 22h11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+        prone: '<circle cx="13.5" cy="24" r="3.4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M17.5 26.5h15M32.5 26.5l6 4M32.5 26.5l6-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
     };
     const makeButton = (label, alpha, icon) => {
         const el = document.createElement('div');
@@ -618,6 +620,18 @@ export function initTouchControls(mv, wp, app) {
         if (moving && mv.startSlide) mv.startSlide();
         else if (mv.toggleCrouch) mv.toggleCrouch();
     }, null);
+    // the stance disc carries the stance he is in: a standing figure, a crouched
+    // one, or a body on the floor. No new element on the screen.
+    let stanceShown = '';
+    const stanceTick = () => {
+        const lvl = mv ? mv.stanceLevel : 0;
+        const key = lvl === 2 ? 'prone' : (lvl === 1 ? 'crouch' : 'stand');
+        if (key === stanceShown) return;
+        stanceShown = key;
+        const svg = stanceBtn.querySelector('svg');
+        if (svg) svg.innerHTML = ICON[key] || '';
+    };
+    const stanceTimer = setInterval(stanceTick, 200);
     bindButton(stanceBtn, () => {
         const sprinting = mv.sprintAmount !== undefined ? mv.sprintAmount > 0.5 : (mv.speed > (mv.walkSpeed || 4) * 1.25);
         if (sprinting && mv.slide) mv.slide();
@@ -872,6 +886,7 @@ export function initTouchControls(mv, wp, app) {
         document.removeEventListener('touchmove', blockMove, { capture: true });
         document.removeEventListener('gesturestart', blockMove);
         stopTurn(); padStop();
+        clearInterval(stanceTimer);
         [window, surface].forEach((target) => {
             target.removeEventListener('pointerdown', onPointerDown, { capture: true });
             target.removeEventListener('pointermove', onPointerMove, { capture: true });

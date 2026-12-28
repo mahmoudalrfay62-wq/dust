@@ -1572,8 +1572,11 @@ export class Game extends Script {
         // prone, pivoting at the feet so it does not float
         const cb = mv ? (mv.crouchBlend || 0) : 0;
         const pb = mv ? (mv.proneBlend || 0) : 0;
-        const drop = cb * 0.34 + pb * 0.22;
-        const tip = cb * 14 + pb * 74;
+        const drop = cb * 0.34 + pb * 0.30;
+        // 86 degrees, not 74: at 74 his hips stayed in the air and it read as a dive
+        // rather than a body on the floor. The ground scan below keeps the bones
+        // from sinking through it.
+        const tip = cb * 14 + pb * 86;
         // Tip about the parent's right axis, not the rig's own X: the rig is Z-up
         // with a 180 yaw, so adding to its Euler X rolled him onto his side.
         if (!this._standQ) { this._standQ = new Quat(); this._standQ.setFromEulerAngles(-90, 180, 0); }

@@ -384,7 +384,10 @@ export class Weapon extends Script {
             if (this.onHit) this.onHit(killed);
             if (killed) bestTarget.onDeath && bestTarget.onDeath();
         }
-        if (mv) mv.addRecoil(this.recoilPitch * (mv.ads ? 0.55 : 1), (Math.random() - 0.5) * this.recoilYaw * 2);
+        // prone and crouch kick less: the stance has to be worth something on the
+        // trigger too, not only in the cone
+        const stanceKick = (mv && mv.recoilMul) ? mv.recoilMul : 1;
+        if (mv) mv.addRecoil(this.recoilPitch * (mv.ads ? 0.55 : 1) * stanceKick, (Math.random() - 0.5) * this.recoilYaw * 2 * stanceKick);
         this.flashT = this.flashLife;
         this.flash.enabled = true;
         this.flashLight.light.intensity = 2.2;
