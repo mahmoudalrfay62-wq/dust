@@ -1012,10 +1012,16 @@ export class Game extends Script {
           </svg>
           <div id="hud-dmg" style="position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(150,0,0,0) 40%,rgba(150,0,0,.55) 78%,rgba(110,0,0,.88) 100%);"></div>
           <div id="hud-arc" style="position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;border-top:4px solid rgba(255,70,70,.95);opacity:0;transform-origin:center;"></div>
-          <div id="hud-feed" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));top:calc(104px + env(safe-area-inset-top,0px));font-size:12px;line-height:1.5;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px;"></div>
           <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim</div>
         `;
         (document.getElementById('stage') || document.body).appendChild(wrap);
+        // the feed lives outside the HUD wrapper: inside it the rows never painted
+        const feed = document.createElement('div');
+        feed.id = 'hud-feed';
+        feed.style.cssText = 'position:fixed;z-index:120;pointer-events:none;right:calc(18px + env(safe-area-inset-right,0px));' +
+            'top:calc(138px + env(safe-area-inset-top,0px));font:600 12px ui-monospace,monospace;line-height:1.5;text-align:right;' +
+            'display:flex;flex-direction:column;align-items:flex-end;gap:4px;color:#e8eef5;';
+        document.body.appendChild(feed);
         this.hud = {
             score: wrap.querySelector('#hud-score'),
             state: wrap.querySelector('#hud-state'),
@@ -1025,7 +1031,7 @@ export class Game extends Script {
             hit: wrap.querySelector('#hud-hit'),
             dmg: wrap.querySelector('#hud-dmg'),
             arc: wrap.querySelector('#hud-arc'),
-            feed: wrap.querySelector('#hud-feed')
+            feed: feed
         };
         this._hudTick = 0;
         this.updateHud();
