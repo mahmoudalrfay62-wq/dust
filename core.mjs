@@ -443,7 +443,7 @@ export class Game extends Script {
         // between them, so the indicator keeps moving and the page breathes.
         const spots = [];
         const heights = new Map();
-        let slice = 0;
+        let lastYield = performance.now();
         for (let x = vw.minX + 6; x <= vw.maxX - 6; x += 2) {
             for (let z = vw.minZ + 6; z <= vw.maxZ - 6; z += 2) {
                 const f = clear(x, z);
@@ -451,7 +451,11 @@ export class Game extends Script {
                 spots.push({ x, z, f });
                 heights.set(f, (heights.get(f) || 0) + 1);
             }
-            if (++slice % 6 === 0) {
+            // yield on a time budget, not a fixed count: on a fast phone that is
+            // every few milliseconds, on a slow one it does not add a frame of
+            // wait per six columns
+            if (performance.now() - lastYield > 30) {
+                lastYield = performance.now();
                 const pct = Math.round(((x - vw.minX) / Math.max(1, vw.maxX - vw.minX)) * 100);
                 const el = document.getElementById('load');
                 if (el) el.textContent = 'BUILDING MAP ' + Math.min(99, pct) + '%';
