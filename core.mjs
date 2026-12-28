@@ -1860,7 +1860,7 @@ export class Game extends Script {
         this._pausedAt = 0;
         // every clock that was running gets its remaining time back
         if (this._dead && this._deadUntil) this._deadUntil += shift;
-        if (this._deathTurn) this._deathTurn.t0 += shift;
+        if (this._deathCut) this._deathCut.at += shift;
         try { if (this.wp && this.wp.shiftTimers) this.wp.shiftTimers(shift); } catch (e) { }
         for (const g of (this._nades || [])) g.t = Math.max(0, g.t - shift / 1000);
     }
@@ -1899,14 +1899,14 @@ export class Game extends Script {
             this.hud.arc.style.transition = 'none';
             this.hud.arc.style.opacity = '1';
         }
-        // turn toward the man who shot him, over a third of a second, using the
-        // same vector the arc is drawn from
+        // No whip. A 180 degree ease of his own view in a third of a second read as
+        // a glitch, not as a killcam. His view holds still for 120 ms, then cuts
+        // once to face the man who shot him: a hard cut, the way the reference does it.
+        this._deathTurn = null;
+        this._deathCut = null;
         if (this._lastHit && this.mv && (this._lastHit.dx || this._lastHit.dz)) {
             const want = Math.atan2(-this._lastHit.dx, -this._lastHit.dz);
-            let d = want - this.mv.yaw;
-            while (d > Math.PI) d -= Math.PI * 2;
-            while (d < -Math.PI) d += Math.PI * 2;
-            this._deathTurn = { from: this.mv.yaw, to: this.mv.yaw + d, t0: performance.now(), ms: 340 };
+            this._deathCut = { yaw: want, at: performance.now() + 120 };
         }
         // a deadline, not a timer: the respawn has to freeze with the match while the
         // phone is upright, and a live setTimeout would fire behind the gate
@@ -2279,11 +2279,12 @@ export class Game extends Script {
             if (this._respawn) this._respawn();
         }
         if (this._nades && this._nades.length) this.updateGrenades(dt);
-        if (this._deathTurn) {
-            const k = Math.min(1, (performance.now() - this._deathTurn.t0) / this._deathTurn.ms);
-            const e = 1 - Math.pow(1 - k, 3);
-            this.mv.yaw = this._deathTurn.from + (this._deathTurn.to - this._deathTurn.from) * e;
-            if (k >= 1) this._deathTurn = null;
+        if (this._deathCut && performance.now() >= this._deathCut.at) {
+            // one jump, then hold it: the cut is written every frame after the hold
+            // because the angle chase pulls a single one-shot write straight back to
+            // where the camera was looking, which is how the whip came back the first
+            // time. It is cleared on respawn, so the view never eases anywhere.
+            this.mv.yaw = this._deathCut.yaw;
         }
         // out of bounds: the yard has edges and he could walk off one forever
         const pp = this.player && this.player.getPosition();
