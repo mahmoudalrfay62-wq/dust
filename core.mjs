@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { applyDustSky } from './dust-sky.mjs?v=22';
+import { applyDustSky } from './dust-sky.mjs?v=23';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
@@ -145,8 +145,14 @@ export class Game extends Script {
         fix(clone);
         bone.addChild(clone);
         const Quat = clone.getRotation().constructor;
+        // the Fennec's barrel runs along the rig's +Y, so the rotation that
+        // points it away from the soldier is a quarter turn about X inside a
+        // half turn about Y; the extra -8 tips the muzzle down a touch
         const desired = new Quat();
-        desired.setFromEulerAngles(-8, 180, 0);   // barrel forward, muzzle a touch down
+        desired.setFromEulerAngles(0, 180, 0);
+        const tip = new Quat();
+        tip.setFromEulerAngles(-98, 0, 0);
+        desired.mul(tip);
         const world = new Quat();
         world.set(0, 0, 0, 1);
         const chain = [];
