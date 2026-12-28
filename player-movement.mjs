@@ -49,7 +49,9 @@ export class PlayerMovement extends Script {
     /** @attribute */
     adsFov = 52;
     /** @attribute */
-    fovLerp = 10;
+    // 0.18 s to settle: current Call of Duty measures about 150 ms to aim, and
+    // 10 here was a 2009-era 300 ms
+    fovLerp = 17;
     /** @attribute */
     mouseSensitivity = 0.0022;
     /** @attribute */

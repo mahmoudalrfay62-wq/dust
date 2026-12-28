@@ -439,7 +439,8 @@ export class Weapon extends Script {
         const swayY = Math.cos(this.swayT * 0.62) * (ads ? 0.0012 : 0.0026);
         const kick = this.kickT * (ads ? 0.35 : 1);
 
-        const k = 1 - Math.exp(-this.poseLerp * dt);
+        // the weapon comes up with the same 0.18 s as the field of view
+        const k = 1 - Math.exp(-(ads ? 18 : this.poseLerp) * dt);
         const p = this.vm.getLocalPosition();
         const r = this.vm.getLocalEulerAngles();
         const tx = pos.x + bobX + swayX;
