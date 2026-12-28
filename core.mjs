@@ -918,6 +918,8 @@ export class Game extends Script {
     hitmark(kill) {
         const el = this.hud && this.hud.hit;
         if (!el) return;
+        const hold = this._hitHold || 40;
+        this._hitHold = 0;
         const g = el.querySelector('g');
         if (g) g.setAttribute('stroke', kill ? '#ff8a3d' : '#ffffff');
         el.style.transition = 'none';
@@ -927,7 +929,7 @@ export class Game extends Script {
         this._hitT = setTimeout(() => {
             el.style.transition = 'opacity 160ms linear';
             el.style.opacity = '0';
-        }, 40);
+        }, hold);
     }
 
     // red at the edges, stronger as health drops, plus an arc pointing at the
@@ -957,6 +959,33 @@ export class Game extends Script {
             }, 700);
         }
         if (this.health <= 0) setTimeout(() => { this.health = 100; }, 1200);
+    }
+
+    // debug aid for a browser that cannot take pointer lock: aim at the nearest
+    // live plate and fire, holding the hitmarker long enough to be photographed
+    debugFireAtTarget() {
+        const wp = this.wp, mv = this.mv;
+        if (!wp || !mv || !wp.targets) return false;
+        const cp = wp._camPos(new Vec3());
+        let best = null, bd = 1e9;
+        for (const t of wp.targets) {
+            if (t.dead) continue;
+            const c = t.entity.getPosition();
+            const d = Math.hypot(c.x - cp.x, c.y - cp.y, c.z - cp.z);
+            if (d < bd) { bd = d; best = t; }
+        }
+        if (!best) return false;
+        const c = best.entity.getPosition();
+        const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z;
+        const aim = () => {
+            mv.yaw = Math.atan2(-dx, -dz);
+            mv.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+        };
+        this._hitHold = 600;
+        aim();
+        setTimeout(() => { aim(); wp.cooldown = 0; wp.reloading = false; wp.tryFire(); }, 90);
+        setTimeout(() => { aim(); wp.cooldown = 0; wp.reloading = false; wp.tryFire(); }, 320);
+        return true;
     }
 
     addKill(killer, victim) {

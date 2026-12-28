@@ -70,10 +70,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=39';
-import { PlayerMovement } from './player-movement.mjs?v=39';
-import { Weapon } from './gun.mjs?v=39';
-import { isTouchDevice } from './touch.mjs?v=39';
+import { Game } from './core.mjs?v=40';
+import { PlayerMovement } from './player-movement.mjs?v=40';
+import { Weapon } from './gun.mjs?v=40';
+import { isTouchDevice } from './touch.mjs?v=40';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -153,6 +153,8 @@ document.addEventListener('touchend', () => { hide(); goFullscreen(); }, true);
 // V switches between the first-person weapon and the character behind him
 window.addEventListener('keydown', (e) => {
   if (e.key === 'v' || e.key === 'V') { if (game && game.toggleView) game.toggleView(); }
+  // debug: fire at the nearest target without needing pointer lock
+  if (e.key === 'k' || e.key === 'K') { if (game && game.debugFireAtTarget) game.debugFireAtTarget(); }
 });
 
 toggleBtn.addEventListener('click', (e) => {
