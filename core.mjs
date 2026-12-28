@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=185';
+import { Fx } from './fx.mjs?v=186';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -702,6 +702,19 @@ export class Game extends Script {
             this.usingMap = false;
             this.buildBlockout();
         });
+    }
+
+    // GRAPHICS > Shadows. On: the sun casts, the player, bots and viewmodel have
+    // their shadows, static map geometry does not. Off: no shadow pass at all,
+    // which is the cheap mode for a phone that is struggling.
+    setShadows(on) {
+        this._shadowsOn = !!on;
+        try {
+            for (const l of (this.app.scene.lights || [])) {
+                if (l.type === 'directional') l.castShadows = !!on;
+            }
+        } catch (e) { }
+        try { if (this.app.scene.layers.getLayerByName('World')) this.app.scene.layers.getLayerByName('World').enabled = true; } catch (e) { }
     }
 
     _cullStaticShadows(root) {

@@ -17,7 +17,8 @@ export const DEFAULTS = {
     pad: 0,
     arrows: 0,      // turn arrows OFF: CoD Mobile has none and they cost the corner
     volume: 70,
-    haptics: 1
+    haptics: 1,
+    shadows: 1    // the sun's shadow pass. Off is the cheap mode for a slow phone.
 };
 
 export function loadSettings() {
@@ -60,7 +61,8 @@ const ROWS = {
     ],
     audio: [
         { key: 'volume', label: 'Master volume', type: 'range', min: 0, max: 100, step: 5, unit: '' },
-        { key: 'haptics', label: 'Haptics', type: 'switch' }
+        { key: 'haptics', label: 'Haptics', type: 'switch' },
+        { key: 'shadows', label: 'Shadows', type: 'switch' }
     ]
 };
 const RAIL = [
@@ -209,4 +211,7 @@ export function applySettings(s, game) {
     if (game.touch && game.touch.applySettings) game.touch.applySettings(s);
     if (game.setView && s.view) game.setView(s.view);
     if (game.setFov && s.fov) game.setFov(s.fov);
+    // the shadow pass: off is worth a couple of hundred draw calls a frame on a
+    // phone that is struggling, and it persists with his other settings
+    if (game.setShadows) game.setShadows(s.shadows == null ? true : !!s.shadows);
 }
