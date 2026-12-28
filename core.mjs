@@ -4,6 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
+import { applyDustSky, tuneSun } from './dust-sky.mjs?v=20';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
@@ -193,6 +194,22 @@ export class Game extends Script {
         sky.addComponent('render', { type: 'sphere', material: mat, castShadows: false });
         sky.setLocalScale(800, 800, 800);
         camera.addChild(sky);
+        // the gradient is the stand-in until the HDRI sky and its environment
+        // atlas finish loading; then it stands down
+        this.gradientSky = sky;
+    }
+
+    // ------------------------------------------------------- sky + env atlas
+    // An HDR skybox on its own only paints the background: the prefiltered
+    // environment atlas is what gives metal something to reflect, which is why
+    // the weapon's metalness-1 materials resolved to black without it.
+    loadSkyPack() {
+        applyDustSky(this.app, './assets/dust-sky-day-1k.hdr').then(() => {
+            if (this.gradientSky) this.gradientSky.enabled = false;
+            if (this.sun) tuneSun(this.sun);
+        }).catch((e) => {
+            console.warn('sky pack failed, keeping the gradient', e);
+        });
     }
 
     // ------------------------------------------------------------- lights
@@ -202,6 +219,7 @@ export class Game extends Script {
             castShadows: true, shadowResolution: 1024, shadowDistance: 70, normalOffsetBias: 0.08, shadowIntensity: 0.85 });
         sun.setEulerAngles(52, 38, 0);
         this.world.addChild(sun);
+        this.sun = sun;
 
         const fill = new Entity('Fill');
         fill.addComponent('light', { type: 'directional', color: new Color(0.58, 0.68, 0.86), intensity: 0.45, castShadows: false });
@@ -537,6 +555,7 @@ export class Game extends Script {
         camera.camera.toneMapping = TONEMAP_ACES;
         this.buildSky(camera);
         this.app.scene.exposure = 1.1;
+        this.loadSkyPack();
         const camRig = new Entity('CameraRig');
         player.addChild(camRig);
         this.camRig = camRig;
@@ -710,8 +729,8 @@ export class Game extends Script {
                             for (const m of e.render.meshInstances) {
                                 const mat = m.material;
                                 if (mat && 'metalness' in mat) {
-                                    mat.metalness = 0.05;
-                                    mat.gloss = 0.4;
+                                    mat.metalness = 0.25;
+                                    mat.gloss = 0.55;
                                     mat.update();
                                 }
                             }
