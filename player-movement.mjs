@@ -13,27 +13,29 @@ export class PlayerMovement extends Script {
     static scriptName = 'playerMovement';
 
     /** @attribute */
-    walkSpeed = 4.8;
+    // pace pass: Call of Duty Mobile is quicker off the mark and carries more
+    // speed through a slide than the old numbers did
+    walkSpeed = 5.0;
     /** @attribute */
-    sprintSpeed = 7.4;
+    sprintSpeed = 8.4;
     /** @attribute */
-    slideBurstSpeed = 9.6;
+    slideBurstSpeed = 10.6;
     /** @attribute */
-    slideDuration = 0.85;
+    slideDuration = 0.80;
     /** @attribute */
-    slideFriction = 1.7;
+    slideFriction = 1.55;
     /** @attribute */
-    slideEndSpeed = 3.2;
+    slideEndSpeed = 3.6;
     /** @attribute */
-    groundAccel = 60;
+    groundAccel = 88;
     /** @attribute */
-    groundDecel = 45;
+    groundDecel = 62;
     /** @attribute */
-    airControl = 10;
+    airControl = 14;
     /** @attribute */
-    jumpVelocity = 5.6;
+    jumpVelocity = 6.1;
     /** @attribute */
-    gravity = 17;
+    gravity = 19;
     /** @attribute */
     standEyeHeight = 1.68;
     /** @attribute */
@@ -55,9 +57,9 @@ export class PlayerMovement extends Script {
     /** @attribute */
     baseFov = 78;
     /** @attribute */
-    sprintFovAdd = 3.2;
+    sprintFovAdd = 4.0;
     /** @attribute */
-    slideFovAdd = 5.5;
+    slideFovAdd = 6.5;
     /** @attribute */
     adsFov = 52;
     /** @attribute */
