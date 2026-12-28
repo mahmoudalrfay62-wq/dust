@@ -482,8 +482,8 @@ export class Game extends Script {
         // along +X, so a quarter turn puts the muzzle down -Z, then the group is
         // nudged low and right the way a first-person weapon sits
         vmGroup.setLocalEulerAngles(0, 90, 0);
-        vmGroup.setLocalPosition(0.17, -0.14, -0.55);
-        vmGroup.setLocalScale(0.0125, 0.0125, 0.0125);
+        vmGroup.setLocalPosition(0.20, -0.15, -0.42);
+        vmGroup.setLocalScale(0.03, 0.03, 0.03);
         vmCamera.addChild(vmGroup);
         this.vmGroup = vmGroup;
 
@@ -496,7 +496,7 @@ export class Game extends Script {
         this.setView = (mode) => {
             this.viewMode = mode;
             if (mode === 'third') {
-                this.camRig.setLocalPosition(0, 0.45, 4.2);
+                this.camRig.setLocalPosition(0, 0.55, 3.4);
                 if (this.vmGroup) this.vmGroup.enabled = false;
                 if (this.character) this.character.enabled = true;
             } else {
