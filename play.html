@@ -164,6 +164,7 @@
       <button class="item primary" id="m-play">Play</button>
       <button class="item" id="m-view">View: First person</button>
       <button class="item" id="m-touch">Touch controls: On</button>
+      <button class="item" id="m-settings">Settings</button>
       <button class="item" id="m-controls">Controls</button>
     </div>
     <div class="keys" id="m-keys">
@@ -183,9 +184,10 @@
 { "imports": { "playcanvas": "./pc.mjs" } }
 </script>
 <script type="module">
+import { initSettings } from './settings.mjs?v=106';
 import * as pc from 'playcanvas';
 import { Game } from './core.mjs?v=101';
-import { PlayerMovement } from './player-movement.mjs?v=105';
+import { PlayerMovement } from './player-movement.mjs?v=106';
 import { Weapon } from './gun.mjs?v=101';
 import { isTouchDevice } from './touch.mjs?v=101';
 
@@ -213,6 +215,7 @@ app.root.addChild(root);
 root.addComponent('script');
 const game = root.script.create(Game);
 window.DUST = { app, game };
+try { initSettings(game); } catch (e) { console.error('settings', e); }
 
 app.start();
 
@@ -345,6 +348,14 @@ viewBtn.addEventListener('click', (e) => {
   setTimeout(syncViewBtn, 60);
 }, true);
 setInterval(syncViewBtn, 500);
+
+// settings: the menu item and the gear disc both open the same panel
+const mSettings = document.getElementById('m-settings');
+if (mSettings) mSettings.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (window.DUST_SETTINGS) window.DUST_SETTINGS.open();
+});
+window.DUST_OPEN_SETTINGS = () => { if (window.DUST_SETTINGS) window.DUST_SETTINGS.open(); };
 
 // In an in-app browser a tap on a HUD button does not always become a click,
 // and this one has to work on his phone. Fire the action from touchend itself

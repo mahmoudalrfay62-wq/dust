@@ -1819,6 +1819,16 @@ export class Game extends Script {
         g.shadowBlur = 0;
     }
 
+    // settings hook: field of view on the live camera
+    setFov(deg) {
+        const cam = this.camera;
+        if (!cam || !cam.camera) return;
+        cam.camera.fov = Math.max(50, Math.min(100, Number(deg) || 72));
+        // the movement script re-derives fov every frame from baseFov, so set both
+        if (this.mv) this.mv.baseFov = cam.camera.fov;
+        if (cam.camera.calculateProjection) cam.camera.calculateProjection();
+    }
+
     updateHud() {
         if (!this.hud) return;
         if (this.hud.scoreNum) this.hud.scoreNum.textContent = String(this.score);

@@ -47,7 +47,8 @@ export function initTouchControls(mv, wp, app) {
     // release, and the right thumb turns the view at 0.0032 rad per pixel. The
     // fire and aim buttons also feed the look drag, so the same thumb can spin
     // while it keeps firing.
-    const LOOK_SENS = 0.0032;
+    let lookSens = 0.0032;
+    let sizeScale = 1;
 
     const root = document.createElement('div');
     root.id = 'dust-touch';
@@ -160,7 +161,7 @@ export function initTouchControls(mv, wp, app) {
         knob.style.height = KNOB + 'px';
         knob.style.margin = (-KNOB / 2) + 'px 0 0 ' + (-KNOB / 2) + 'px';
 
-        const fireS = Math.round(Math.min(112, Math.max(76, h * 0.235)));
+        const fireS = Math.round(Math.min(112, Math.max(76, h * 0.235)) * sizeScale);
         const aimS = Math.round(fireS * 0.7);
         const jumpS = Math.round(fireS * 0.66);
         const stanceS = Math.round(fireS * 0.64);
@@ -280,7 +281,7 @@ export function initTouchControls(mv, wp, app) {
         // so a horizontal drag produced pure pitch and the camera looked dead.
         const dsx = sx - tLook.lx, dsy = sy - tLook.ly;
         tLook.lx = sx; tLook.ly = sy;
-        if (mv.lookPixels) mv.lookPixels(dsx, dsy, LOOK_SENS);
+        if (mv.lookPixels) mv.lookPixels(dsx, dsy, lookSens);
         else mv.lookDelta(dsx, dsy);
     };
 
@@ -669,7 +670,12 @@ export function initTouchControls(mv, wp, app) {
     ].join(';');
     gear.innerHTML = '<svg viewBox="0 0 48 48" width="100%" height="100%" style="display:block;padding:24%;box-sizing:border-box"><path d="M24 17.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M24 7v4.4M24 36.6V41M9.6 24H14M34 24h4.4M13.8 13.8l3.1 3.1M31.1 31.1l3.1 3.1M34.2 13.8l-3.1 3.1M16.9 31.1l-3.1 3.1" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
     root.appendChild(gear);
-    gear.addEventListener('click', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
+    gear.addEventListener('click', (e) => {
+        e.stopPropagation();
+        // the gear opens the real settings panel now
+        if (window.DUST_OPEN_SETTINGS) { window.DUST_OPEN_SETTINGS(); return; }
+        panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    });
     gear.addEventListener('touchstart', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; e.preventDefault(); }, { passive: false });
 
     panel.querySelector('#dust-opacity').addEventListener('input', (e) => { opacity = Number(e.target.value) / 100; applyOpacity(); saveLayout(); });
@@ -727,6 +733,23 @@ export function initTouchControls(mv, wp, app) {
     const relayout = () => { if (!saved.pos) layout(); };
     window.addEventListener('resize', relayout);
     window.addEventListener('orientationchange', () => setTimeout(relayout, 250));
+
+    // the settings screen pushes its values in through this
+    root.applySettings = (s) => {
+        if (!s) return;
+        sizeScale = (s.btnSize || 100) / 100;
+        lookSens = 0.0032 * ((s.sens || 100) / 100);
+        if (mv) mv.adsSensMul = (s.adsSens || 125) / 100;
+        const dim = Math.max(0.25, Math.min(1, (s.btnOpacity || 72) / 100));
+        const discs = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR];
+        if (padEl) discs.push(padEl);
+        if (typeof gear !== 'undefined' && gear) discs.push(gear);
+        discs.forEach((d) => { if (d) d.style.opacity = dim; });
+        turnL.style.display = s.arrows ? '' : 'none';
+        turnR.style.display = s.arrows ? '' : 'none';
+        if (padEl) padEl.style.display = s.pad ? '' : 'none';
+        layout();
+    };
 
     mv.touchMode = true;
     root.removeLayer = () => {
