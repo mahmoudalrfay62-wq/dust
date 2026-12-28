@@ -1033,6 +1033,10 @@ export class Game extends Script {
         const mount = () => {
             if (this.touch) return;
             this.touch = initTouchControls(this.mv, this.wp, this.app);
+            // a freshly mounted layer is laid out from defaults; push the stored
+            // settings into it here so a reload honours every flag, not just the
+            // ones that happen to survive the boot order
+            if (window.DUST_APPLY_SETTINGS) window.DUST_APPLY_SETTINGS();
             if (this.hud && this.hud.hint) this.hud.hint.style.display = 'none';
             // the ammo pill keeps CoD's place at the bottom centre-right: it is
             // outside the fire thumb's cluster and clear of the weapon

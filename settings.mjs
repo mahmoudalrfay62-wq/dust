@@ -183,6 +183,10 @@ export function initSettings(game) {
     window.DUST_SETTINGS = { open, close };
 
     applySettings(loadSettings(), game);
+    // the touch layer can be mounted after this runs (it is, on every boot), and a
+    // layer built from defaults keeps its defaults until someone pushes settings
+    // into it. This is that push, for whoever mounts one.
+    window.DUST_APPLY_SETTINGS = () => { try { applySettings(loadSettings(), game); } catch (e) { } };
     return { open, close };
 }
 

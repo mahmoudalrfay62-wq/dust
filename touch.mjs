@@ -208,8 +208,12 @@ export function initTouchControls(mv, wp, app) {
         place(fire, fireS, rEdge, bpad);
         place(aim, aimS, rEdge + Math.round(fireS * 0.08), bpad + fireS + aimGap);
         place(jump, jumpS, rEdge + fireS * 0.94 + GAP, bpad + Math.round(fireS * 0.06));
-        place(stanceBtn, stanceS, rEdge + fireS * 0.94, bpad + fireS * 0.94);
-        place(slideBtn, stanceS, rEdge + fireS * 1.72, bpad + fireS * 0.94);
+        // STANCE and SLIDE sit a full gap above FIRE's top edge, not 0.94 of a
+        // disc: their boxes were clipping FIRE's top-left corner by 7x7 px, and a
+        // browser hit-tests the box, not the circle, so that sliver crouched
+        // instead of firing
+        place(stanceBtn, stanceS, rEdge + fireS * 0.94, bpad + fireS + GAP);
+        place(slideBtn, stanceS, rEdge + fireS * 1.72, bpad + fireS + GAP);
         // clear of the ammo counter, which sits bottom-centre and clipped the disc
         // and clear of it vertically as well as sideways: at 80-100% the disc was
         // clipping the pill by 2-6 px, so it sits one gap higher
