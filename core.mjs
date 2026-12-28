@@ -1094,23 +1094,40 @@ export class Game extends Script {
         if (!best) return false;
         const c = best.entity.getPosition();
         const dx = c.x - cp.x, dy = c.y - cp.y, dz = c.z - cp.z;
-        const aim = () => {
-            mv.yaw = Math.atan2(-dx, -dz);
-            mv.pitch = Math.atan2(dy, Math.hypot(dx, dz));
-        };
+        const flat = Math.hypot(dx, dz) || 1;
+        // the yaw and pitch sign conventions on this rig were never worth
+        // trusting, so try the four yaw candidates and both pitch signs, read
+        // the camera's own forward vector after each, and keep the best
+        const yaws = [Math.atan2(-dx, -dz), Math.atan2(dx, dz), Math.atan2(dz, -dx), Math.atan2(-dz, dx)];
+        const pitches = [Math.atan2(dy, flat), -Math.atan2(dy, flat)];
+        const cam = this.camera;
+        const cand = [];
+        for (const y of yaws) for (const pt of pitches) cand.push([y, pt]);
+        let idx = 0, bestDot = -2, bestPair = cand[0];
         this._hitHold = 2500;
-        // the shot reads the camera's world direction, so let the camera catch up
-        // to the new yaw over real frames before pulling the trigger
-        let n = 0;
-        const tick = () => {
-            n++;
-            aim();
-            if (n < 3) { requestAnimationFrame(tick); return; }
-            wp.cooldown = 0;
-            wp.reloading = false;
-            wp.tryFire();
+        const step = () => {
+            const pair = cand[idx];
+            mv.yaw = pair[0];
+            mv.pitch = pair[1];
+            requestAnimationFrame(() => {
+                if (cam) {
+                    const f = cam.forward;
+                    const fl = Math.hypot(f.x, f.y, f.z) || 1;
+                    const dot = (f.x * dx + f.y * dy + f.z * dz) / (fl * Math.hypot(dx, dy, dz) || 1);
+                    if (dot > bestDot) { bestDot = dot; bestPair = pair; }
+                }
+                idx++;
+                if (idx < cand.length) { step(); return; }
+                mv.yaw = bestPair[0];
+                mv.pitch = bestPair[1];
+                requestAnimationFrame(() => {
+                    wp.cooldown = 0;
+                    wp.reloading = false;
+                    wp.tryFire();
+                });
+            });
         };
-        requestAnimationFrame(tick);
+        step();
         return true;
     }
 
