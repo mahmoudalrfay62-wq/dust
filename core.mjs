@@ -501,11 +501,15 @@ export class Game extends Script {
                 this.camRig.setLocalPosition(0, 0.55, 3.4);
                 if (this.vmGroup) this.vmGroup.enabled = false;
                 if (this.vmCamera) this.vmCamera.enabled = false;
+                // the procedural viewmodel hangs off the main camera entity, so it
+                // would keep drawing through the world pass: hide it explicitly
+                if (this.wp && this.wp.vm) this.wp.vm.enabled = false;
                 if (this.character) this.character.enabled = true;
             } else {
                 this.camRig.setLocalPosition(0, 0, 0);
                 if (this.vmGroup) this.vmGroup.enabled = true;
                 if (this.vmCamera) this.vmCamera.enabled = true;
+                if (this.wp && this.wp.vm) this.wp.vm.enabled = true;
                 if (this.character) this.character.enabled = false;
             }
         };

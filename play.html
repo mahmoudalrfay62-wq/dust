@@ -54,10 +54,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs';
-import { PlayerMovement } from './player-movement.mjs';
-import { Weapon } from './gun.mjs';
-import { isTouchDevice } from './touch.mjs';
+import { Game } from './core.mjs?v=9';
+import { PlayerMovement } from './player-movement.mjs?v=9';
+import { Weapon } from './gun.mjs?v=9';
+import { isTouchDevice } from './touch.mjs?v=9';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
