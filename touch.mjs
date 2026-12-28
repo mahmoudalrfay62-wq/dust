@@ -209,29 +209,36 @@ export function initTouchControls(mv, wp, app) {
         // right-hand cluster sits inside them, never on top of them
         const stripW = Math.round(Math.max(22, fireS * 0.26));
         const stripH = Math.round(fireS * 1.02);
-        const rEdge = pad + (arrows ? stripW * 2 + GAP : 0);
+        // the strips own [pad, pad + 2*stripW + GAP] and the cluster starts a full
+        // gap past the strip's own edge, not at it: reserving the strips' width
+        // alone left TURN_L flush against FIRE at every size
+        const rEdge = pad + (arrows ? stripW * 2 + GAP * 2 : 0);
         // AIM sits a full gap above FIRE, not 0.92 of one: the old offset ate the
         // gap and left the two thumb buttons 2 px apart at every size. With the
         // arrows off it opens up further, because that band is now free.
         const aimGap = Math.round(GAP * (arrows ? 1.6 : 2.0));
-        place(fire, fireS, rEdge, bpad);
-        place(aim, aimS, rEdge + Math.round(fireS * 0.08), bpad + fireS + aimGap);
-        place(jump, jumpS, rEdge + fireS * 0.94 + GAP, bpad + Math.round(fireS * 0.06));
-        // STANCE and SLIDE sit a full gap above FIRE's top edge, not 0.94 of a
-        // disc: their boxes were clipping FIRE's top-left corner by 7x7 px, and a
-        // browser hit-tests the box, not the circle, so that sliver crouched
-        // instead of firing
-        place(stanceBtn, stanceS, rEdge + fireS * 0.94, bpad + fireS + GAP);
-        place(slideBtn, stanceS, rEdge + fireS * 1.72, bpad + fireS + GAP);
-        // clear of the ammo counter, which sits bottom-centre and clipped the disc
-        // and clear of it vertically as well as sideways: at 80-100% the disc was
-        // clipping the pill by 2-6 px, so it sits one gap higher
-        place(reloadBtn, reloadS, rEdge + fireS * 2.05, pad + fireS * 0.10 + GAP * 2);
-        // the grenade disc takes the row left of RELOAD: the right edge is full at
-        // 130%, so the space comes out of the reload disc's neighbours, not out of
-        // the grenade disc's size
+        // The cluster is a chain, not a set of hand-tuned offsets: every disc's right
+        // edge is the previous disc's right edge plus its own width plus one GAP, so
+        // a reserved gap always binds on the placement that follows it. The old 0.94
+        // and 1.72 multipliers ate it and left FIRE and JUMP 3 px apart.
+        const fireR = rEdge;
+        const jumpR = fireR + fireS + GAP;
+        const reloadR = jumpR + jumpS + GAP;
+        const nadeR = reloadR + reloadS + GAP;
+        const stanceR = jumpR;
+        const slideR = stanceR + stanceS + GAP;
         const nadeS = Math.round(fireS * 0.50);
-        place(grenade, nadeS, rEdge + fireS * 2.05 + reloadS + GAP, pad + fireS * 0.10 + GAP * 2);
+        place(fire, fireS, fireR, bpad);
+        // AIM sits a gap above FIRE, in the same column
+        place(aim, aimS, fireR + Math.round(fireS * 0.08), bpad + fireS + aimGap);
+        place(jump, jumpS, jumpR, bpad + Math.round(fireS * 0.06));
+        // STANCE and SLIDE sit a full gap above FIRE's top edge: their boxes used to
+        // clip FIRE's top-left corner, and a browser hit-tests the box, not the circle
+        place(stanceBtn, stanceS, stanceR, bpad + fireS + GAP);
+        place(slideBtn, stanceS, slideR, bpad + fireS + GAP);
+        // clear of the ammo counter, which sits bottom-centre and clipped the disc
+        place(reloadBtn, reloadS, reloadR, pad + fireS * 0.10 + GAP * 2);
+        place(grenade, nadeS, nadeR, pad + fireS * 0.10 + GAP * 2);
         // the arrows, when he switches them on: two narrow vertical strips at the far
         // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
         // against the edge points right; the one inside it points left. Nothing about

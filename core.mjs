@@ -38,6 +38,9 @@ export class Game extends Script {
         // health starts full and is the only health there is: the HUD used to read
         // a property on the movement script that never existed
         this.health = 100;
+        // his record: deaths and the best score he has reached, for the profile card
+        this.deaths = 0;
+        this.bestScore = 0;
         this.kills = 0;
         this.lastShotAt = 0;
         this.groundY = 0;
@@ -1839,6 +1842,7 @@ export class Game extends Script {
         if (this._dead) return;
         this._dead = true;
         this.health = 0;
+        this.deaths = (this.deaths || 0) + 1;
         this.updateHud();
         const el = this.hud && this.hud.dead;
         if (el) {
@@ -1889,6 +1893,7 @@ export class Game extends Script {
                 this.armBotsQuiet();
             }
             this.updateHud();
+            try { if (window.DUST_PROFILE) window.DUST_PROFILE.paint(); } catch (e) { }
         }, 2600);
     }
 
@@ -2191,6 +2196,7 @@ export class Game extends Script {
     updateHud() {
         if (!this.hud) return;
         if (this.hud.scoreNum) this.hud.scoreNum.textContent = String(this.score);
+        if ((this.score || 0) > (this.bestScore || 0)) this.bestScore = this.score;
         const w = this.wp;
         if (w) {
             if (this.hud.ammoMag) this.hud.ammoMag.textContent = String(this.hudNum(w, 'ammo', 0, 'ammo'));
