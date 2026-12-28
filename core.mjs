@@ -36,7 +36,7 @@ export class Game extends Script {
 
         this.app.scene.ambientLight = new Color(0.34, 0.37, 0.42);
         this.app.scene.fog.type = 'linear';
-        this.app.scene.fog.color = new Color(184 / 255, 201 / 255, 219 / 255);
+        this.app.scene.fog.color = new Color(200 / 255, 215 / 255, 228 / 255);
         this.app.scene.fog.start = 120;
         this.app.scene.fog.end = 420;
 
@@ -113,10 +113,10 @@ export class Game extends Script {
         c.width = 2; c.height = 256;
         const g = c.getContext('2d');
         const grad = g.createLinearGradient(0, 0, 0, 256);
-        grad.addColorStop(0.00, 'rgb(41,71,115)');
-        grad.addColorStop(0.52, 'rgb(122,152,190)');
-        grad.addColorStop(0.63, 'rgb(184,201,219)');
-        grad.addColorStop(1.00, 'rgb(89,92,97)');
+        grad.addColorStop(0.00, 'rgb(96,140,196)');
+        grad.addColorStop(0.45, 'rgb(150,182,216)');
+        grad.addColorStop(0.63, 'rgb(200,215,228)');
+        grad.addColorStop(1.00, 'rgb(126,130,136)');
         g.fillStyle = grad;
         g.fillRect(0, 0, 2, 256);
 
