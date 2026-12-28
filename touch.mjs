@@ -639,7 +639,21 @@ export function initTouchControls(mv, wp, app) {
         else if (mv.toggleCrouch) mv.toggleCrouch();
     }, null);
     bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
-    bindButton(reloadBtn, () => { if (wp.reload) wp.reload(); }, null);
+    // RELOAD keeps its tap, and a long press swaps to the next gun. No new disc,
+    // and the swap costs him the weapon being down for its swap time.
+    let reloadHold = null, reloadSwapped = false;
+    bindButton(reloadBtn, () => {
+        reloadSwapped = false;
+        clearTimeout(reloadHold);
+        reloadHold = setTimeout(() => {
+            reloadSwapped = true;
+            if (wp.swapTo) wp.swapTo();
+            try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) { }
+        }, 380);
+    }, () => {
+        clearTimeout(reloadHold);
+        if (!reloadSwapped && wp.reload) wp.reload();
+    });
 
     // ------------------------------------------------------------- turn buttons
     // A fixed rate per second, applied every frame while the button is held, on

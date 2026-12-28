@@ -30,7 +30,68 @@ export class Weapon extends Script {
     /** @attribute */
     flashLife = 0.045;
 
+    // The three guns. Everything that used to be a fixed attribute is now read off
+    // the current one, so a swap is a table lookup and the fire path does not change.
+    // Range is the distance the round keeps full damage; past it the damage falls
+    // off to half at twice the range.
+    WEAPONS = [
+        { id: 'M4', name: 'M4', damage: 34, rpm: 640, mag: 30, spread: 0.012, adsSpread: 0.0022, rp: 0.009, ry: 0.0035, reloadT: 1.10, swap: 0.55, range: 45 },
+        { id: 'AX50', name: 'AX-50', damage: 120, rpm: 55, mag: 5, spread: 0.030, adsSpread: 0.0009, rp: 0.028, ry: 0.008, reloadT: 2.20, swap: 0.85, range: 120 },
+        { id: 'G19', name: 'G19', damage: 26, rpm: 480, mag: 15, spread: 0.016, adsSpread: 0.0035, rp: 0.006, ry: 0.003, reloadT: 0.85, swap: 0.35, range: 22 }
+    ];
+
+    // put a weapon in his hands: its numbers become the live ones and it comes up
+    // full, which is what makes the swap cost real
+    applyWeapon(i, keepState) {
+        const w = this.WEAPONS[i];
+        if (!w) return;
+        if (keepState && this.WEAPONS[this.wi]) {
+            const prev = this.WEAPONS[this.wi];
+            prev.ammo = this.ammo; prev.res = this.magazine;
+        }
+        this.wi = i;
+        this.damage = w.damage;
+        this.fireRate = w.rpm;
+        this.magazine = w.mag;
+        this.ammo = (w.ammo != null ? w.ammo : w.mag);
+        this.spread = w.spread;
+        this.adsSpread = w.adsSpread;
+        this.recoilPitch = w.rp;
+        this.recoilYaw = w.ry;
+        this.reloadT = w.reloadT;
+        this.range = w.range;
+        this.reloading = false;
+        if (this._reloadTimer) { clearTimeout(this._reloadTimer); this._reloadTimer = null; }
+        if (this.onWeaponChange) this.onWeaponChange(w);
+    }
+
+    // swap to the next gun: he pays for it with a beat where the weapon is down and
+    // cannot fire, so switching is a decision and not a free instant
+    swapTo(i) {
+        if (this.swapT > 0 || this.reloading) return false;
+        const next = (i == null ? (this.wi + 1) % this.WEAPONS.length : i);
+        if (next === this.wi) return false;
+        const w = this.WEAPONS[next];
+        if (!w) return false;
+        this.swapT = w.swap;
+        this.swapDur = w.swap;
+        this._swapTo = next;
+        // the swap lands on its own timer, not on a frame: a starved frame loop must
+        // not leave him holding the old gun with the counter already reset
+        if (this._swapTimer) clearTimeout(this._swapTimer);
+        this._swapTimer = setTimeout(() => {
+            this.swapT = 0;
+            if (this._swapTo != null) { this.applyWeapon(this._swapTo, true); this._swapTo = null; }
+        }, Math.round(w.swap * 1000));
+        if (this.onSwapStart) this.onSwapStart(w);
+        return true;
+    }
+
     initialize() {
+        this.wi = 0;
+        this.swapT = 0;
+        this.swapDur = 0.5;
+        this._swapTo = null;
         this.ammo = this.magazine;
         this.cooldown = 0;
         this.flashT = 0;
@@ -188,11 +249,12 @@ export class Weapon extends Script {
         if (this.reloading || this.ammo === this.magazine) return;
         this.reloading = true;
         this.reloadStart = performance.now();
+        const relMs = (this.reloadT || 1.1) * 1000;
         const t = setTimeout(() => {
             this.ammo = this.magazine;
             this.reloading = false;
             if (this.onReloaded) this.onReloaded(this.ammo);
-        }, 1100);
+        }, relMs);
         this._reloadTimer = t;
     }
 
@@ -286,6 +348,7 @@ export class Weapon extends Script {
     tryFire() {
         // the weapon is still coming up out of a sprint: no shot yet
         if (this.sprintOutT > 0) return;
+        if (this.swapT > 0) return;                     // the weapon is down
         if (this.cooldown > 0 || this.reloading) return;
         if (this.ammo <= 0) { this.reload(); return; }
         this.ammo--;
@@ -378,7 +441,11 @@ export class Weapon extends Script {
         }
         if (bestTarget) {
             this.hits++;
-            bestTarget.hp -= this.damage;
+            // range matters: full damage inside the gun's range, half at twice it
+            let dmg = this.damage;
+            const rng = this.range || 45;
+            if (bestT > rng) dmg *= Math.max(0.5, 1 - (bestT - rng) / rng);
+            bestTarget.hp -= dmg;
             bestTarget.flash = 0.12;
             const killed = bestTarget.hp <= 0;
             if (this.onHit) this.onHit(killed);
@@ -543,10 +610,17 @@ export class Weapon extends Script {
         else if (sprinting || this.sprintOutT > this.sprintOut * 0.45) { pos = this.sprintPos; rot = this.sprintRot; }
         else if (sliding) { pos = this.tacPos; rot = this.tacRot; }
 
+        // the swap beat: the weapon goes down, the other comes up
+        let swapDip = 0;
+        if (this.swapT > 0) {
+            this.swapT = Math.max(0, this.swapT - dt);
+            const prog = 1 - this.swapT / (this.swapDur || 0.5);
+            swapDip = Math.sin(Math.PI * Math.min(1, Math.max(0, prog)));
+        }
         // reload dip: the weapon drops and rolls while the mag is out
         let dip = 0;
         if (this.reloading) {
-            const rt = Math.min(1, (performance.now() - (this.reloadStart || 0)) / 1100);
+            const rt = Math.min(1, (performance.now() - (this.reloadStart || 0)) / ((this.reloadT || 1.1) * 1000));
             dip = Math.sin(Math.PI * rt);
         }
 
@@ -583,7 +657,7 @@ export class Weapon extends Script {
         const p = this.vm.getLocalPosition();
         const r = this.vm.getLocalEulerAngles();
         const tx = pos.x + bobX + swayX + this.lagYaw * 0.02 * lagMul;
-        const ty = pos.y + bobY + swayY + this.lagPitch * 0.02 * lagMul - 0.15 * dip;
+        const ty = pos.y + bobY + swayY + this.lagPitch * 0.02 * lagMul - 0.15 * dip - 0.42 * swapDip;
         const tz = pos.z + kick * 0.045;
         this.vm.setLocalPosition(
             p.x + (tx - p.x) * k,

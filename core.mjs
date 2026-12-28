@@ -1029,6 +1029,8 @@ export class Game extends Script {
         // the reload timer used to refill the mag in silence, so the counter sat
         // on 0/30 until the next shot
         this.wp.onReloaded = () => this.updateHud();
+        this.wp.onWeaponChange = () => this.updateHud();
+        this.wp.onSwapStart = () => this.updateHud();
     }
 
     // ------------------------------------------------------------- asset slots
@@ -1695,6 +1697,7 @@ export class Game extends Script {
             <span id="hud-ammo-mag" style="font-size:19px;font-weight:700;line-height:1;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">30</span>
             <span style="font-size:11px;color:#c6d8e6;text-shadow:0 1px 3px rgba(0,0,0,.95);">/</span>
             <span id="hud-ammo-res" style="font-size:12px;color:#cfe0ee;text-shadow:0 1px 3px rgba(0,0,0,.95);">120</span>
+            <span id="hud-ammo-name" style="font-size:9px;letter-spacing:.16em;color:#9fb6c9;margin-left:3px;text-shadow:0 1px 3px rgba(0,0,0,.95);">M4</span>
           </div>
           <canvas id="hud-map" width="132" height="132" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));top:calc(18px + env(safe-area-inset-top,0px));width:76px;height:76px;border-radius:7px;background:rgba(8,12,17,.34);"></canvas>
           <div id="hud-hp" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;">
@@ -1722,6 +1725,7 @@ export class Game extends Script {
             scoreNum: wrap.querySelector('#hud-top span'),
             ammoMag: wrap.querySelector('#hud-ammo-mag'),
             ammoRes: wrap.querySelector('#hud-ammo-res'),
+            ammoName: wrap.querySelector('#hud-ammo-name'),
             hpFill: wrap.querySelector('#hud-hp-fill'),
             map: wrap.querySelector('#hud-map'),
             slotAmmo: wrap.querySelector('#hud-slot-ammo'),
@@ -2056,6 +2060,10 @@ export class Game extends Script {
         if (w) {
             if (this.hud.ammoMag) this.hud.ammoMag.textContent = String(this.hudNum(w, 'ammo', 0, 'ammo'));
             if (this.hud.ammoRes) this.hud.ammoRes.textContent = String(this.hudNum(w, 'magazine', 0, 'magazine'));
+            if (this.hud.ammoName) {
+                const cur = w.WEAPONS && w.WEAPONS[w.wi || 0];
+                this.hud.ammoName.textContent = cur ? cur.name : '';
+            }
         }
         // this used to read this.mv.health, which has never existed on the movement
         // script, so the bar and the number sat at 100 for every health value. The
