@@ -1917,6 +1917,9 @@ export class Game extends Script {
             if (el) el.style.display = 'none';
             this._dead = false;
             this._deathTurn = null;
+            // the cut holds the view on the killer, so it has to be released with the
+            // respawn or he comes back facing the man who shot him for the rest of the match
+            this._deathCut = null;
             this.nadeCount = 2;                 // two a life, as CoD gives them
             // he comes back facing the way the spawn faces, not the way the man who
             // shot him was standing
