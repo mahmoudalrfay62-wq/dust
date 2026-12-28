@@ -332,7 +332,7 @@ export function initTouchControls(mv, wp, app) {
         <div id="dust-reset" style="flex:1;text-align:center;padding:8px 0;border-radius:8px;border:1px solid rgba(150,180,210,.45)">RESET</div>
       </div>
       <div style="opacity:.6;margin-top:8px;line-height:1.4">MOVE on, then drag any control where you want it.</div>`;
-    document.body.appendChild(panel);
+    root.appendChild(panel);   // inside the layer, so hiding the layer hides it
 
     const gear = document.createElement('div');
     gear.textContent = 'SET';
@@ -344,7 +344,7 @@ export function initTouchControls(mv, wp, app) {
         'color:#cfe0f0', 'background:rgba(14,20,28,.62)', 'border:1px solid rgba(150,180,210,.45)',
         'pointer-events:auto'
     ].join(';');
-    document.body.appendChild(gear);
+    root.appendChild(gear);
     gear.addEventListener('click', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
     gear.addEventListener('touchstart', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; e.preventDefault(); }, { passive: false });
 
