@@ -363,7 +363,7 @@ export class Weapon extends Script {
         // did not: half a metre off at six metres.
         const camEnt = this.entity;
         const origin = camEnt.getPosition().clone();
-        const dir = camEnt.forward.clone();
+        let dir = camEnt.forward.clone();
         // crouched and prone shots are tighter: the stance is worth something
         const ads = !!(mv && mv.ads);
         let spread = (ads ? this.adsSpread : this.spread) * (mv && mv.spreadMul ? mv.spreadMul : 1);
@@ -385,51 +385,58 @@ export class Weapon extends Script {
         dir.z += (Math.random() - 0.5) * spread * 2;
         dir.normalize();
 
-        // Aim assist, because he aims with a thumb on glass. If a live bot sits
-        // inside a narrow cone of the shot, bend the bullet a little toward the
-        // nearest point on it. It never turns the camera, it gets weaker with
-        // range, and it cannot shoot through cover: the ray test below still
-        // stops the bullet at the first wall, whichever way it was bent.
-        const touchAim = !!(mv && mv.touchMode) || document.body.classList.contains('dust-touch-on');
-        const cone = touchAim ? 0.085 : 0.045;          // ~4.9 / 2.6 degrees
-        const pull = touchAim ? 0.65 : 0.3;
-        let bestDot = Math.cos(cone), bestDir = null, bestLen = 0;
-        for (let i = 0; i < this.targets.length; i++) {
-            const tg = this.targets[i];
-            if (tg.dead || !tg.box) continue;
-            const c = new Vec3((tg.box.min.x + tg.box.max.x) / 2, (tg.box.min.y + tg.box.max.y) / 2, (tg.box.min.z + tg.box.max.z) / 2);
-            const to = c.sub(origin);
-            const len = to.length();
-            if (len < 1.2 || len > 45) continue;
-            to.mul(1 / len);
-            const dot = to.x * dir.x + to.y * dir.y + to.z * dir.z;
-            if (dot > bestDot) { bestDot = dot; bestDir = to; bestLen = len; }
-        }
-        if (bestDir) {
-            const near = 1 - Math.min(1, Math.max(0, (bestLen - 4) / 26));   // 1 up close, 0 at 30 m
-            const k = pull * near;
-            dir.x = dir.x * (1 - k) + bestDir.x * k;
-            dir.y = dir.y * (1 - k) + bestDir.y * k;
-            dir.z = dir.z * (1 - k) + bestDir.z * k;
-            dir.normalize();
-        }
-
-        let bestT = 120, bestTarget = null;
-        for (let i = 0; i < this.targets.length; i++) {
-            const tg = this.targets[i];
-            if (tg.dead) continue;
-            const t = this._rayAabb(origin, dir, tg.box);
-            if (t > 0 && t < bestT) { bestT = t; bestTarget = tg; }
-        }
-        if (this.voxel) {
-            const tSolid = this.voxel.raycast(origin, dir, 150);
-            if (tSolid > 0 && tSolid < bestT) { bestT = tSolid; bestTarget = null; }
-        } else {
-            for (let i = 0; i < this.solids.length; i++) {
-                const t = this._rayAabb(origin, dir, this.solids[i]);
-                if (t > 0 && t < bestT) { bestT = t; bestTarget = null; }
+        // The ray, before any assist: this is the shot he aimed.
+        const castRay = (d) => {
+            let t = 120, tg = null;
+            for (let i = 0; i < this.targets.length; i++) {
+                const c = this.targets[i];
+                if (c.dead) continue;
+                const h = this._rayAabb(origin, d, c.box);
+                if (h > 0 && h < t) { t = h; tg = c; }
+            }
+            if (this.voxel) {
+                const s = this.voxel.raycast(origin, d, 150);
+                if (s > 0 && s < t) { t = s; tg = null; }
+            } else {
+                for (let i = 0; i < this.solids.length; i++) {
+                    const h = this._rayAabb(origin, d, this.solids[i]);
+                    if (h > 0 && h < t) { t = h; tg = null; }
+                }
+            }
+            return { t, tg };
+        };
+        let shot = castRay(dir);
+        // Aim assist, because he aims with a thumb on glass - but it may never take
+        // a shot away from the body under the crosshair. If the unassisted ray
+        // already reaches a target, the round goes there, full stop. Only when the
+        // crosshair is near a target and would otherwise miss does the assist bend
+        // the round, toward the target nearest the crosshair, and it stays weak.
+        if (!shot.tg) {
+            const touchAim = !!(mv && mv.touchMode) || document.body.classList.contains('dust-touch-on');
+            const cone = touchAim ? 0.05 : 0.03;            // ~2.9 / 1.7 degrees
+            const pull = touchAim ? 0.35 : 0.2;
+            let bestDot = Math.cos(cone), bestDir = null, bestLen = 0;
+            for (let i = 0; i < this.targets.length; i++) {
+                const tg = this.targets[i];
+                if (tg.dead || !tg.box) continue;
+                const c = new Vec3((tg.box.min.x + tg.box.max.x) / 2, (tg.box.min.y + tg.box.max.y) / 2, (tg.box.min.z + tg.box.max.z) / 2);
+                const to = c.sub(origin);
+                const len = to.length();
+                if (len < 1.2 || len > 45) continue;
+                to.mul(1 / len);
+                const dot = to.x * dir.x + to.y * dir.y + to.z * dir.z;
+                if (dot > bestDot) { bestDot = dot; bestDir = to; bestLen = len; }
+            }
+            if (bestDir) {
+                const near = 1 - Math.min(1, Math.max(0, (bestLen - 4) / 26));   // 1 up close, 0 at 30 m
+                const k = pull * near;
+                const bent = new Vec3(dir.x * (1 - k) + bestDir.x * k, dir.y * (1 - k) + bestDir.y * k, dir.z * (1 - k) + bestDir.z * k);
+                bent.normalize();
+                const assisted = castRay(bent);
+                if (assisted.tg) { dir = bent; shot = assisted; }
             }
         }
+        let bestT = shot.t, bestTarget = shot.tg;
         const hit = new Vec3(origin.x + dir.x * bestT, origin.y + dir.y * bestT, origin.z + dir.z * bestT);
         this.spawnTracer(hit);
         // the world answers: snow, stone and steel all throw a small white puff
