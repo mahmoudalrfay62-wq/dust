@@ -2247,6 +2247,10 @@ export class Game extends Script {
         // the phone is upright: the gate is up, so the world holds still. Deadlines
         // are shifted by the paused span on resume, so a reload, a swap or a respawn
         // in flight finishes with the time it had left, not with a huge delta.
+        // The body class is the source of truth, checked every frame: a missed resize
+        // event used to leave him paused in landscape, which is the worse failure.
+        const portraitNow = document.body.classList.contains('dust-portrait');
+        if (portraitNow !== this.paused) this.setPaused(portraitNow);
         if (this.paused) return;
         // the death turn: ease the yaw toward the killer for a third of a second.
         // This writes yaw only; the camera euler path is untouched.
