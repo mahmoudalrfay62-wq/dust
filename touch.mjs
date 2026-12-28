@@ -234,13 +234,19 @@ export function initTouchControls(mv, wp, app) {
         diag.textContent = 'INPUT ' + (dstat.ev || 'none') +
             '\nYAW ' + Math.round(deg) + '\u00b0' +
             '\n' + ((dstat.fps || 0) < 10 ? (dstat.fps || 0).toFixed(1) : Math.round(dstat.fps)) + ' FPS' +
-            (typeof dstat.death === 'number' ? '\nDEATH ' + dstat.death.toFixed(2) + 's' : '');
+            (typeof dstat.death === 'number' ? '\nDEATH ' + dstat.death.toFixed(2) + 's' : '') +
+            '\nDRAW ' + (window.__dustDraws == null ? '-' : window.__dustDraws) +
+            '  FPS ' + ((dstat.fps || 0) < 10 ? (dstat.fps || 0).toFixed(1) : Math.round(dstat.fps || 0));
     };
     // frame rate, so one screenshot says whether the phone is rendering at all
     (() => {
         let n = 0, t0 = performance.now();
         const tick = () => {
             n++;
+            try {
+                const dev = window.DUST && window.DUST.app && window.DUST.app.graphicsDevice;
+                if (dev && dev._drawCallsPerFrame != null) window.__dustDraws = dev._drawCallsPerFrame;
+            } catch (e) { }
             const now = performance.now();
             if (now - t0 > 500) { dstat.fps = (n * 1000) / (now - t0); n = 0; t0 = now; if (diagWanted()) drawDiag(); }
             requestAnimationFrame(tick);

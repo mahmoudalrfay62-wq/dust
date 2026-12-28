@@ -311,8 +311,9 @@ export class Game extends Script {
         return tex;
     }
 
-    _makeContact(size) {
-        const mat = new StandardMaterial();
+    _makeContact(size, sharedMat) {
+        const mat = sharedMat || new StandardMaterial();
+        if (!sharedMat) {
         mat.useLighting = false;
         mat.diffuse = new Color(0, 0, 0);
         mat.emissive = new Color(0, 0, 0);
@@ -322,6 +323,7 @@ export class Game extends Script {
         mat.cull = CULLFACE_NONE;
         mat.opacity = 0.55;
         mat.update();
+        }
         const e = new Entity('ContactShadow');
         // a flat box, not a plane: the plane primitive draws nothing here
         e.addComponent('render', { type: 'box', material: mat, castShadows: false, receiveShadows: false });
@@ -555,10 +557,10 @@ export class Game extends Script {
         }).then((entity) => {
             console.log('tl mapglb', Math.round(performance.now()));
             this.mapEntity = entity;
-            // container quads are OFF: they rendered as pale outlined rectangles on
-            // the snow, which is worse than no shadow. The character shadows are the
-            // only contact shadow in the build until a prop version looks like them.
+            // container quads stay OFF until a still proves they look like the boot
+            // shadow; buildPropShadows() is kept for that test, not called here
             this._propShadows = [];
+            if (/[?&]merge=1/.test(location.search)) this.applyMapBatching();
             this.buildMapWorld(entity);
         }).catch((e) => {
             console.warn('map failed to load, keeping the blockout:', e && e.message);
@@ -584,10 +586,13 @@ export class Game extends Script {
                     const hx = Math.max(0.8, aabb.halfExtents.x * 2.4);
                     const hz = Math.max(0.8, aabb.halfExtents.z * 2.4);
                     const wp = e.getPosition();
-                    const slot = this._makeContact(1);
+                    // one shared material for every prop quad, built by the same
+                    // code path as the boot shadow rather than a second copy
+                    if (!this._propMat) this._propMat = this._makeContact(1).mat;
+                    const slot = this._makeContact(1, this._propMat);
                     slot.e.setLocalScale(hx, 0.02, hz);
                     slot.e.setPosition(wp.x, (this.groundY || 0) + 0.08, wp.z);
-                    slot.mat.opacity = 0.42;
+                    slot.mat.opacity = 0.45;
                     this._propShadows = this._propShadows || [];
                     this._propShadows.push(slot);
                     n++;
@@ -597,6 +602,33 @@ export class Game extends Script {
         };
         walk(root);
         console.log('contact quads under props:', n);
+    }
+
+    // one draw per material instead of one per mesh node: PlayCanvas's own
+    // batcher, static, map geometry only. Behind ?merge=1 until the look is proven.
+    applyMapBatching() {
+        try {
+            const b = this.app.batcher;
+            if (!b || !this.mapEntity) return 0;
+            const group = b.addGroup('mapBatch', false, 400, undefined, [0]);
+            let n = 0;
+            const walk = (e) => {
+                if (e.render && e.render.meshInstances) {
+                    for (let i = 0; i < e.render.meshInstances.length; i++) {
+                        const mi = e.render.meshInstances[i];
+                        if (mi && mi.material) { mi.batchGroupId = group.id; n++; }
+                    }
+                }
+                e.children.forEach(walk);
+            };
+            walk(this.mapEntity);
+            b.generate();
+            console.log('map batch: ' + n + ' mesh instances in group ' + group.id);
+            return n;
+        } catch (e) {
+            console.warn('map batch failed, leaving the map unbatched:', e && e.message);
+            return 0;
+        }
     }
 
     buildMapWorld(entity) {
