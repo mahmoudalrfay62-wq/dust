@@ -39,6 +39,12 @@
     -webkit-tap-highlight-color: transparent; user-select: none;
   }
   #view-toggle.third { color: #0b0f13; background: #ff8a3d; border-color: #ff8a3d; }
+  #test-hit {
+    position: fixed; z-index: 130; right: calc(10px + env(safe-area-inset-right,0px)); top: calc(86px + env(safe-area-inset-top,0px));
+    padding: 7px 11px; border-radius: 8px; font: 600 11px ui-monospace, monospace; letter-spacing: .1em;
+    color: #cfe0f0; background: rgba(14,20,28,.62); border: 1px solid rgba(150,180,210,.45); cursor: pointer;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
   #load {
     position: fixed; z-index: 140; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom,0px)); transform: translateX(-50%);
     font: 600 11px ui-monospace, monospace; letter-spacing: .14em; color: #dbe8f4;
@@ -62,6 +68,7 @@
 </div>
 <div id="touch-toggle">TOUCH</div>
 <div id="view-toggle">VIEW 1ST</div>
+<div id="test-hit">TEST HIT</div>
 <div id="load">LOADING</div>
 <div id="err"></div>
 
@@ -70,10 +77,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=40';
-import { PlayerMovement } from './player-movement.mjs?v=40';
-import { Weapon } from './gun.mjs?v=40';
-import { isTouchDevice } from './touch.mjs?v=40';
+import { Game } from './core.mjs?v=41';
+import { PlayerMovement } from './player-movement.mjs?v=41';
+import { Weapon } from './gun.mjs?v=41';
+import { isTouchDevice } from './touch.mjs?v=41';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -170,6 +177,12 @@ const syncViewBtn = () => {
   viewBtn.classList.toggle('third', third);
   viewBtn.textContent = third ? 'VIEW 3RD' : 'VIEW 1ST';
 };
+const testBtn = document.getElementById('test-hit');
+testBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (game && game.debugFireAtTarget) game.debugFireAtTarget();
+}, true);
+
 viewBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   if (game && game.toggleView) game.toggleView();

@@ -981,10 +981,9 @@ export class Game extends Script {
             mv.yaw = Math.atan2(-dx, -dz);
             mv.pitch = Math.atan2(dy, Math.hypot(dx, dz));
         };
-        this._hitHold = 600;
+        this._hitHold = 2500;
         aim();
         setTimeout(() => { aim(); wp.cooldown = 0; wp.reloading = false; wp.tryFire(); }, 90);
-        setTimeout(() => { aim(); wp.cooldown = 0; wp.reloading = false; wp.tryFire(); }, 320);
         return true;
     }
 
