@@ -297,7 +297,8 @@ export class Game extends Script {
         const g = cv.getContext('2d');
         const grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
         grad.addColorStop(0, 'rgba(0,0,0,0.95)');
-        grad.addColorStop(0.55, 'rgba(0,0,0,0.55)');
+        grad.addColorStop(0.0, 'rgba(0,0,0,0.92)');
+        grad.addColorStop(0.55, 'rgba(0,0,0,0.62)');
         grad.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = grad;
         g.fillRect(0, 0, 64, 64);
@@ -319,7 +320,7 @@ export class Game extends Script {
         mat.blendType = BLEND_NORMAL;
         mat.depthWrite = false;
         mat.cull = CULLFACE_NONE;
-        mat.opacity = 0.35;
+        mat.opacity = 0.55;
         mat.update();
         const e = new Entity('ContactShadow');
         // a flat box, not a plane: the plane primitive draws nothing here
@@ -346,10 +347,10 @@ export class Game extends Script {
             const y = (this.groundY != null ? Math.max(this.groundY, p.y) : p.y) + 0.10;
             slot.e.setPosition(p.x, y, p.z);
             slot.e.setLocalScale(size, 0.01, size);
-            let a = 0.35;
+            let a = 0.55;
             if (camPos) {
                 const d = Math.hypot(camPos.x - p.x, camPos.z - p.z);
-                a = 0.35 * Math.max(0.15, Math.min(1, 1 - d / 45));
+                a = 0.55 * Math.max(0.15, Math.min(1, 1 - d / 45));
             }
             slot.mat.opacity = a;
             slot.e.enabled = true;
@@ -544,12 +545,45 @@ export class Game extends Script {
         }).then((entity) => {
             console.log('tl mapglb', Math.round(performance.now()));
             this.mapEntity = entity;
+            this.buildPropShadows(entity);
             this.buildMapWorld(entity);
         }).catch((e) => {
             console.warn('map failed to load, keeping the blockout:', e && e.message);
             this.usingMap = false;
             this.buildBlockout();
         });
+    }
+
+    // a soft dark quad under every container and vehicle in the map. Named match
+    // on the map's own cargo meshes: this is a baked contact patch, not a shadow
+    // pass, and it costs one quad each.
+    buildPropShadows(root) {
+        if (!root) return;
+        try { if (!this._contact) this.setupContactShadows(); } catch (e) { return; }
+        if (!this._contact) return;
+        const re = /cargo|container|truck|van|vehicle|trailer/i;
+        let n = 0;
+        const walk = (e) => {
+            if (n < 40 && e.render && e.render.meshInstances && e.render.meshInstances.length && re.test(e.name)) {
+                const mi = e.render.meshInstances[0];
+                const aabb = mi.aabb;
+                if (aabb && aabb.halfExtents) {
+                    const hx = Math.max(0.8, aabb.halfExtents.x * 2.4);
+                    const hz = Math.max(0.8, aabb.halfExtents.z * 2.4);
+                    const wp = e.getPosition();
+                    const slot = this._makeContact(1);
+                    slot.e.setLocalScale(hx, 0.02, hz);
+                    slot.e.setPosition(wp.x, (this.groundY || 0) + 0.08, wp.z);
+                    slot.mat.opacity = 0.42;
+                    this._propShadows = this._propShadows || [];
+                    this._propShadows.push(slot);
+                    n++;
+                }
+            }
+            e.children.forEach(walk);
+        };
+        walk(root);
+        console.log('contact quads under props:', n);
     }
 
     buildMapWorld(entity) {
