@@ -1,5 +1,5 @@
-import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
-import { FX_B64 } from './fx-assets.mjs?v=187';
+import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL, PRIMITIVE_TRIANGLES } from 'playcanvas';
+import { FX_B64 } from './fx-assets.mjs?v=189';
 
 // Hit feedback: puffs on surfaces, a puff on a body, and holes that stay.
 //
@@ -127,108 +127,169 @@ export class Fx {
         return e;
     }
 
-    _ensurePools() {
-        if (this.pools) return;
-        this.pools = {};
-        for (let k = 0; k < KINDS.length; k++) {
-            const kind = KINDS[k];
-            if (!this.mats[kind]) continue;
-            const list = [];
-            for (let i = 0; i < PUFF_POOL; i++) {
-                list.push({ e: this._entity('FxPuff', this.mats[kind]), age: 0, life: 0, size: 1, grow: 0, frame: -1, alive: false });
-            }
-            this.pools[kind] = list;
-            this.puffs = this.puffs.concat(list);
+    // One mesh per kind, with every quad of that kind inside it. Before this each
+    // puff and each hole was its own entity with its own material, which is 68 draw
+    // calls for effects nobody looks at for more than a third of a second.
+    _batch(name, count, mat) {
+        const dev = this.app.graphicsDevice;
+        const positions = new Float32Array(count * 12);
+        const uvs = new Float32Array(count * 8);
+        const normals = new Float32Array(count * 12);
+        const indices = [];
+        for (let q = 0; q < count; q++) {
+            const v = q * 4;
+            uvs[q * 8 + 0] = 0; uvs[q * 8 + 1] = 1;
+            uvs[q * 8 + 2] = 1; uvs[q * 8 + 3] = 1;
+            uvs[q * 8 + 4] = 1; uvs[q * 8 + 5] = 0;
+            uvs[q * 8 + 6] = 0; uvs[q * 8 + 7] = 0;
+            indices.push(v, v + 1, v + 2, v, v + 2, v + 3);
         }
+        const mesh = createMesh(dev, positions, { uvs: uvs, indices: indices, normals: normals });
+        const mi = new MeshInstance(mesh, mat);
+        mi.castShadow = false;
+        mi.receiveShadows = false;
+        const e = new Entity(name);
+        e.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: false });
+        this.app.root.addChild(e);
+        return { mesh, mi, e, positions, count };
+    }
+
+    _ensurePools() {
+        if (this.batches) return;
+        this.batches = {};
+        this.puffs = [];
+        for (const kind of KINDS) {
+            if (!this.mats[kind]) continue;
+            const b = this._batch('FxPuffs-' + kind, PUFF_POOL, this.mats[kind]);
+            b.slots = [];
+            for (let i = 0; i < PUFF_POOL; i++) {
+                const s = { kind, batch: b, i, alive: false, age: 0, life: 0, size: 1, grow: 0, frame: -1, c: new Vec3() };
+                b.slots.push(s);
+                this.puffs.push(s);
+            }
+            this.batches[kind] = b;
+        }
+        if (this.mats.hole) {
+            const mat = this._material(false);
+            mat.setParameter('uMap', this.frames.hole[0]);
+            mat.setParameter('uColor', [1, 1, 1, 0.95]);
+            mat.update();
+            const b = this._batch('FxDecals', DECAL_POOL, mat);
+            b.slots = [];
+            for (let i = 0; i < DECAL_POOL; i++) {
+                const s = { batch: b, i, alive: false, age: 0, sc: 0.2 };
+                b.slots.push(s);
+                this.decals.push(s);
+            }
+            this.batches.hole = b;
+        }
+    }
+
+    // write one quad into a batch: centre, two axes, half size
+    _quad(b, i, cx, cy, cz, ax, ay, az, bx, by, bz, half) {
+        const p = b.positions, o = i * 12;
+        const h = half;
+        p[o + 0] = cx - ax * h - bx * h; p[o + 1] = cy - ay * h - by * h; p[o + 2] = cz - az * h - bz * h;
+        p[o + 3] = cx + ax * h - bx * h; p[o + 4] = cy + ay * h - by * h; p[o + 5] = cz + az * h - bz * h;
+        p[o + 6] = cx + ax * h + bx * h; p[o + 7] = cy + ay * h + by * h; p[o + 8] = cz + az * h + bz * h;
+        p[o + 9] = cx - ax * h + bx * h; p[o + 10] = cy - ay * h + by * h; p[o + 11] = cz - az * h + bz * h;
+    }
+
+    _hide(b, i) { const p = b.positions, o = i * 12; for (let k = 0; k < 12; k++) p[o + k] = 0; }
+
+    _flush(b) {
+        b.mesh.setPositions(b.positions);
+        b.mesh.update(PRIMITIVE_TRIANGLES);
     }
 
     // A puff at a point on a surface: kind is dust, spark, soft or blood.
     puff(kind, pos, normal, scale) {
         if (!this.ready) return;
         this._ensurePools();
-        const list = this.pools && this.pools[kind];
-        if (!list) return;
-        let p = null;
-        for (let i = 0; i < list.length; i++) if (!list[i].alive) { p = list[i]; break; }
-        if (!p) return;
-        p.alive = true;
-        p.age = 0;
-        p.kind = kind;
-        p.frame = -1;
-        p.life = kind === 'spark' ? 0.20 : 0.36;
-        p.size = (scale || 1) * (kind === 'blood' ? 0.55 : 0.7);
-        p.grow = kind === 'spark' ? 0.5 : 1.2;
-        p.e.enabled = true;
-        p.e.setPosition(pos.x + normal.x * 0.04, pos.y + normal.y * 0.04, pos.z + normal.z * 0.04);
-        p.e.setLocalScale(p.size, p.size, p.size);
+        const b = this.batches && this.batches[kind];
+        if (!b) return;
+        let s = null;
+        for (let i = 0; i < b.slots.length; i++) if (!b.slots[i].alive) { s = b.slots[i]; break; }
+        if (!s) return;
+        s.alive = true;
+        s.age = 0;
+        s.frame = -1;
+        s.life = kind === 'spark' ? 0.20 : 0.36;
+        s.size = (scale || 1) * (kind === 'blood' ? 0.55 : 0.7);
+        s.grow = kind === 'spark' ? 0.5 : 1.2;
+        s.c.set(pos.x + normal.x * 0.04, pos.y + normal.y * 0.04, pos.z + normal.z * 0.04);
         const m = this.mats[kind];
         m.setParameter('uColor', [1, 1, 1, 1]);
         m.setParameter('uMap', this.frames[kind][0]);
         m.update();
     }
 
+    // A hole that stays. The pool is the cap: when it is full the oldest is
+    // recycled, and nothing expires on its own.
     decal(pos, normal) {
         if (!this.ready || !this.mats.hole) return;
-        if (!this.decals.length) {
-            for (let i = 0; i < DECAL_POOL; i++) {
-                const mat = this._material(false);
-                mat.setParameter('uMap', this.frames.hole[0]);
-                mat.setParameter('uColor', [1, 1, 1, 0.95]);
-                mat.update();
-                this.decals.push({ e: this._entity('FxDecal', mat), mat, age: 0, life: 0, alive: false });
-            }
+        this._ensurePools();
+        const b = this.batches.hole;
+        if (!b) return;
+        let s = null;
+        for (let i = 0; i < b.slots.length; i++) if (!b.slots[i].alive) { s = b.slots[i]; break; }
+        if (!s) {
+            let oldest = b.slots[0];
+            for (let i = 1; i < b.slots.length; i++) if (b.slots[i].age > oldest.age) oldest = b.slots[i];
+            s = oldest;
         }
-        let d = null;
-        for (let i = 0; i < this.decals.length; i++) if (!this.decals[i].alive) { d = this.decals[i]; break; }
-        if (!d) {
-            let oldest = this.decals[0];
-            for (let i = 1; i < this.decals.length; i++) if (this.decals[i].age > oldest.age) oldest = this.decals[i];
-            d = oldest;
-        }
-        d.alive = true;
-        d.age = 0;
-        // a bullet hole does not expire. The pool is the cap: when it is full the
-        // oldest hole is recycled. A hole that vanishes off a wall that is still on
-        // screen is more noticeable than no hole at all.
-        d.life = Infinity;
-        d.e.enabled = true;
+        s.alive = true;
+        s.age = 0;
         const sc = 0.17 + Math.random() * 0.05;
-        d.e.setLocalScale(sc, sc, sc);
-        d.e.setPosition(pos.x + normal.x * 0.015, pos.y + normal.y * 0.015, pos.z + normal.z * 0.015);
-        const to = this._v;
-        to.set(pos.x + normal.x * 2, pos.y + normal.y * 2, pos.z + normal.z * 2);
-        d.e.lookAt(to);
-        d.mat.setParameter('uColor', [1, 1, 1, 0.95]);
-        d.mat.update();
+        // a basis on the surface: the quad lies in the plane of the wall
+        let nx = normal.x, ny = normal.y, nz = normal.z;
+        const nl = Math.hypot(nx, ny, nz) || 1;
+        nx /= nl; ny /= nl; nz /= nl;
+        let rx = -nz, ry = 0, rz = nx;
+        let rl = Math.hypot(rx, ry, rz);
+        if (rl < 0.001) { rx = 1; ry = 0; rz = 0; rl = 1; }
+        rx /= rl; rz /= rl;
+        const ux = ny * rz - nz * ry, uy = nz * rx - nx * rz, uz = nx * ry - ny * rx;
+        this._quad(b, s.i, pos.x + nx * 0.015, pos.y + ny * 0.015, pos.z + nz * 0.015, rx, ry, rz, ux, uy, uz, sc * 0.5);
+        this._flush(b);
     }
 
     update(dt) {
-        if (!this.ready) return;
-        const cam = this.camera && this.camera.getPosition ? this.camera.getPosition() : null;
-        for (let i = 0; i < this.puffs.length; i++) {
-            const p = this.puffs[i];
-            if (!p.alive) continue;
-            p.age += dt;
-            const k = p.age / p.life;
-            if (k >= 1) { p.alive = false; p.e.enabled = false; continue; }
-            const frames = this.frames[p.kind];
-            const f = Math.min(frames.length - 1, Math.floor(k * frames.length));
-            if (p.frame !== f) {
-                p.frame = f;
-                // one material per kind: advancing it advances every live puff of that
-                // kind, which at four frames over a third of a second nobody can see
-                const m = this.mats[p.kind];
-                m.setParameter('uMap', frames[f]);
-                m.update();
+        if (!this.ready || !this.batches) return;
+        const cam = this.camera;
+        const right = cam && cam.right ? cam.right : null;
+        const up = cam && cam.up ? cam.up : null;
+        for (const kind of KINDS) {
+            const b = this.batches[kind];
+            if (!b) continue;
+            let dirty = false;
+            for (let i = 0; i < b.slots.length; i++) {
+                const p = b.slots[i];
+                if (!p.alive) continue;
+                p.age += dt;
+                const k = p.age / p.life;
+                if (k >= 1) { p.alive = false; this._hide(b, p.i); dirty = true; continue; }
+                const frames = this.frames[kind];
+                const f = Math.min(frames.length - 1, Math.floor(k * frames.length));
+                if (p.frame !== f) {
+                    p.frame = f;
+                    // one material per kind: advancing it advances every live puff of
+                    // that kind, which at four frames over a third of a second nobody can see
+                    const m = this.mats[kind];
+                    m.setParameter('uMap', frames[f]);
+                    m.update();
+                }
+                const s = p.size * (1 + p.grow * k);
+                const ax = right ? right.x : 1, ay = right ? right.y : 0, az = right ? right.z : 0;
+                const bx = up ? up.x : 0, by = up ? up.y : 1, bz = up ? up.z : 0;
+                this._quad(b, p.i, p.c.x, p.c.y, p.c.z, ax, ay, az, bx, by, bz, s * 0.5);
+                dirty = true;
             }
-            const s = p.size * (1 + p.grow * k);
-            p.e.setLocalScale(s, s, s);
-            if (cam) p.e.lookAt(cam);
+            if (dirty) this._flush(b);
         }
         for (let i = 0; i < this.decals.length; i++) {
             const d = this.decals[i];
-            if (!d.alive) continue;
-            d.age += dt;
+            if (d.alive) d.age += dt;
         }
     }
 }

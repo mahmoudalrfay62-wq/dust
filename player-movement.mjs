@@ -27,7 +27,13 @@ export class PlayerMovement extends Script {
     /** @attribute */
     slideEndSpeed = 3.6;
     /** @attribute */
-    groundAccel = 88;
+    // Two accelerations, because the reference measures two different things.
+    // Stand to walk has to be immediate or the first press feels like treacle:
+    // 33 reaches 95 percent of walk speed in about 90 ms.
+    // Walk to sprint is the measured one: 12 reaches 95 percent in about 250 ms,
+    // which is the 0.2 to 0.3 s the reference shows.
+    groundAccel = 33;
+    sprintAccel = 12;
     /** @attribute */
     groundDecel = 62;
     /** @attribute */
@@ -308,7 +314,7 @@ export class PlayerMovement extends Script {
         } else {
             const target = (sprint && wl > 0 ? this.sprintSpeed : this.walkSpeed) * this.speedMul;
             const wantX = this.wish.x * target, wantZ = this.wish.z * target;
-            const rate = this.onGround ? (wl > 0 ? this.groundAccel : this.groundDecel) : this.airControl;
+            const rate = this.onGround ? (wl > 0 ? (sprint ? this.sprintAccel : this.groundAccel) : this.groundDecel) : this.airControl;
             const k = 1 - Math.exp(-rate * dt);
             this.vel.x += (wantX - this.vel.x) * (this.onGround ? k : k * 0.35);
             this.vel.z += (wantZ - this.vel.z) * (this.onGround ? k : k * 0.35);

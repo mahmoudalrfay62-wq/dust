@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=187';
+import { Fx } from './fx.mjs?v=189';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -744,8 +744,12 @@ export class Game extends Script {
     // which is the cheap mode for a phone that is struggling.
     setShadows(on) {
         this._shadowsOn = !!on;
+        // app.scene.lights is EMPTY in this build: the real lights are components on
+        // entities, so the collection that looked obvious does nothing at all
         try {
-            for (const l of (this.app.scene.lights || [])) {
+            const lights = this.app.root.findComponents('light') || [];
+            this._lightCount = lights.length;
+            for (const l of lights) {
                 if (l.type === 'directional') l.castShadows = !!on;
             }
         } catch (e) { }
@@ -1822,6 +1826,13 @@ export class Game extends Script {
                 }
             }
         }
+        // the cycle fades in over 0.18 s instead of switching on with the first
+        // frame of movement: distance-driven legs otherwise snap to full stride
+        const ampTarget = speed > 0.4 ? 1 : 0;
+        if (this._legAmp == null) this._legAmp = ampTarget;
+        const ampStep = dt > 0 ? dt / 0.18 : 1;
+        this._legAmp = ampTarget > this._legAmp ? Math.min(ampTarget, this._legAmp + ampStep) : Math.max(ampTarget, this._legAmp - ampStep);
+        const amp = this._legAmp;
         if (speed > 0.4) {
             // stride cadence from the reference: a 0.5 s cycle at about 5 m/s, which
             // is four steps a second. 2.5 rad per metre gives 0.51 s at 4.95 m/s;
@@ -1832,19 +1843,19 @@ export class Game extends Script {
             // thigh swing is biased backwards so the forward reach is shorter than
             // the drive back, which is the thing that makes a run read heavy
             const bias = 7;
-            set(w.thighL, w.bTL, 'y', s * 28 - bias - (cb * 34 + pb * 0));
-            set(w.thighR, w.bTR, 'y', -s * 28 - bias - (cb * 34 + pb * 0));
+            set(w.thighL, w.bTL, 'y', s * 28 * amp - bias * amp - (cb * 34 + pb * 0));
+            set(w.thighR, w.bTR, 'y', -s * 28 * amp - bias * amp - (cb * 34 + pb * 0));
             // the trailing heel comes up toward the seat in the reference: a 38 degree
             // knee bend read as a shuffle, so the bend is 95 now
-            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 95 + (cb * 46 + pb * 8));
-            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 95 + (cb * 46 + pb * 8));
+            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 95 * amp + (cb * 46 + pb * 8));
+            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 95 * amp + (cb * 46 + pb * 8));
             // and the arms swing opposite the legs, which 10 degrees did not show
-            set(w.armL, w.bAL, 'y', -s * 26 + pb * 42);
-            set(w.armR, w.bAR, 'y', s * 8 - pb * 42);
+            set(w.armL, w.bAL, 'y', -s * 26 * amp + pb * 42);
+            set(w.armR, w.bAR, 'y', s * 8 * amp - pb * 42);
             // body bob from the reference: 7 to 9 percent of body height. 0.126 m on
             // a 1.8 m body is 7 percent; ours was 0.045, about 2.5 percent, a third
             // of theirs. The weapon bob is a separate number and stays where it is.
-            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.126 - drop, 0);
+            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.126 * amp - drop, 0);
         } else {
             // standing: a slow breath, so he is not a statue either
             set(w.thighL, w.bTL, 'y', -(cb * 34)); set(w.thighR, w.bTR, 'y', -(cb * 34));
