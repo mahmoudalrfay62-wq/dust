@@ -1,6 +1,6 @@
 import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
-import { ASSET_SLOTS, loadSlots, loadModel, loadAnimatedViewmodel } from './asset-loader.mjs';
+import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
@@ -281,15 +281,6 @@ export class Game extends Script {
         this._magT = 0;
     }
 
-    // The fennec viewmodel loads independently of the animated rig, so whichever
-    // arrives second has to hide it. The default build never sets vmAnim and is
-    // untouched by this.
-    _hideFennec() {
-        if (!this.vmAnim) return;
-        if (this.viewmodelEntity) this.viewmodelEntity.enabled = false;
-        if (this.wp && this.wp.vm) this.wp.vm.enabled = false;
-    }
-
     // ------------------------------------------------- contact shadows
     // The engine's own shadow map never allocates in this build: ShadowMap.create
     // throws in create2dMap because shadowTypeInfo.get() misses for every type,
@@ -370,30 +361,7 @@ export class Game extends Script {
         }
     }
 
-    playVmClip(index, holdSeconds) {
-        const rig = this.vmAnim;
-        if (!rig || !rig.anim) return;
-        const name = rig.clips[index];
-        if (!name) return;
-        rig.anim.play(name);
-        this._vmClipUntil = performance.now() + (holdSeconds || 0.25) * 1000;
-        this._vmClipIndex = index;
-    }
 
-    updateVmAnim() {
-        const rig = this.vmAnim;
-        if (!rig || !rig.anim) return;
-        const now = performance.now();
-        if (this.wp && this.wp.reloading) {
-            if (this._vmReloading !== true) { this._vmReloading = true; this.playVmClip(2, 1.1); }
-            return;
-        }
-        if (this._vmReloading) { this._vmReloading = false; this.playVmClip(0, 0); return; }
-        if (this._vmClipIndex && now > (this._vmClipUntil || 0)) {
-            this._vmClipIndex = 0;
-            rig.anim.play(rig.clips[0]);
-        }
-    }
 
     updateMagazine(dt) {
         if (!this._magMesh || !this.wp) return;
@@ -928,18 +896,6 @@ export class Game extends Script {
         vmCamera.addChild(vmGroup);
         this.vmGroup = vmGroup;
 
-        // The animated first-person rig replaces the fennec viewmodel when asked
-        // for: it brings hands and an authored reload, which the fennec has not.
-        if (/[?&]vm=anim/.test(location.search) && ASSET_SLOTS.viewmodelAnim) {
-            console.log('tl vmanim start');
-            loadAnimatedViewmodel(this.app, ASSET_SLOTS.viewmodelAnim, vmGroup).then((rig) => {
-                this.vmAnim = rig;
-                if (rig.anim) rig.anim.play(rig.clips[0]);
-                // the fennec may already be in, or may arrive later; hide it either way
-                this._hideFennec();
-                console.log('animated viewmodel in:', rig.clips.length, 'clips');
-            }).catch((e) => console.warn('animated viewmodel failed, keeping the fennec:', e.message));
-        }
 
         player.addComponent('script');
         this.mv = player.script.create(PlayerMovement);
@@ -1087,7 +1043,6 @@ export class Game extends Script {
                     this.viewmodelEntity = entity;
                     this.mountHeldWeapon();
                     this.setupMagazine();
-                    this._hideFennec();      // the animated rig may have beaten it here
                 }
             } else if (kind === 'character') {
                 this.character = entity;
@@ -1798,7 +1753,6 @@ export class Game extends Script {
         this.updateBots(dt);
         this.updatePlayerWalk(dt);
         this.updateMagazine(dt);
-        this.updateVmAnim();
         this.updateContactShadows();
         this._hudTick += dt;
         if (this._hudTick > 0.08) {

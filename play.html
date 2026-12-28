@@ -19,17 +19,62 @@
     transform-origin: top left; transform: translateX(100vw) rotate(90deg);
   }
   #boot {
-    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    background: radial-gradient(circle at 50% 35%, #24303c 0%, #0b0f13 70%); color: #e7eef7; z-index: 100;
-    transition: opacity .45s ease; text-align: center; padding: 24px;
+    position: fixed; inset: 0; display: flex; align-items: stretch;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v=91') center/cover no-repeat; color: #e7eef7; z-index: 100;
+    transition: opacity .45s ease; padding: calc(16px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));
   }
-  #boot h1 { margin: 0; font-size: 64px; letter-spacing: .38em; font-weight: 800; text-indent: .38em; }
-  #boot .sub { margin-top: 10px; font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: #8fa4b8; }
-  #boot .keys { margin-top: 34px; font: 13px ui-monospace, monospace; color: #b9c8d6; line-height: 1.9; }
+  /* the art is bright in places, so a wash runs from the left (where the stack
+     sits) out to the right, and a floor vignette keeps the lower text legible */
+  #boot::before {
+    content: ''; position: absolute; inset: 0;
+    background:
+      linear-gradient(100deg, rgba(4,7,11,.94) 0%, rgba(4,7,11,.86) 34%, rgba(4,7,11,.42) 62%, rgba(4,7,11,.30) 100%),
+      linear-gradient(0deg, rgba(4,7,11,.72) 0%, rgba(4,7,11,0) 45%);
+  }
+  #boot .menu { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center;
+    gap: clamp(10px, 3vh, 22px); width: min(100%, 460px); }
+  #boot .title { display: flex; align-items: baseline; gap: 10px; }
+  #boot .title .dust {
+    font-size: clamp(40px, 12vw, 66px); letter-spacing: .30em; font-weight: 800; text-indent: .30em; line-height: 1;
+    background: linear-gradient(180deg, #f2f6fa 0%, #cdd8e3 46%, #8c9aa8 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: 0 4px 26px rgba(0,0,0,.55);
+  }
+  #boot .title .tag { font: 700 10px ui-monospace, monospace; letter-spacing: .26em; color: #ff8a3d; text-transform: uppercase; }
+  #boot .stack { display: flex; flex-direction: column; gap: 7px; margin-top: 4px; }
+  #boot .item {
+    -webkit-appearance: none; appearance: none; text-align: left; cursor: pointer;
+    font: 700 13px ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase;
+    color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
+    border: 1px solid rgba(200,216,232,.16);
+    background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
+                url('./assets/ui/menu-metal.jpg?v=91') center/cover no-repeat;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
+    position: relative; overflow: hidden;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  #boot .item::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: transparent; }
+  #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
+    color: #fff; border-color: rgba(255,138,61,.75);
+    background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
+                url('./assets/ui/menu-metal.jpg?v=91') center/cover no-repeat;
+  }
+  #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
+  #boot .item.primary {
+    color: #fff; font-size: 15px; padding: 15px 16px;
+    background: linear-gradient(180deg, rgba(255,138,61,.94) 0%, rgba(206,90,22,.96) 100%);
+    border-color: rgba(255,190,150,.65); box-shadow: 0 10px 26px rgba(255,110,40,.28);
+  }
+  #boot .item.primary:hover, #boot .item.primary:focus-visible { background: linear-gradient(180deg, #ff9c58 0%, #e0661a 100%); }
+  #boot .item.primary::before { background: rgba(255,255,255,.55); }
+  #boot .keys { font: 11px ui-monospace, monospace; color: #93a6b8; line-height: 1.8; margin-top: 6px; }
   #boot .keys b { color: #ff8a3d; font-weight: 600; }
-  #boot .go { margin-top: 30px; font-size: 13px; letter-spacing: .2em; color: #ff8a3d; text-transform: uppercase; animation: pulse 1.6s infinite; }
+  #boot .go { display: none; }
   @keyframes pulse { 0%,100% { opacity: .45 } 50% { opacity: 1 } }
   #boot.hidden { opacity: 0; pointer-events: none; }
+  /* the in-game toggles are redundant while the menu is up: the menu has its own
+     items for them, and they were floating over the art */
+  #boot:not(.hidden) ~ #view-toggle, #boot:not(.hidden) ~ #touch-toggle { opacity: 0; pointer-events: none; }
   /* the collision grid is built on the main thread and freezes JS for a moment
      at LOADING 0%; this dot is a compositor animation, so it keeps moving */
   #load::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: #ff8a3d; animation: loadPulse 1s ease-in-out infinite; }
@@ -68,14 +113,19 @@
 <body>
 <div id="stage"><canvas id="c"></canvas>
 <div id="boot">
-  <h1>DUST</h1>
-  <div class="sub">vertical slice</div>
-  <div class="keys">
-    <b>WASD</b> move &nbsp;&nbsp; <b>SHIFT</b> tactical sprint &nbsp;&nbsp; <b>C / CTRL</b> slide<br>
-    <b>SPACE</b> jump (cancels slide) &nbsp;&nbsp; <b>RMB</b> aim &nbsp;&nbsp; <b>LMB</b> fire &nbsp;&nbsp; <b>R</b> reload
+  <div class="menu">
+    <div class="title"><span class="dust">DUST</span><span class="tag">vertical slice</span></div>
+    <div class="stack">
+      <button class="item primary" id="m-play">Play</button>
+      <button class="item" id="m-view">View: First person</button>
+      <button class="item" id="m-touch">Touch controls: On</button>
+      <button class="item" id="m-controls">Controls</button>
+    </div>
+    <div class="keys" id="m-keys">
+      <b>WASD</b> move &nbsp; <b>SHIFT</b> sprint &nbsp; <b>C</b> slide &nbsp; <b>X</b> crouch / prone &nbsp; <b>SPACE</b> jump<br>
+      <b>RMB</b> aim &nbsp; <b>LMB</b> fire &nbsp; <b>R</b> reload &nbsp; <b>V</b> view
+    </div>
   </div>
-  <div class="go" id="go">click to play</div>
-</div>
 </div>
 <div id="touch-toggle">TOUCH</div>
 <div id="view-toggle">VIEW 1ST</div>
@@ -88,10 +138,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=90';
-import { PlayerMovement } from './player-movement.mjs?v=90';
-import { Weapon } from './gun.mjs?v=90';
-import { isTouchDevice } from './touch.mjs?v=90';
+import { Game } from './core.mjs?v=91';
+import { PlayerMovement } from './player-movement.mjs?v=91';
+import { Weapon } from './gun.mjs?v=91';
+import { isTouchDevice } from './touch.mjs?v=91';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -261,6 +311,35 @@ for (const id of ['view-toggle', 'touch-toggle']) {
   }, { passive: false });
 }
 
+// ---------------------------------------------------------------- main menu
+// CoD's front end: one stack, one primary action, everything else secondary.
+// Every item is wired to a control that already exists, so nothing here is a
+// button that does not do something.
+const mPlay = document.getElementById('m-play');
+const mView = document.getElementById('m-view');
+const mTouch = document.getElementById('m-touch');
+const mControls = document.getElementById('m-controls');
+const mKeys = document.getElementById('m-keys');
+
+const syncMenu = () => {
+  const g = window.DUST && window.DUST.game;
+  if (mView) mView.textContent = 'View: ' + ((g && g.viewMode === 'third') ? 'Third person' : 'First person');
+  if (mTouch) mTouch.textContent = 'Touch controls: ' + ((g && g.touch) ? 'On' : 'Off');
+  if (mTouch) mTouch.style.display = isTouchDevice() ? 'none' : '';
+  if (mControls) mControls.style.display = isTouchDevice() ? '' : 'none';
+};
+const stop = (el, fn) => {
+  if (!el) return;
+  el.addEventListener('click', (e) => { e.stopPropagation(); fn(); syncMenu(); });
+  el.addEventListener('touchend', (e) => { e.stopPropagation(); e.preventDefault(); fn(); syncMenu(); }, { passive: false });
+};
+stop(mPlay, () => { hide(); goFullscreen(); });
+stop(mView, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); });
+stop(mTouch, () => { const el = document.getElementById('touch-toggle'); if (el) el.click(); });
+stop(mControls, () => { const el = document.getElementById('touch-toggle'); if (el) el.click(); });
+setTimeout(syncMenu, 500);
+setTimeout(syncMenu, 1500);
+
 const loadEl = document.getElementById('load');
 const loadTick = setInterval(() => {
   try {
@@ -280,7 +359,8 @@ const loadTick = setInterval(() => {
   } catch (err) { /* the loader must never break the page */ }
 }, 250);
 
-app.on('frameend', () => { if (!hidden && app.frame > 3) { boot.querySelector('#go').textContent = touch ? 'tap to play' : 'click to play'; } });
+// the old card had a '#go' line; the menu's PLAY button replaced it, so this
+// label update is gone with it (it threw once the element was removed)
 // the card waits for his tap: it used to dismiss itself after 12 s, which let
 // him load into a fight without ever having seen the controls
 </script>
