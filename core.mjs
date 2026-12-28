@@ -158,7 +158,14 @@ export class Game extends Script {
     // beside the hand with its muzzle in the floor.
     mountHeldWeapon() {
         if (this.heldWeapon || !this.handBone || !this.viewmodelEntity || !this.character) return;
-        const bone = this.handBone;
+        this.heldWeapon = this.makeHeldWeapon(this.character, this.handBone);
+    }
+
+    // The same rifle, mounted the same way, on any body: the player and every bot.
+    // It used to exist only on the player, so the bots walked around holding
+    // nothing at all while their arms were posed around a rifle that was not there.
+    makeHeldWeapon(bodyEntity, bone) {
+        if (!bone || !this.viewmodelEntity || !bodyEntity) return null;
         const clone = this.viewmodelEntity.clone();
         clone.name = 'HeldWeapon';
         clone.setLocalPosition(0, 0, 0);
@@ -174,16 +181,15 @@ export class Game extends Script {
         bone.addChild(clone);
         const Quat = clone.getRotation().constructor;
         const Vec3 = clone.getPosition().constructor;
-        // muzzle down the body's own forward axis with a 12 deg drop and a 12
-        // deg swing across the chest, so it reads as carried rather than
-        // shouldered; the body's yaw cancels out of the local rotation, so this
-        // holds whatever direction he is facing when it mounts
+        // muzzle up and across the chest: this is the carry the reference footage
+        // shows, a one-handed hold at the hip with the barrel rising past the
+        // shoulder, not the old muzzle-down hang that read as walking with a rifle
         const desired = new Quat();
         desired.setFromEulerAngles(90, 0, 0);
         const swing = new Quat();
         swing.setFromEulerAngles(0, 0, -14);
         desired.mul(swing);
-        const body = this.character.getRotation();
+        const body = bodyEntity.getRotation();
         const world = new Quat(body.x, body.y, body.z, body.w);
         world.mul(desired);
         const chain = [];
@@ -200,7 +206,7 @@ export class Game extends Script {
         const off = new Vec3();
         local.transformVector(grip, off);
         clone.setLocalPosition(-off.x, -off.y, -off.z);
-        this.heldWeapon = clone;
+        return clone;
     }
 
     // ------------------------------------------------------- viewmodel fit
@@ -1217,7 +1223,10 @@ export class Game extends Script {
             body.enabled = true;
             holder.addChild(body);
             this.poseCharacter(body);
+            const botHand = this.handBone;
             this.handBone = keepBone;
+            // the bots hold the same rifle the player does, in the same carry
+            const botGun = this.makeHeldWeapon(body, botHand);
             // The mesh trim is gone. It hid whole bots once and then took their
             // heads off, and it was only saving draw calls we no longer need:
             // three bots on screen cost about 300 calls, which is fine. A bot is
@@ -1255,7 +1264,7 @@ export class Game extends Script {
             const walk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR,
                 bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR),
                 bAL: snap(armL), bAR: snap(armR) };
-            const bot = { holder, body, flash, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk };
+            const bot = { holder, body, flash, gun: botGun, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk };
             t.onDeath = () => {
                 t.dead = true;
                 // he drops where he stood instead of blinking out: the body tips
