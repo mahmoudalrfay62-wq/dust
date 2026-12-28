@@ -100,6 +100,7 @@ export function initTouchControls(mv, wp, app) {
         aim: '<circle cx="24" cy="24" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M24 8v7M24 33v7M8 24h7M33 24h7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
         jump: '<path d="M24 34V15M15.5 23.5L24 14l8.5 9.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
         crouch: '<path d="M24 13v10M16.5 22.5L24 31l7.5-8.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 35h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+        slide: '<path d="M12 30h16l6 5H18z" fill="currentColor" opacity=".9"/><path d="M10 22l8 4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M30 14l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
         reload: '<path d="M33 24a9 9 0 1 1-3.2-6.9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M31 8.5v7.2h-7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
         view: '<path d="M8 24s6-8 16-8 16 8 16 8-6 8-16 8-16-8-16-8z" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="24" cy="24" r="4.2" fill="currentColor"/>',
         left: '<path d="M29 12L16 24l13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -133,6 +134,9 @@ export function initTouchControls(mv, wp, app) {
     const aim = makeButton('AIM', 0.32, 'aim');
     const jump = makeButton('JUMP', 0.30, 'jump');
     const stanceBtn = makeButton('STANCE', 0.30, 'crouch');
+    // he asked for the slide button back by name: it is its own disc again, next
+    // to the stance disc, and it only slides - the stance disc still cycles
+    const slideBtn = makeButton('SLIDE', 0.30, 'slide');
     const reloadBtn = makeButton('RELOAD', 0.30, 'reload');
     const view = makeButton('VIEW', 0.28, 'view');
     // Hold-to-turn arrows. He plays inside Telegram's WebView, where the pan
@@ -180,6 +184,7 @@ export function initTouchControls(mv, wp, app) {
         place(aim, aimS, pad + Math.round(fireS * 0.08), bpad + fireS * 0.92);
         place(jump, jumpS, pad + fireS * 0.94, bpad + Math.round(fireS * 0.06));
         place(stanceBtn, stanceS, bpad + fireS * 0.94, bpad + fireS * 0.94);
+        place(slideBtn, stanceS, bpad + fireS * 1.72, bpad + fireS * 0.94);
         place(reloadBtn, reloadS, pad + fireS * 1.78, pad + fireS * 0.10);
         // the turn arrows sit above AIM and below VIEW, side by side, so nothing
         // overlaps on a short screen
@@ -224,11 +229,22 @@ export function initTouchControls(mv, wp, app) {
     dstat.yaw0 = yawNow();
     const drawDiag = () => {
         dstat.yaw = yawNow();
-        diag.textContent = 'ev ' + dstat.ev + '  @' + dstat.at[0] + ',' + dstat.at[1] +
-            '\nview ' + window.innerWidth + 'x' + window.innerHeight + '  zone ' + dstat.zone +
-            '\nyaw ' + dstat.yaw.toFixed(3) + '  moved ' + (dstat.yaw - dstat.yaw0).toFixed(3) +
-            '\nstart ' + dstat.starts + '  move ' + dstat.moves;
+        const deg = ((-dstat.yaw * 180 / Math.PI) % 360 + 360) % 360;
+        diag.textContent = 'INPUT ' + (dstat.ev || 'none') +
+            '\nYAW ' + Math.round(deg) + '\u00b0' +
+            '\n' + ((dstat.fps || 0) < 10 ? (dstat.fps || 0).toFixed(1) : Math.round(dstat.fps)) + ' FPS';
     };
+    // frame rate, so one screenshot says whether the phone is rendering at all
+    (() => {
+        let n = 0, t0 = performance.now();
+        const tick = () => {
+            n++;
+            const now = performance.now();
+            if (now - t0 > 500) { dstat.fps = (n * 1000) / (now - t0); n = 0; t0 = now; if (diagWanted()) drawDiag(); }
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    })();
     window.DUST_DIAG = dstat;
 
     // ---------------------------------------------------------------- state
@@ -309,11 +325,23 @@ export function initTouchControls(mv, wp, app) {
         const low = sy > Math.min(r.top - 30, v.y + v.h * 0.46);
         return near && low;
     };
+    // Hit testing by geometry, not by elementFromPoint: a WebView can report an
+    // unexpected element under the finger, and a wrong answer here is the
+    // difference between a look drag and a dead screen. Every disc claims its own
+    // circle plus a little padding; everything else is a look drag.
+    const discAt = (el, sx, sy, pad) => {
+        const r = el.getBoundingClientRect();
+        if (!r || r.width <= 0) return false;
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const rad = r.width / 2 + (pad || 6);
+        return (sx - cx) * (sx - cx) + (sy - cy) * (sy - cy) <= rad * rad;
+    };
     const overButton = (sx, sy) => {
-        const el = document.elementFromPoint(sx, sy);
-        // the game's own buttons, plus the HUD buttons that are not part of this
-        // layer: a tap on those must not be swallowed by the look surface
-        return !!(el && el.closest && el.closest('[data-label], #view-toggle, #touch-toggle'));
+        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR];
+        if (padEl) list.push(padEl);
+        if (typeof gear !== 'undefined' && gear) list.push(gear);
+        for (let i = 0; i < list.length; i++) if (list[i] && discAt(list[i], sx, sy, 6)) return true;
+        return false;
     };
     // Every finger currently on the glass. A look drag used to be refused
     // whenever tLook.id was still set from an earlier gesture whose end event
@@ -324,14 +352,13 @@ export function initTouchControls(mv, wp, app) {
     const onTouchStart = (e) => {
         if (e.__dust) return; e.__dust = 1;
         let claimed = false;
-        touchSeen = true;
         for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
             live.add(t.identifier);
             if (tMove.id !== null && !live.has(tMove.id)) tMove.id = null;
             if (tLook.id !== null && !live.has(tLook.id)) tLook.id = null;
             dstat.starts++;
-            dstat.ev = 'touchstart';
+            dstat.ev = 'drag';
             dstat.at = [Math.round(t.clientX), Math.round(t.clientY)];
             // a finger on one of the buttons belongs to that button: never
             // preventDefault it, or the tap never becomes a click
@@ -354,7 +381,7 @@ export function initTouchControls(mv, wp, app) {
         for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
             dstat.moves++;
-            dstat.ev = 'touchmove';
+            dstat.ev = 'drag';
             dstat.at = [Math.round(t.clientX), Math.round(t.clientY)];
             if (t.identifier === tMove.id) { stickAt(t.clientX, t.clientY); claimed = true; }
             else if (t.identifier === tLook.id) { lookAt(t.clientX, t.clientY); claimed = true; }
@@ -367,13 +394,13 @@ export function initTouchControls(mv, wp, app) {
             live.delete(e.changedTouches[i].identifier);
             endAll(e.changedTouches[i].identifier);
         }
-        dstat.ev = 'touchend';
+        if (dstat.ev === 'drag') dstat.ev = 'drag';
         drawDiag();
     };
     // Telegram's Android WebView has been known to route a gesture as pointer
     // events only. Until a real touch event proves otherwise, a touch pointer is
     // handled here as well, so the look works either way.
-    let touchSeen = false;
+    let touchSeen = /[?&]ptr=1/.test(location.search) ? false : true;
     const onPointerDown = (e) => {
         if (e.pointerType !== 'touch' || touchSeen) return;
         live.add(e.pointerId);
@@ -479,6 +506,11 @@ export function initTouchControls(mv, wp, app) {
     // slides, a tap while standing crouches, the next tap goes prone, then back up
     // one button for the stance, the way CoD does it: a tap while sprinting
     // slides, a tap while standing crouches, the next tap goes prone, then back up
+    bindButton(slideBtn, () => {
+        const moving = mv.speed > (mv.walkSpeed || 4) * 1.1;
+        if (moving && mv.startSlide) mv.startSlide();
+        else if (mv.toggleCrouch) mv.toggleCrouch();
+    }, null);
     bindButton(stanceBtn, () => {
         const sprinting = mv.sprintAmount !== undefined ? mv.sprintAmount > 0.5 : (mv.speed > (mv.walkSpeed || 4) * 1.25);
         if (sprinting && mv.slide) mv.slide();
@@ -583,7 +615,7 @@ export function initTouchControls(mv, wp, app) {
     let opacity = saved.opacity !== undefined ? saved.opacity : 0.72;
     let moveMode = false;
 
-    const controls = { FIRE: fire, AIM: aim, JUMP: jump, STANCE: stanceBtn, RELOAD: reloadBtn, TURN_L: turnL, TURN_R: turnR, VIEW: view, STICK: stick };
+    const controls = { FIRE: fire, AIM: aim, JUMP: jump, SLIDE: slideBtn, STANCE: stanceBtn, RELOAD: reloadBtn, TURN_L: turnL, TURN_R: turnR, VIEW: view, STICK: stick };
     const applyOpacity = () => {
         Object.values(controls).forEach((el) => {
             el.style.opacity = String(opacity);
