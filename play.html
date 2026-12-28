@@ -43,6 +43,7 @@ import * as pc from 'playcanvas';
 import { Game } from './core.mjs';
 import { PlayerMovement } from './player-movement.mjs';
 import { Weapon } from './gun.mjs';
+import { isTouchDevice } from './touch.mjs';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -70,12 +71,14 @@ app.start();
 const boot = document.getElementById('boot');
 let hidden = false;
 const hide = () => { if (hidden) return; hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500); };
-document.addEventListener('click', (e) => {
+const touch = isTouchDevice();
+if (touch) {
+  const keys = boot.querySelector('.keys');
+  if (keys) keys.innerHTML = '<b>LEFT STICK</b> move, push to the rim to sprint<br><b>RIGHT SIDE</b> drag to look<br><b>SLIDE</b> while sprinting &nbsp; <b>JUMP</b> cancels it<br><b>FIRE</b> shoot &nbsp; <b>AIM</b> aim down sights';
+}
+document.addEventListener('click', () => {
   hide();
-  if (document.pointerLockElement !== canvas) {
-    const target = (e.target === canvas || e.target === boot || e.target.id === 'go') ? canvas : canvas;
-    target.requestPointerLock && target.requestPointerLock();
-  }
+  if (!touch && document.pointerLockElement !== canvas) canvas.requestPointerLock && canvas.requestPointerLock();
 }, true);
 app.on('frameend', () => { if (!hidden && app.frame > 3) { boot.querySelector('#go').textContent = 'click to play'; } });
 setTimeout(hide, 12000);
