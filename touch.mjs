@@ -72,35 +72,54 @@ export function initTouchControls(mv, wp, app) {
     const stick = document.createElement('div');
     stick.dataset.btn = 'stick';
     stick.style.cssText = [
-        'position:absolute', 'border-radius:50%',
-        'border:2px solid rgba(255,255,255,.28)', 'background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.10),rgba(255,255,255,.03) 70%)',
-        'pointer-events:none', 'opacity:.5', 'transition:opacity .12s linear',
-        'box-sizing:border-box', 'z-index:3'
+        'position:absolute', 'border-radius:50%', 'border:none',
+        'background:rgba(10,14,20,.34)',
+        'pointer-events:none', 'opacity:.9', 'transition:opacity .12s linear',
+        'box-sizing:border-box', 'z-index:3', 'display:flex', 'align-items:center', 'justify-content:center'
     ].join(';');
+    const stickGlyph = document.createElement('div');
+    stickGlyph.style.cssText = 'width:46%;height:46%;color:rgba(255,255,255,.30);pointer-events:none;';
+    stickGlyph.innerHTML = '<svg viewBox="0 0 48 48" width="100%" height="100%" style="display:block"><path d="M24 40V12M13 23L24 11l11 12" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    stick.appendChild(stickGlyph);
     const knob = document.createElement('div');
     knob.style.cssText = [
         'position:absolute', 'left:50%', 'top:50%',
         'border-radius:50%',
-        'background:rgba(255,255,255,.34)', 'border:2px solid rgba(255,255,255,.6)',
+        'background:rgba(255,255,255,.26)', 'border:none',
         'box-shadow:0 2px 10px rgba(0,0,0,.35)'
     ].join(';');
     stick.appendChild(knob);
     root.appendChild(stick);
 
     // ---------------------------------------------------------------- buttons
-    const makeButton = (label, alpha) => {
+    // CoD Mobile's control rule, from the frames: a circle with a soft dark fill
+    // at 30-40% opacity, a white glyph, NO border and NO label. The glyphs are
+    // inline SVG so nothing depends on a font shipping a unicode symbol.
+    const ICON = {
+        fire: '<path d="M24 10c4.4 0 7 3.4 7 8v8c0 5.5-3.1 9-7 9s-7-3.5-7-9v-8c0-4.6 2.6-8 7-8z" fill="currentColor"/><path d="M20 36h8v3.6h-8z" fill="currentColor" opacity=".85"/>',
+        aim: '<circle cx="24" cy="24" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M24 8v7M24 33v7M8 24h7M33 24h7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+        jump: '<path d="M24 34V15M15.5 23.5L24 14l8.5 9.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+        crouch: '<path d="M24 13v10M16.5 22.5L24 31l7.5-8.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 35h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+        reload: '<path d="M33 24a9 9 0 1 1-3.2-6.9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M31 8.5v7.2h-7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+        view: '<path d="M8 24s6-8 16-8 16 8 16 8-6 8-16 8-16-8-16-8z" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="24" cy="24" r="4.2" fill="currentColor"/>',
+        left: '<path d="M29 12L16 24l13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
+        right: '<path d="M19 12l13 12-13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
+        look: '<path d="M16 24h16M24 16v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/>'
+    };
+    const makeButton = (label, alpha, icon) => {
         const el = document.createElement('div');
         el.dataset.btn = '1';
         el.dataset.label = label;
-        el.textContent = label;
         el.style.cssText = [
             'position:absolute', 'border-radius:50%',
             'display:flex', 'align-items:center', 'justify-content:center',
-            'font-weight:700', 'letter-spacing:.06em',
-            'color:#ffe9d8', `background:radial-gradient(circle at 50% 42%,rgba(255,122,47,${alpha + 0.12}),rgba(255,122,47,${alpha - 0.15}))`,
-            'border:2px solid rgba(255,190,150,.5)', 'box-sizing:border-box',
-            'text-shadow:0 1px 3px rgba(0,0,0,.6)', 'z-index:3', 'pointer-events:auto', 'touch-action:none'
+            'color:rgba(255,255,255,.82)',
+            `background:rgba(10,14,20,${alpha})`,
+            'border:none', 'box-sizing:border-box',
+            'text-shadow:none', 'z-index:3', 'pointer-events:auto', 'touch-action:none',
+            '-webkit-tap-highlight-color:transparent'
         ].join(';');
+        el.innerHTML = '<svg viewBox="0 0 48 48" width="100%" height="100%" style="display:block;padding:22%;box-sizing:border-box;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))">' + (ICON[icon] || '') + '</svg>';
         root.appendChild(el);
         return el;
     };
@@ -110,17 +129,17 @@ export function initTouchControls(mv, wp, app) {
     // same thumb, JUMP to its left, the stance button above JUMP, and RELOAD a
     // step further left out of the fire thumb's path. VIEW is not a thumb control
     // in CoD, so it lives in the top-right corner with the HUD.
-    const fire = makeButton('FIRE', 0.34);
-    const aim = makeButton('AIM', 0.3);
-    const jump = makeButton('JUMP', 0.26);
-    const stanceBtn = makeButton('STANCE', 0.26);
-    const reloadBtn = makeButton('RELOAD', 0.26);
-    const view = makeButton('VIEW', 0.22);
+    const fire = makeButton('FIRE', 0.34, 'fire');
+    const aim = makeButton('AIM', 0.32, 'aim');
+    const jump = makeButton('JUMP', 0.30, 'jump');
+    const stanceBtn = makeButton('STANCE', 0.30, 'crouch');
+    const reloadBtn = makeButton('RELOAD', 0.30, 'reload');
+    const view = makeButton('VIEW', 0.28, 'view');
     // Hold-to-turn arrows. He plays inside Telegram's WebView, where the pan
     // gesture can eat a drag before the page ever sees a move, so these rotate
     // the camera with a plain press-and-hold and cannot be swallowed by a pan.
-    const turnL = makeButton('\u25c0', 0.32);
-    const turnR = makeButton('\u25b6', 0.32);
+    const turnL = makeButton('TURN_L', 0.32, 'left');
+    const turnR = makeButton('TURN_R', 0.32, 'right');
 
     // one function owns every size and position, so a rotated screen or a
     // different phone lays out correctly instead of keeping the first size
@@ -164,10 +183,6 @@ export function initTouchControls(mv, wp, app) {
         place(turnR, turnS, pad, pad + fireS * 1.70);
         place(turnL, turnS, pad + turnS + Math.round(fireS * 0.10), pad + fireS * 1.70);
         place(view, viewS, pad, pad + fireS * 2.36);
-        // a chevron at button-font size is unreadable on a phone: the arrows get
-        // their own, much larger glyph
-        turnL.style.fontSize = Math.round(turnS / 2.6) + 'px';
-        turnR.style.fontSize = Math.round(turnS / 2.6) + 'px';
         if (padEl) place(padEl, Math.round(fireS * 1.05), pad + fireS * 1.95, pad + fireS * 0.55);
     };
 
@@ -416,7 +431,7 @@ export function initTouchControls(mv, wp, app) {
         const down = (sx, sy, id) => {
             if (pid !== null) return;
             pid = id;
-            el.style.background = 'rgba(255,138,61,.72)';
+            el.style.background = 'rgba(255,255,255,.22)';
             el.style.transform = 'scale(.94)';
             onDown();
             if (tLook.id === null) beginLook(sx, sy, id);
@@ -520,7 +535,7 @@ export function initTouchControls(mv, wp, app) {
     };
     const padStop = () => { padVec = { x: 0, y: 0 }; if (padTimer) { clearInterval(padTimer); padTimer = 0; } };
     if (PAD_ON) {
-        padEl = makeButton('LOOK', 0.34);
+        padEl = makeButton('LOOK', 0.34, 'look');
         padEl.style.borderStyle = 'dashed';
         padEl.style.borderColor = 'rgba(255,255,255,.55)';
         padEl.style.fontSize = '11px';

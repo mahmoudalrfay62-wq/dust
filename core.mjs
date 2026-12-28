@@ -949,14 +949,8 @@ export class Game extends Script {
             if (this.touch) return;
             this.touch = initTouchControls(this.mv, this.wp, this.app);
             if (this.hud && this.hud.hint) this.hud.hint.style.display = 'none';
-            if (this.hud && this.hud.ammo) {
-                // the right side belongs to the buttons on touch: ammo moves left
-                this.hud.ammo.style.bottom = 'auto';
-                this.hud.ammo.style.right = 'auto';
-                this.hud.ammo.style.top = 'calc(102px + env(safe-area-inset-top,0px))';
-                this.hud.ammo.style.left = 'calc(18px + env(safe-area-inset-left,0px))';
-                this.hud.ammo.style.fontSize = '22px';
-            }
+            // the ammo pill keeps CoD's place at the bottom centre-right: it is
+            // outside the fire thumb's cluster and clear of the weapon
             // the card owns the screen until he taps: the buttons used to be
             // drawn over "tap to play"
             if (this.touch) this.touch.style.display = 'none';
@@ -1526,16 +1520,37 @@ export class Game extends Script {
         const wrap = document.createElement('div');
         wrap.id = 'fps-hud';
         wrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8eef5;z-index:50;';
+        // Call of Duty Mobile's in-match composition, scaled for a 780x390 phone:
+        // score block top-left with the killfeed hanging under it, ammo in a bar
+        // at the bottom centre-right, a thin health bar bottom-left, and nothing
+        // else on screen. Panels are dark translucent chips with a thin accent
+        // edge; the numbers carry the weight, the labels are small and spaced.
+        // no borders anywhere: CoD's HUD is soft dark fills with white type
+        const chip = 'background:rgba(8,12,17,.38);border:none;border-radius:4px;';
         wrap.innerHTML = `
-          <div id="hud-top" style="position:absolute;top:calc(14px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));font-size:12px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.8);">
-            <div id="hud-score" style="font-size:18px;letter-spacing:.08em;">SCORE 0</div>
-            <div id="hud-state" style="opacity:.85;">idle</div>
-            <div id="hud-speed" style="opacity:.85;">0.0 m/s</div>
-            <div id="hud-health" style="opacity:.95;color:#9fe6a0;">100 HP</div>
+          <div id="hud-top" style="position:absolute;top:calc(8px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+            <div style="${chip}padding:3px 9px 4px 8px;display:flex;align-items:baseline;gap:7px;">
+              <span style="font-size:19px;font-weight:700;letter-spacing:.02em;line-height:1;color:#f2f7fc;">0</span>
+              <span id="hud-score-label" style="font-size:8px;letter-spacing:.22em;color:#8fb0c8;">SCORE</span>
+            </div>
+            <div id="hud-state" style="display:none;">idle</div>
+            <div id="hud-speed" style="display:none;">0.0 m/s</div>
+            <div id="hud-health" style="display:none;">100 HP</div>
           </div>
-          <div id="hud-feed" style="position:absolute;top:calc(150px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));font-size:12px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div>
+          <div id="hud-feed" style="position:absolute;top:calc(44px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));font-size:10.5px;line-height:1.55;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.02em;"></div>
           <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
-          <div id="hud-ammo" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));font-size:26px;letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.8);">30 / 30</div>
+          <div id="hud-ammo" style="position:absolute;right:calc(30% + env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:baseline;gap:5px;${chip}padding:3px 8px 4px 8px;">
+            <span id="hud-ammo-mag" style="font-size:19px;font-weight:700;line-height:1;color:#f2f7fc;">30</span>
+            <span style="font-size:11px;color:#8fb0c8;">/</span>
+            <span id="hud-ammo-res" style="font-size:12px;color:#a9c2d6;">120</span>
+          </div>
+          <div id="hud-hp" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;">
+            <span style="font-size:8px;letter-spacing:.2em;color:#9fb8cc;">HP</span>
+            <div style="width:132px;height:6px;background:rgba(8,12,17,.45);border:none;border-radius:3px;overflow:hidden;">
+              <div id="hud-hp-fill" style="width:100%;height:100%;background:linear-gradient(90deg,#57d07a,#8fe6a4);"></div>
+            </div>
+            <span id="hud-hp-num" style="font-size:10px;color:#cfe0ee;">100</span>
+          </div>
           <div style="position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#eaf2ff;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,.9);"></div>
           <svg id="hud-hit" width="46" height="46" viewBox="0 0 46 46" style="position:absolute;left:50%;top:50%;margin:-23px 0 0 -23px;opacity:0;transform-origin:center;">
             <g stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"><line x1="9" y1="9" x2="16" y2="16"/><line x1="37" y1="9" x2="30" y2="16"/><line x1="9" y1="37" x2="16" y2="30"/><line x1="37" y1="37" x2="30" y2="30"/></g>
@@ -1550,7 +1565,12 @@ export class Game extends Script {
         // for reasons this renderer keeps to itself, never painted its children
         const feed = wrap.querySelector('#hud-feed');
         this.hud = {
-            score: wrap.querySelector('#hud-score'),
+            score: wrap.querySelector('#hud-score-label'),
+            scoreNum: wrap.querySelector('#hud-top span'),
+            ammoMag: wrap.querySelector('#hud-ammo-mag'),
+            ammoRes: wrap.querySelector('#hud-ammo-res'),
+            hpFill: wrap.querySelector('#hud-hp-fill'),
+            hpNum: wrap.querySelector('#hud-hp-num'),
             health: wrap.querySelector('#hud-health'),
             dead: wrap.querySelector('#hud-dead'),
             state: wrap.querySelector('#hud-state'),
@@ -1724,9 +1744,18 @@ export class Game extends Script {
 
     updateHud() {
         if (!this.hud) return;
-        this.hud.score.textContent = 'SCORE ' + this.score;
+        if (this.hud.scoreNum) this.hud.scoreNum.textContent = String(this.score);
         const w = this.wp;
-        if (w) this.hud.ammo.textContent = w.ammo + ' / ' + w.magazine;
+        if (w) {
+            if (this.hud.ammoMag) this.hud.ammoMag.textContent = String(w.ammo);
+            if (this.hud.ammoRes) this.hud.ammoRes.textContent = String(w.magazine);
+        }
+        const hp = Math.max(0, Math.min(100, Math.round(this.mv && this.mv.health != null ? this.mv.health : 100)));
+        if (this.hud.hpFill) {
+            this.hud.hpFill.style.width = hp + '%';
+            this.hud.hpFill.style.background = hp > 60 ? 'linear-gradient(90deg,#57d07a,#8fe6a4)' : (hp > 30 ? 'linear-gradient(90deg,#e8c14a,#f3d97a)' : 'linear-gradient(90deg,#d84a3a,#f07a6a)');
+        }
+        if (this.hud.hpNum) this.hud.hpNum.textContent = String(hp);
     }
 
     update(dt) {

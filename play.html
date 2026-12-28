@@ -18,7 +18,7 @@
   #rotate {
     position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px; text-align: center;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v=97') center/cover no-repeat;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v=98') center/cover no-repeat;
     color: #e7eef7; font: 600 13px ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
   }
   #rotate::before { content: ''; position: absolute; inset: 0; background: rgba(6,9,13,.74); }
@@ -32,7 +32,7 @@
   @keyframes turn { 0%,45% { transform: rotate(0deg) } 70%,100% { transform: rotate(-90deg) } }
   #boot {
     position: fixed; inset: 0; display: flex; align-items: stretch;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v=97') center/cover no-repeat; color: #e7eef7; z-index: 100;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v=98') center/cover no-repeat; color: #e7eef7; z-index: 100;
     transition: opacity .45s ease; padding: calc(16px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));
   }
   /* the art is bright in places, so a wash runs from the left (where the stack
@@ -60,7 +60,7 @@
     color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
     border: 1px solid rgba(200,216,232,.16);
     background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
-                url('./assets/ui/menu-metal.jpg?v=97') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v=98') center/cover no-repeat;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
     position: relative; overflow: hidden;
     -webkit-tap-highlight-color: transparent; user-select: none;
@@ -69,7 +69,7 @@
   #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
     color: #fff; border-color: rgba(255,138,61,.75);
     background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
-                url('./assets/ui/menu-metal.jpg?v=97') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v=98') center/cover no-repeat;
   }
   #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
   #boot .item.primary {
@@ -176,10 +176,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=97';
-import { PlayerMovement } from './player-movement.mjs?v=97';
-import { Weapon } from './gun.mjs?v=97';
-import { isTouchDevice } from './touch.mjs?v=97';
+import { Game } from './core.mjs?v=98';
+import { PlayerMovement } from './player-movement.mjs?v=98';
+import { Weapon } from './gun.mjs?v=98';
+import { isTouchDevice } from './touch.mjs?v=98';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
