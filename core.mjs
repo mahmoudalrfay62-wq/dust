@@ -123,8 +123,11 @@ export class Game extends Script {
         // this stays at -60 and the carry height comes from the elbow bend
         set(/Bip01_R_UpperArm/, 0, 0, -60);
         set(/Bip01_R_Forearm/, 90, 0, 0);
-        set(/Bip01_L_UpperArm/, 0, 0, -60);
-        set(/Bip01_L_Forearm/, 90, 0, 0);
+        // left hand up on the foregrip: the arm comes forward and across with
+        // the elbow bent, so he reads as carrying the rifle two-handed at
+        // low-ready instead of dangling it one-handed at his side
+        set(/Bip01_L_UpperArm/, -45, 0, -55);
+        set(/Bip01_L_Forearm/, 110, 0, 0);
         this.charBones = bones;
         this.handBone = bone(/Anim_Attachment_RH_012$/);
     }
