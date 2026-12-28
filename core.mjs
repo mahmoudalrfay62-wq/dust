@@ -613,6 +613,7 @@ export class Game extends Script {
                 this.kills++;
                 this.score += 100;
                 this.updateHud();
+                this.addKill('YOU', 'TARGET');
                 setTimeout(() => {
                     t.hp = 100; t.dead = false; t.entity.enabled = true;
                     if (t.entity.render) t.entity.render.material.diffuse = t.baseColor.clone();
@@ -878,6 +879,12 @@ export class Game extends Script {
           </div>
           <div id="hud-ammo" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));font-size:26px;letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.8);">30 / 30</div>
           <div style="position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#eaf2ff;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,.9);"></div>
+          <svg id="hud-hit" width="46" height="46" viewBox="0 0 46 46" style="position:absolute;left:50%;top:50%;margin:-23px 0 0 -23px;opacity:0;transform-origin:center;">
+            <g stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"><line x1="9" y1="9" x2="16" y2="16"/><line x1="37" y1="9" x2="30" y2="16"/><line x1="9" y1="37" x2="16" y2="30"/><line x1="37" y1="37" x2="30" y2="30"/></g>
+          </svg>
+          <div id="hud-dmg" style="position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(150,0,0,0) 40%,rgba(150,0,0,.55) 78%,rgba(110,0,0,.88) 100%);"></div>
+          <div id="hud-arc" style="position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;border-top:4px solid rgba(255,70,70,.95);opacity:0;transform-origin:center;"></div>
+          <div id="hud-feed" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));top:calc(104px + env(safe-area-inset-top,0px));font-size:12px;line-height:1.55;text-align:right;text-shadow:0 1px 3px rgba(0,0,0,.9);"></div>
           <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim</div>
         `;
         (document.getElementById('stage') || document.body).appendChild(wrap);
@@ -886,10 +893,76 @@ export class Game extends Script {
             state: wrap.querySelector('#hud-state'),
             speed: wrap.querySelector('#hud-speed'),
             ammo: wrap.querySelector('#hud-ammo'),
-            hint: wrap.querySelector('#hud-hint')
+            hint: wrap.querySelector('#hud-hint'),
+            hit: wrap.querySelector('#hud-hit'),
+            dmg: wrap.querySelector('#hud-dmg'),
+            arc: wrap.querySelector('#hud-arc'),
+            feed: wrap.querySelector('#hud-feed')
         };
         this._hudTick = 0;
         this.updateHud();
+    }
+
+    // a confirmed hit flashes four ticks at the centre; a kill turns them orange
+    hitmark(kill) {
+        const el = this.hud && this.hud.hit;
+        if (!el) return;
+        const g = el.querySelector('g');
+        if (g) g.setAttribute('stroke', kill ? '#ff8a3d' : '#ffffff');
+        el.style.transition = 'none';
+        el.style.opacity = '1';
+        el.style.transform = kill ? 'scale(1.5)' : 'scale(1)';
+        clearTimeout(this._hitT);
+        this._hitT = setTimeout(() => {
+            el.style.transition = 'opacity 160ms linear';
+            el.style.opacity = '0';
+        }, 40);
+    }
+
+    // red at the edges, stronger as health drops, plus an arc pointing at the
+    // direction the hit came from for about a second
+    takeDamage(amount, dirDeg) {
+        this.health = Math.max(0, (this.health == null ? 100 : this.health) - amount);
+        const k = 1 - this.health / 100;
+        const dmg = this.hud && this.hud.dmg;
+        if (dmg) {
+            dmg.style.transition = 'none';
+            dmg.style.opacity = String(0.35 + 0.6 * k);
+            clearTimeout(this._dmgT);
+            this._dmgT = setTimeout(() => {
+                dmg.style.transition = 'opacity 500ms ease-out';
+                dmg.style.opacity = '0';
+            }, 40);
+        }
+        const arc = this.hud && this.hud.arc;
+        if (arc && typeof dirDeg === 'number') {
+            arc.style.transition = 'none';
+            arc.style.transform = 'rotate(' + dirDeg.toFixed(0) + 'deg)';
+            arc.style.opacity = '0.9';
+            clearTimeout(this._arcT);
+            this._arcT = setTimeout(() => {
+                arc.style.transition = 'opacity 400ms ease-out';
+                arc.style.opacity = '0';
+            }, 700);
+        }
+        if (this.health <= 0) setTimeout(() => { this.health = 100; }, 1200);
+    }
+
+    addKill(killer, victim) {
+        const feed = this.hud && this.hud.feed;
+        if (!feed) return;
+        const row = document.createElement('div');
+        row.textContent = killer + '  >  ' + victim;
+        row.style.opacity = '0';
+        row.style.transition = 'opacity 160ms linear';
+        feed.insertBefore(row, feed.firstChild);
+        while (feed.children.length > 5) feed.removeChild(feed.lastChild);
+        requestAnimationFrame(() => { row.style.opacity = '1'; });
+        setTimeout(() => {
+            row.style.transition = 'opacity 600ms linear';
+            row.style.opacity = '0';
+            setTimeout(() => row.remove(), 700);
+        }, 4200);
     }
 
     updateHud() {
@@ -902,6 +975,10 @@ export class Game extends Script {
     update(dt) {
         const mv = this.mv;
         if (!mv) return;
+        if (this.wp && !this.wp._hooked) {
+            this.wp._hooked = true;
+            this.wp.onHit = (kill) => this.hitmark(kill);
+        }
         this._hudTick += dt;
         if (this._hudTick > 0.08) {
             this._hudTick = 0;

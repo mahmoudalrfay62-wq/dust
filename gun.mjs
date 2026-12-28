@@ -300,7 +300,9 @@ export class Weapon extends Script {
             this.hits++;
             bestTarget.hp -= this.damage;
             bestTarget.flash = 0.12;
-            if (bestTarget.hp <= 0) bestTarget.onDeath && bestTarget.onDeath();
+            const killed = bestTarget.hp <= 0;
+            if (this.onHit) this.onHit(killed);
+            if (killed) bestTarget.onDeath && bestTarget.onDeath();
         }
         if (mv) mv.addRecoil(this.recoilPitch * (mv.ads ? 0.55 : 1), (Math.random() - 0.5) * this.recoilYaw * 2);
         this.flashT = this.flashLife;
