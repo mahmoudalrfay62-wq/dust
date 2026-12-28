@@ -496,8 +496,8 @@ export class Game extends Script {
         // along +X, so a quarter turn puts the muzzle down -Z, then the group is
         // nudged low and right the way a first-person weapon sits
         vmGroup.setLocalEulerAngles(0, 90, 0);
-        vmGroup.setLocalPosition(0.15, -0.13, -0.46);
-        vmGroup.setLocalScale(0.018, 0.018, 0.018);
+        vmGroup.setLocalPosition(0.16, -0.10, -0.44);
+        vmGroup.setLocalScale(0.022, 0.022, 0.022);
         vmCamera.addChild(vmGroup);
         this.vmGroup = vmGroup;
 
@@ -636,7 +636,7 @@ export class Game extends Script {
                 entity.setLocalScale(0.0254, 0.0254, 0.0254);
                 // the Velikan rig is Z-up: its tallest axis is Z, so without the
                 // X rotation the soldier lies flat on the floor in third person
-                entity.setLocalEulerAngles(90, 180, 0);
+                entity.setLocalEulerAngles(-90, 180, 0);
                 this.player.addChild(entity);
                 entity.enabled = (this.viewMode === 'third');
             } else if (kind === 'prop' && opts) {
