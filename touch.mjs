@@ -119,6 +119,7 @@ export function initTouchControls(mv, wp, app) {
     const slide = makeButton('SLIDE', 66, 96, 196, 0.24);
     const jump = makeButton('JUMP', 66, 30, 196, 0.24);
     const view = makeButton('VIEW', 66, 168, 196, 0.22);
+    const reloadBtn = makeButton('RELOAD', 66, 96, 268, 0.24);
 
     document.body.appendChild(root);
 
@@ -133,10 +134,16 @@ export function initTouchControls(mv, wp, app) {
 
     const stickAt = (sx, sy) => {
         const g = point(sx, sy);
+        // the knob is a screen-space element: its offset has to be the raw
+        // screen delta, or in the turned portrait layout it slides sideways
+        // out of its base instead of following the thumb
+        let kx = sx - (tMove.sx || sx), ky = sy - (tMove.sy || sy);
+        const km = Math.hypot(kx, ky);
+        if (km > R) { kx *= R / km; ky *= R / km; }
+        knob.style.transform = `translate(${kx}px,${ky}px)`;
         let dx = g.x - tMove.ox, dy = g.y - tMove.oy;
         const m = Math.hypot(dx, dy);
         if (m > R) { dx *= R / m; dy *= R / m; }
-        knob.style.transform = `translate(${dx}px,${dy}px)`;
         const nx = dx / R, ny = dy / R;
         const mag = Math.min(1, Math.hypot(nx, ny));
         stick.classList.toggle('sprint', mag > 0.92);
@@ -158,6 +165,7 @@ export function initTouchControls(mv, wp, app) {
         const g = point(sx, sy);
         tMove.id = id;
         tMove.ox = g.x; tMove.oy = g.y;
+        tMove.sx = sx; tMove.sy = sy;
         stick.style.left = (sx - BASE / 2) + 'px';
         stick.style.top = (sy - BASE / 2) + 'px';
         stick.classList.add('on');
@@ -275,16 +283,17 @@ export function initTouchControls(mv, wp, app) {
     bindButton(jump, () => mv.jump(), null);
     bindButton(slide, () => mv.toggleCrouch(), null);
     bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
+    bindButton(reloadBtn, () => { if (wp.reload) wp.reload(); }, null);
 
     // ---------------------------------------------------------------- settings
     // He can move every control and set how solid they are. The layout is kept
     // in localStorage so it survives a reload.
     const SKEY = 'dust-touch-layout-v1';
     const saved = (() => { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } })();
-    let opacity = saved.opacity !== undefined ? saved.opacity : 0.5;
+    let opacity = saved.opacity !== undefined ? saved.opacity : 0.72;
     let moveMode = false;
 
-    const controls = { FIRE: fire, SLIDE: slide, JUMP: jump, AIM: aim, VIEW: view, STICK: stick };
+    const controls = { FIRE: fire, SLIDE: slide, JUMP: jump, AIM: aim, VIEW: view, RELOAD: reloadBtn, STICK: stick };
     const applyOpacity = () => {
         Object.values(controls).forEach((el) => {
             el.style.opacity = String(opacity);

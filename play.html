@@ -10,7 +10,11 @@
   #c { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
   /* portrait phone: the whole game is turned on its side inside the upright
      screen, so it fills edge to edge without asking him to rotate anything */
-  body.dust-rotated #stage { width: 100vh; height: 100vw; transform: translateX(100vw) rotate(90deg); }
+  body.dust-rotated #stage { width: 100%; height: 100%; transform: none; }
+  body.dust-rotated #c {
+    position: absolute; left: 0; top: 0; width: 100vh; height: 100vw;
+    transform-origin: top left; transform: translateX(100vw) rotate(90deg);
+  }
   #boot {
     position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
     background: radial-gradient(circle at 50% 35%, #24303c 0%, #0b0f13 70%); color: #e7eef7; z-index: 100;
@@ -23,6 +27,10 @@
   #boot .go { margin-top: 30px; font-size: 13px; letter-spacing: .2em; color: #ff8a3d; text-transform: uppercase; animation: pulse 1.6s infinite; }
   @keyframes pulse { 0%,100% { opacity: .45 } 50% { opacity: 1 } }
   #boot.hidden { opacity: 0; pointer-events: none; }
+  /* the collision grid is built on the main thread and freezes JS for a moment
+     at LOADING 0%; this dot is a compositor animation, so it keeps moving */
+  #load::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: #ff8a3d; animation: loadPulse 1s ease-in-out infinite; }
+  @keyframes loadPulse { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
   #err { position: fixed; left: 12px; bottom: 12px; color: #ff6b6b; font: 12px ui-monospace, monospace; z-index: 200; white-space: pre; }
   #touch-toggle {
     position: fixed; z-index: 130; right: calc(10px + env(safe-area-inset-right,0px)); top: calc(10px + env(safe-area-inset-top,0px));
@@ -77,10 +85,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=59';
-import { PlayerMovement } from './player-movement.mjs?v=59';
-import { Weapon } from './gun.mjs?v=59';
-import { isTouchDevice } from './touch.mjs?v=59';
+import { Game } from './core.mjs?v=61';
+import { PlayerMovement } from './player-movement.mjs?v=61';
+import { Weapon } from './gun.mjs?v=61';
+import { isTouchDevice } from './touch.mjs?v=61';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -230,8 +238,9 @@ const loadTick = setInterval(() => {
   } catch (err) { /* the loader must never break the page */ }
 }, 250);
 
-app.on('frameend', () => { if (!hidden && app.frame > 3) { boot.querySelector('#go').textContent = 'click to play'; } });
-setTimeout(hide, 12000);
+app.on('frameend', () => { if (!hidden && app.frame > 3) { boot.querySelector('#go').textContent = touch ? 'tap to play' : 'click to play'; } });
+// the card waits for his tap: it used to dismiss itself after 12 s, which let
+// him load into a fight without ever having seen the controls
 </script>
 </body>
 </html>

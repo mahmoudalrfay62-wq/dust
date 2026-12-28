@@ -1023,8 +1023,8 @@ export class Game extends Script {
     // if the start gesture never arrives (a reload while already playing, a
     // harness driving the page), the bots still have to wake up eventually
     botsSafetyArm(now) {
-        if (!this._bots || this._botsQuiet !== Number.MAX_SAFE_INTEGER) return;
-        if (now - (this._botsSpawnedAt || now) > 20000) this.armBotsQuiet();
+        // no timer: the bots only wake when he actually starts playing
+        return;
     }
 
     updateBots(dt) {
@@ -1076,7 +1076,19 @@ export class Game extends Script {
             t.box.min.set(np.x - 0.45, np.y + 0.15, np.z - 0.45);
             t.box.max.set(np.x + 0.45, np.y + 1.85, np.z + 0.45);
             // shoot back
-            if (d < 30 && now > b.nextFire && now > (this._botsQuiet || 0)) {
+            // he must be able to see him: a shot through a container reads as broken
+            let canSee = true;
+            if (this.wp && this.wp.voxel) {
+                const eye = new Vec3(np.x, np.y + 1.5, np.z);
+                const tgt = new Vec3(p.x, p.y + 1.0, p.z);
+                const dv = tgt.sub(eye);
+                const len = dv.length() || 1;
+                dv.normalize();
+                const solid = this.wp.voxel.raycast(eye, dv, len);
+                canSee = !(solid > 0 && solid < len - 0.5);
+            }
+            if (!canSee) { b.nextFire = now + 350; }
+            if (canSee && d < 30 && now > b.nextFire && now > (this._botsQuiet || 0)) {
                 b.nextFire = now + 1100 + Math.random() * 900;
                 b.flash.enabled = true;
                 setTimeout(() => { b.flash.enabled = false; }, 70);
@@ -1148,23 +1160,28 @@ export class Game extends Script {
             <div id="hud-score" style="font-size:18px;letter-spacing:.08em;">SCORE 0</div>
             <div id="hud-state" style="opacity:.85;">idle</div>
             <div id="hud-speed" style="opacity:.85;">0.0 m/s</div>
+            <div id="hud-health" style="opacity:.95;color:#9fe6a0;">100 HP</div>
           </div>
+          <div id="hud-feed" style="position:absolute;top:calc(96px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));font-size:12px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div>
+          <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
           <div id="hud-ammo" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));font-size:26px;letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.8);">30 / 30</div>
           <div style="position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#eaf2ff;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,.9);"></div>
           <svg id="hud-hit" width="46" height="46" viewBox="0 0 46 46" style="position:absolute;left:50%;top:50%;margin:-23px 0 0 -23px;opacity:0;transform-origin:center;">
             <g stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"><line x1="9" y1="9" x2="16" y2="16"/><line x1="37" y1="9" x2="30" y2="16"/><line x1="9" y1="37" x2="16" y2="30"/><line x1="37" y1="37" x2="30" y2="30"/></g>
           </svg>
           <div id="hud-dmg" style="position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse 68% 68% at center,rgba(150,0,0,0) 52%,rgba(150,0,0,.55) 100%);"></div>
-          <div id="hud-arc" style="position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;border-top:4px solid rgba(255,70,70,.95);opacity:0;transform-origin:center;"></div>
+          <div id="hud-arc" style="position:absolute;left:50%;top:50%;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;border-top:3px solid rgba(255,70,70,.9);opacity:0;transform-origin:center;"></div>
           <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim</div>
         `;
         (document.getElementById('stage') || document.body).appendChild(wrap);
         // the feed lives outside the HUD wrapper: inside it the rows never painted
         // rows go straight into the top-left block: an intermediate container,
         // for reasons this renderer keeps to itself, never painted its children
-        const feed = wrap.querySelector('#hud-top');
+        const feed = wrap.querySelector('#hud-feed');
         this.hud = {
             score: wrap.querySelector('#hud-score'),
+            health: wrap.querySelector('#hud-health'),
+            dead: wrap.querySelector('#hud-dead'),
             state: wrap.querySelector('#hud-state'),
             speed: wrap.querySelector('#hud-speed'),
             ammo: wrap.querySelector('#hud-ammo'),
@@ -1225,7 +1242,30 @@ export class Game extends Script {
                 arc.style.opacity = '0';
             }, 700);
         }
-        if (this.health <= 0) setTimeout(() => { this.health = 100; }, 1200);
+        if (this.health <= 0) this.die();
+    }
+
+    die() {
+        if (this._dead) return;
+        this._dead = true;
+        this.health = 0;
+        this.updateHud();
+        const el = this.hud && this.hud.dead;
+        if (el) el.style.display = 'flex';
+        clearTimeout(this._respawnT);
+        this._respawnT = setTimeout(() => {
+            if (el) el.style.display = 'none';
+            this._dead = false;
+            this.health = 100;
+            const s = this.spawn;
+            if (s) this.player.setPosition(s.x, (this.floorY != null ? this.floorY : this.player.getPosition().y) + 0.05, s.z);
+            if (this.mv) { this.mv.vel.y = 0; this.mv.speed = 0; }
+            if (this._bots) {
+                this._botsArmed = false;
+                this.armBotsQuiet();
+            }
+            this.updateHud();
+        }, 2600);
     }
 
     // debug aid for a browser that cannot take pointer lock: aim at the nearest
@@ -1290,13 +1330,8 @@ export class Game extends Script {
     }
 
     addKill(killer, victim) {
-        // the feed line is drawn in the status block: that element is proven to
-        // paint, while a fresh DOM row in this renderer is not
-        if (this.hud && this.hud.state) {
-            this.hud.state.textContent = killer + '  killed  ' + victim;
-            this.hud.state.style.color = '#ffb066';
-            this._killLine = 5.6;
-        }
+        // one line, in the feed, which has its own container: the rows used to be
+        // prepended into the score block and the five-row trim ate the score
         const feed = this.hud && this.hud.feed;
         if (!feed) return;
         const row = document.createElement('div');
@@ -1306,7 +1341,7 @@ export class Game extends Script {
         row.style.cssText = 'display:block;width:max-content;margin-bottom:3px;opacity:1;background:rgba(10,14,20,.62);border:1px solid rgba(150,180,210,.35);' +
             'border-radius:5px;padding:2px 7px;color:#e8eef5;text-shadow:0 1px 2px rgba(0,0,0,.9);';
         feed.insertBefore(row, feed.firstChild);
-        while (feed.children.length > 5) feed.removeChild(feed.lastChild);
+        while (feed.children.length > 4) feed.removeChild(feed.lastChild);
         setTimeout(() => {
             row.style.transition = 'opacity 600ms linear';
             row.style.opacity = '0';
@@ -1324,6 +1359,9 @@ export class Game extends Script {
     update(dt) {
         const mv = this.mv;
         if (!mv) return;
+        // out of bounds: the yard has edges and he could walk off one forever
+        const pp = this.player && this.player.getPosition();
+        if (pp && this.floorY != null && pp.y < this.floorY - 25 && !this._dead) this.die();
         // hit stop: a short near-freeze on every confirmed hit, then straight
         // back to normal time
         const now = performance.now();
@@ -1349,6 +1387,14 @@ export class Game extends Script {
                 if (this.hud.state) this.hud.state.textContent = label + (mv.ads ? '  |  ADS' : '');
             }
             if (this.hud.speed) this.hud.speed.textContent = mv.speed.toFixed(1) + ' m/s';
+            // the ammo counter is refreshed here too: it used to sit on 0/30 after
+            // a reload until the next shot
+            if (this.hud.ammo && this.wp) this.hud.ammo.textContent = this.wp.ammo + ' / ' + this.wp.magazine;
+            if (this.hud.health) {
+                const hp = this.health == null ? 100 : this.health;
+                this.hud.health.textContent = Math.round(hp) + ' HP';
+                this.hud.health.style.color = hp > 60 ? '#9fe6a0' : (hp > 30 ? '#ffd479' : '#ff8a7a');
+            }
             if (this.hud.hint) this.hud.hint.style.opacity = document.pointerLockElement ? '0' : '0.9';
         }
         for (let i = 0; i < this.targets.length; i++) {
