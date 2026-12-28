@@ -147,6 +147,12 @@ export class Weapon extends Script {
 
     setMovement(mv) { this.movement = mv; }
 
+    // touch fire button: same path as holding the mouse, without pointer lock
+    setFiring(v) {
+        this.firing = !!v;
+        if (v) this.tryFire();
+    }
+
     // swap the procedural rifle for a loaded model, keeping every pose and effect
     attachModel(entity) {
         if (!entity || !this.vm) return;
