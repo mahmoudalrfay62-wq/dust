@@ -43,16 +43,16 @@ export function initTouchControls(mv, wp, app) {
 
     const slide = document.createElement('div');
     slide.textContent = 'SLIDE';
-    slide.style.cssText = btnStyle(74, 104, 96, 'SLIDE', 0.5);
+    slide.style.cssText = btnStyle(74, 108, 112, 'SLIDE', 0.5);
     const fire = document.createElement('div');
     fire.textContent = 'FIRE';
-    fire.style.cssText = btnStyle(88, 22, 40, 'FIRE', 0.55);
+    fire.style.cssText = btnStyle(86, 26, 34, 'FIRE', 0.55);
     const aim = document.createElement('div');
     aim.textContent = 'AIM';
-    aim.style.cssText = btnStyle(62, 118, 178, 'AIM', 0.4);
+    aim.style.cssText = btnStyle(62, 122, 196, 'AIM', 0.4);
     const jump = document.createElement('div');
     jump.textContent = 'JUMP';
-    jump.style.cssText = btnStyle(62, 30, 148, 'JUMP', 0.4);
+    jump.style.cssText = btnStyle(62, 34, 148, 'JUMP', 0.4);
     [slide, fire, aim, jump].forEach((b) => root.appendChild(b));
 
     document.body.appendChild(root);
