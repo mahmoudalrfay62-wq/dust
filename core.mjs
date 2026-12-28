@@ -1,4 +1,4 @@
-import { Script, Vec3, Vec2, Color, Entity, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR } from 'playcanvas';
+import { Script, Vec3, Vec2, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
@@ -447,6 +447,39 @@ export class Game extends Script {
         player.addChild(camera);
         this.camera = camera;
 
+        // --- viewmodel pass -------------------------------------------------
+        // The gun is drawn by its own camera on its own layer, with a tiny near
+        // plane and a cleared depth buffer, after the world. That is what stops
+        // the viewmodel from clipping into walls and lets it be scaled honestly
+        // in metres instead of being shrunk until it stops intersecting the map.
+        const vmLayer = new Layer({ name: 'Viewmodel' });
+        this.app.scene.layers.push(vmLayer);
+        this.vmLayer = vmLayer;
+        const worldLayer = this.app.scene.layers.getLayerByName('World');
+        if (worldLayer) camera.camera.layers = [worldLayer.id];
+
+        const vmCamera = new Entity('ViewModelCamera');
+        vmCamera.addComponent('camera', {
+            fov: 60,
+            nearClip: 0.01,
+            farClip: 10,
+            clearColorBuffer: false,
+            clearDepthBuffer: true,
+            priority: 1,
+            layers: [vmLayer.id]
+        });
+        vmCamera.setLocalPosition(0, 1.68, 0);
+        player.addChild(vmCamera);
+        this.vmCamera = vmCamera;
+
+        // group the viewmodel hangs off: the rig's eye sits 64.3 Source units
+        // above the model origin, which at 0.0254 is 1.63 m
+        const vmGroup = new Entity('ViewModelGroup');
+        vmGroup.setLocalPosition(0, -1.63, 0);
+        vmGroup.setLocalScale(0.0254, 0.0254, 0.0254);
+        vmCamera.addChild(vmGroup);
+        this.vmGroup = vmGroup;
+
         player.addComponent('script');
         this.mv = player.script.create(PlayerMovement);
         this.mv.setCamera(camera);
@@ -461,20 +494,56 @@ export class Game extends Script {
 
     // ------------------------------------------------------------- asset slots
     initTouch() {
-        if (!isTouchDevice()) return;
-        this.touch = initTouchControls(this.mv, this.wp, this.app);
-        if (this.hud && this.hud.hint) this.hud.hint.style.display = 'none';
-        if (this.hud && this.hud.ammo) {
-            this.hud.ammo.style.bottom = '172px';
-            this.hud.ammo.style.right = '26px';
-            this.hud.ammo.style.fontSize = '22px';
-        }
+        const mount = () => {
+            if (this.touch) return;
+            this.touch = initTouchControls(this.mv, this.wp, this.app);
+            if (this.hud && this.hud.hint) this.hud.hint.style.display = 'none';
+            if (this.hud && this.hud.ammo) {
+                // the right side belongs to the buttons on touch: ammo moves left
+                this.hud.ammo.style.bottom = 'auto';
+                this.hud.ammo.style.right = 'auto';
+                this.hud.ammo.style.top = 'calc(92px + env(safe-area-inset-top,0px))';
+                this.hud.ammo.style.left = 'calc(18px + env(safe-area-inset-left,0px))';
+                this.hud.ammo.style.fontSize = '22px';
+            }
+            document.body.classList.add('dust-touch-on');
+        };
+        const unmount = () => {
+            if (!this.touch) return;
+            if (this.touch.removeLayer) this.touch.removeLayer(); else this.touch.remove();
+            this.touch = null;
+            document.body.classList.remove('dust-touch-on');
+            if (this.hud && this.hud.hint) this.hud.hint.style.display = '';
+        };
+        this.enableTouch = mount;
+        this.disableTouch = unmount;
+        this.toggleTouch = () => { if (this.touch) unmount(); else mount(); };
+
+        if (isTouchDevice()) mount();
+
+        // Belt and braces: the first real touch anywhere mounts the layer even if
+        // every detection signal missed. Capture phase so nothing swallows it.
+        window.addEventListener('pointerdown', (e) => {
+            if (e.pointerType === 'touch' || e.pointerType === 'pen') mount();
+        }, { capture: true });
+        window.addEventListener('touchstart', () => mount(), { capture: true, passive: true });
     }
 
     applyAssetSlots() {
         loadSlots(this.app, ASSET_SLOTS, (kind, entity, opts) => {
             if (kind === 'viewmodel') {
-                if (this.wp) this.wp.attachModel(entity);
+                if (this.vmGroup) {
+                    this.vmGroup.addChild(entity);
+                    entity.setLocalPosition(0, 0, 0);
+                    entity.setLocalScale(1, 1, 1);
+                    entity.setLocalEulerAngles(0, 0, 0);
+                    if (this.wp && this.wp.vm) {
+                        this.wp.vm.children.forEach((c) => {
+                            if (c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
+                        });
+                    }
+                    this.viewmodelEntity = entity;
+                }
             } else if (kind === 'prop' && opts) {
                 const p = opts.position || [0, 0, 0];
                 const s = opts.scale || 1;
@@ -502,12 +571,12 @@ export class Game extends Script {
         wrap.id = 'fps-hud';
         wrap.style.cssText = 'position:fixed;inset:0;pointer-events:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8eef5;z-index:50;';
         wrap.innerHTML = `
-          <div id="hud-top" style="position:absolute;top:14px;left:16px;font-size:12px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.8);">
+          <div id="hud-top" style="position:absolute;top:calc(14px + env(safe-area-inset-top,0px));left:calc(16px + env(safe-area-inset-left,0px));font-size:12px;line-height:1.5;text-shadow:0 1px 3px rgba(0,0,0,.8);">
             <div id="hud-score" style="font-size:18px;letter-spacing:.08em;">SCORE 0</div>
             <div id="hud-state" style="opacity:.85;">idle</div>
             <div id="hud-speed" style="opacity:.85;">0.0 m/s</div>
           </div>
-          <div id="hud-ammo" style="position:absolute;right:18px;bottom:16px;font-size:26px;letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.8);">30 / 30</div>
+          <div id="hud-ammo" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(16px + env(safe-area-inset-bottom,0px));font-size:26px;letter-spacing:.06em;text-shadow:0 1px 3px rgba(0,0,0,.8);">30 / 30</div>
           <div style="position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#eaf2ff;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,.9);"></div>
           <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim</div>
         `;

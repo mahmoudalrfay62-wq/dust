@@ -20,7 +20,7 @@
 export const ASSET_SLOTS = {
     // the map replaces the blockout arena entirely; scale 1 assumes metres
     map: { url: './assets/coverfire_map.glb', scale: 1, vox: './assets/map.vox' },
-    viewmodel: null,   // procedural rifle until the Fennec viewmodel is oriented
+    viewmodel: { url: './assets/fennec.glb' },   // drawn by the viewmodel camera at scale 0.0254
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],
