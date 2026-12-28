@@ -1965,9 +1965,11 @@ export class Game extends Script {
         blast.setPosition(x, y, z);
         blast.setLocalScale(0.4, 0.4, 0.4);
         this.world.addChild(blast);
-        const t0 = performance.now();
+        // the fireball steps per frame rather than by the wall clock: a starved frame
+        // loop used to jump straight to the end and the blast never drew at all
+        let k = 0;
         const grow = () => {
-            const k = (performance.now() - t0) / 380;
+            k += 0.11;
             if (k >= 1) { blast.destroy(); return; }
             const s = 0.4 + k * R * 1.5;
             blast.setLocalScale(s, s, s);
