@@ -1,4 +1,4 @@
-import { SFX_B64 } from './sfx-assets.mjs?v=168';
+import { SFX_B64 } from './sfx-assets.mjs?v=169';
 
 // Sample playback. One decode at boot, then every shot reuses the buffer: the
 // synthesised noise burst this replaces was the reason a gunshot sounded like a

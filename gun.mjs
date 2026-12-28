@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v=168';
+import { Sfx } from './sfx.mjs?v=169';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -457,11 +457,17 @@ export class Weapon extends Script {
         this.spawnTracer(hit);
         // the world answers. Textured now, from the CC0 pack: a dust puff on stone and
         // snow, a spark burst on steel, a hole that stays where the round landed.
+        const fxn = this._fxN || (this._fxN = new Vec3());
+        fxn.set(-dir.x, -dir.y, -dir.z);
         if (!bestTarget) {
-            // loud enough to read on a phone: the main puff, plus a small fast one
-            // that shoots up out of the hit point and is gone in a blink
-            this._puff('impact', hit, { pool: 8, from: 0.10, to: 0.50, alpha: 0.62, life: 0.35, rise: 0.40 });
-            this._puff('spark', hit, { pool: 8, from: 0.05, to: 0.16, alpha: 0.5, life: 0.16, rise: 1.4 });
+            // the wall answers: a dust or spark puff from the pack, and a hole that
+            // stays. Nothing told him a round had landed before this.
+            if (this.fx) {
+                this.fx.puff(Math.random() < 0.3 ? 'spark' : 'dust', hit, fxn, 1);
+                this.fx.decal(hit, fxn);
+            } else {
+                this._puff('impact', hit, { pool: 8, from: 0.10, to: 0.50, alpha: 0.62, life: 0.35, rise: 0.40 });
+            }
             if (this.sfx) { try { this.sfx.play('hit-wall', 0.45); } catch (e) { } }
         }
         if (bestTarget) {
@@ -473,6 +479,8 @@ export class Weapon extends Script {
             bestTarget.hp -= dmg;
             bestTarget.flash = 0.12;
             const killed = bestTarget.hp <= 0;
+            // a body answers differently from a wall
+            if (this.fx) this.fx.puff('blood', hit, fxn, 1.2);
             if (this.sfx) { try { this.sfx.play('hit-body', 0.55); } catch (e) { } }
             if (this.onHit) this.onHit(killed);
             if (killed) bestTarget.onDeath && bestTarget.onDeath();

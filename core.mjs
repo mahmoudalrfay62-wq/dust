@@ -4,6 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
+import { Fx } from './fx.mjs?v=169';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -1041,6 +1042,10 @@ export class Game extends Script {
 
         camera.addComponent('script');
         this.wp = camera.script.create(Weapon);
+        // hit feedback sits beside the weapon: one pool, built once, used by every shot
+        this.fx = new Fx(this.app, this.camera);
+        this.fx.init();
+        this.wp.fx = this.fx;
         this.wp.setMovement(this.mv);
         this.wp.setWorld(this.targets, this.solids);
         this.wp.onShot = () => {
@@ -2298,6 +2303,7 @@ export class Game extends Script {
             if (this._respawn) this._respawn();
         }
         if (this._nades && this._nades.length) this.updateGrenades(dt);
+        if (this.fx) this.fx.update(dt);
         if (this._deathCut && performance.now() >= this._deathCut.at) {
             // one jump, then hold it: the cut is written every frame after the hold
             // because the angle chase pulls a single one-shot write straight back to

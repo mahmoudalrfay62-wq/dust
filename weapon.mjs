@@ -40,6 +40,9 @@ export class Weapon extends Script {
         this.solids = this.solids || [];
         this.audio = null;
         this.pose = { pos: new Vec3(), rot: new Vec3() };
+        this.swayT = 0;
+        this.bobT = 0;
+        this.kickT = 0;
         this.blend = 0;
         this.buildViewmodel();
         this.bindInput();
@@ -50,8 +53,8 @@ export class Weapon extends Script {
         const m = new StandardMaterial();
         m.diffuse = color;
         m.useMetalness = true;
-        m.metalness = 0.65;
-        m.gloss = 0.55;
+        m.metalness = 0.18;
+        m.gloss = 0.62;
         if (emissive) { m.emissive = emissive; m.emissiveIntensity = 1; }
         return m;
     }
@@ -66,9 +69,9 @@ export class Weapon extends Script {
     }
 
     buildViewmodel() {
-        const gunMetal = this._mat(new Color(0.10, 0.11, 0.13));
-        const darkPoly = this._mat(new Color(0.05, 0.055, 0.06));
-        const tan = this._mat(new Color(0.32, 0.28, 0.21));
+        const gunMetal = this._mat(new Color(0.19, 0.20, 0.23));
+        const darkPoly = this._mat(new Color(0.11, 0.115, 0.13));
+        const tan = this._mat(new Color(0.42, 0.36, 0.26));
         const glass = this._mat(new Color(0.05, 0.06, 0.07), new Color(0.25, 0.85, 0.55));
 
         const root = new Entity('Viewmodel');
@@ -110,7 +113,7 @@ export class Weapon extends Script {
         this.flashLight = light;
 
         // hip pose is the default; ADS pose is centred on the optic
-        this.hipPos = new Vec3(0.20, -0.175, -0.30);
+        this.hipPos = new Vec3(0.17, -0.165, -0.32);
         this.hipRot = new Vec3(-0.02, 0.06, 0.04);
         this.adsPos = new Vec3(0, -0.075, -0.20);
         this.adsRot = new Vec3(0, 0, 0);
@@ -118,6 +121,11 @@ export class Weapon extends Script {
         this.sprintRot = new Vec3(-0.55, 0.55, 0.30);
         this.tacPos = new Vec3(0.12, -0.16, -0.34);
         this.tacRot = new Vec3(-0.06, 0.10, 0.22);
+
+        const key = new Entity('ViewmodelKey');
+        key.addComponent('light', { type: 'omni', color: new Color(1, 0.95, 0.88), intensity: 0.9, range: 2.2, castShadows: false });
+        key.setLocalPosition(0.35, 0.45, 0.25);
+        this.entity.addChild(key);
 
         root.setLocalPosition(this.hipPos);
         root.setLocalEulerAngles(this.hipRot);
@@ -139,7 +147,25 @@ export class Weapon extends Script {
 
     setMovement(mv) { this.movement = mv; }
 
+    // touch fire button: same path as holding the mouse, without pointer lock
+    setFiring(v) {
+        this.firing = !!v;
+        if (v) this.tryFire();
+    }
+
+    // swap the procedural rifle for a loaded model, keeping every pose and effect
+    attachModel(entity) {
+        if (!entity || !this.vm) return;
+        this.vm.children.forEach((c) => {
+            if (c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
+        });
+        this.vm.addChild(entity);
+        this.modelEntity = entity;
+    }
+
     setWorld(targets, solids) { this.targets = targets; this.solids = solids; }
+
+    setVoxelWorld(vw) { this.voxel = vw; }
 
     reload() {
         if (this.reloading || this.ammo === this.magazine) return;
@@ -259,12 +285,29 @@ export class Weapon extends Script {
             const t = this._rayAabb(origin, dir, tg.box);
             if (t > 0 && t < bestT) { bestT = t; bestTarget = tg; }
         }
-        for (let i = 0; i < this.solids.length; i++) {
-            const t = this._rayAabb(origin, dir, this.solids[i]);
-            if (t > 0 && t < bestT) { bestT = t; bestTarget = null; }
+        if (this.voxel) {
+            const tSolid = this.voxel.raycast(origin, dir, 150);
+            if (tSolid > 0 && tSolid < bestT) { bestT = tSolid; bestTarget = null; }
+        } else {
+            for (let i = 0; i < this.solids.length; i++) {
+                const t = this._rayAabb(origin, dir, this.solids[i]);
+                if (t > 0 && t < bestT) { bestT = t; bestTarget = null; }
+            }
         }
         const hit = new Vec3(origin.x + dir.x * bestT, origin.y + dir.y * bestT, origin.z + dir.z * bestT);
         this.spawnTracer(hit);
+        // hit feedback: a body hit sprays, a surface hit puffs and leaves a hole.
+        // Nothing told him a round had landed before this.
+        if (this.fx) {
+            const n = this._fxN || (this._fxN = new Vec3());
+            n.set(-dir.x, -dir.y, -dir.z);
+            if (bestTarget) {
+                this.fx.puff('blood', hit, n, 1.1);
+            } else {
+                this.fx.puff(Math.random() < 0.3 ? 'spark' : 'dust', hit, n, 1);
+                this.fx.decal(hit, n);
+            }
+        }
         if (bestTarget) {
             this.hits++;
             bestTarget.hp -= this.damage;
@@ -278,6 +321,7 @@ export class Weapon extends Script {
         const s = 0.12 + Math.random() * 0.08;
         this.flash.setLocalScale(s, s, s);
         this.flash.setLocalEulerAngles(0, 0, Math.random() * 360);
+        this.kickT = 1;
         if (this.onShot) this.onShot(this.ammo);
     }
 
@@ -341,18 +385,34 @@ export class Weapon extends Script {
         else if (sprinting) { pos = this.sprintPos; rot = this.sprintRot; }
         else if (sliding) { pos = this.tacPos; rot = this.tacRot; }
 
+        // idle sway, walk bob and a recoil kick on the viewmodel itself
+        this.swayT += dt;
+        this.kickT *= Math.exp(-11 * dt);
+        const speed = mv ? mv.speed : 0;
+        const grounded = mv ? mv.onGround : true;
+        this.bobT += dt * (2.0 + speed * 0.75);
+        const bobAmp = (grounded ? Math.min(speed / 7, 1) : 0) * (ads ? 0.0035 : 0.011);
+        const bobX = Math.cos(this.bobT * 2) * bobAmp;
+        const bobY = Math.sin(this.bobT * 4) * bobAmp * 0.75;
+        const swayX = Math.sin(this.swayT * 0.85) * (ads ? 0.0015 : 0.0035);
+        const swayY = Math.cos(this.swayT * 0.62) * (ads ? 0.0012 : 0.0026);
+        const kick = this.kickT * (ads ? 0.35 : 1);
+
         const k = 1 - Math.exp(-this.poseLerp * dt);
         const p = this.vm.getLocalPosition();
         const r = this.vm.getLocalEulerAngles();
+        const tx = pos.x + bobX + swayX;
+        const ty = pos.y + bobY + swayY;
+        const tz = pos.z + kick * 0.045;
         this.vm.setLocalPosition(
-            p.x + (pos.x - p.x) * k,
-            p.y + (pos.y - p.y) * k,
-            p.z + (pos.z - p.z) * k
+            p.x + (tx - p.x) * k,
+            p.y + (ty - p.y) * k,
+            p.z + (tz - p.z) * k
         );
         this.vm.setLocalEulerAngles(
-            r.x + (rot.x - r.x) * k,
-            r.y + (rot.y - r.y) * k,
-            r.z + (rot.z - r.z) * k
+            r.x + ((rot.x - kick * 0.10) - r.x) * k,
+            r.y + ((rot.y + bobX * 0.6) - r.y) * k,
+            r.z + ((rot.z + bobX * 0.8) - r.z) * k
         );
     }
 
