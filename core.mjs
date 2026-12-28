@@ -1347,25 +1347,46 @@ export class Game extends Script {
         if (!this._standQ) { this._standQ = new Quat(); this._standQ.setFromEulerAngles(-90, 180, 0); }
         const axis = new Vec3(1, 0, 0);
         const tipQ = new Quat();
-        tipQ.setFromAxisAngle(axis, -tip);
+        tipQ.setFromAxisAngle(axis, tip);
         const outQ = new Quat();
         outQ.mul2(tipQ, this._standQ);
         this.character.setRotation(outQ);
+        // The root sits at his feet, so tipping him over leaves the body in the air.
+        // Drop the body until its lowest bone touches the ground, measured, not guessed.
+        if (cb > 0.02 || pb > 0.02) {
+            const p = this.player.getPosition();
+            let minY = Infinity;
+            const scan = (n) => {
+                if (n.name && n.name.charAt(0) === 'j_') {
+                    const wp = n.getPosition();
+                    if (wp.y < minY) minY = wp.y;
+                }
+                n.children.forEach(scan);
+            };
+            scan(this.character);
+            if (isFinite(minY)) {
+                const need = p.y + 0.03 - minY;
+                if (need < 0) {
+                    const lp = this.character.getLocalPosition();
+                    this.character.setLocalPosition(lp.x, lp.y + need, lp.z);
+                }
+            }
+        }
         if (speed > 0.4) {
             w.phase += speed * dt * 1.6;
             const s = Math.sin(w.phase);
-            set(w.thighL, w.bTL, 'y', s * 28 - (cb * 34 + pb * 10));
-            set(w.thighR, w.bTR, 'y', -s * 28 - (cb * 34 + pb * 10));
-            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 38 + (cb * 46 + pb * 26));
-            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 38 + (cb * 46 + pb * 26));
-            set(w.armL, w.bAL, 'y', -s * 10);
-            set(w.armR, w.bAR, 'y', s * 10);
+            set(w.thighL, w.bTL, 'y', s * 28 - (cb * 34 + pb * 0));
+            set(w.thighR, w.bTR, 'y', -s * 28 - (cb * 34 + pb * 0));
+            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 38 + (cb * 46 + pb * 8));
+            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 38 + (cb * 46 + pb * 8));
+            set(w.armL, w.bAL, 'y', -s * 10 + pb * 42);
+            set(w.armR, w.bAR, 'y', s * 10 - pb * 42);
             this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.045 - drop, 0);
         } else {
             // standing: a slow breath, so he is not a statue either
-            set(w.thighL, w.bTL, 'y', -(cb * 34 + pb * 10)); set(w.thighR, w.bTR, 'y', -(cb * 34 + pb * 10));
-            set(w.calfL, w.bCL, 'z', cb * 46 + pb * 26); set(w.calfR, w.bCR, 'z', cb * 46 + pb * 26);
-            set(w.armL, w.bAL, 'y', 0); set(w.armR, w.bAR, 'y', 0);
+            set(w.thighL, w.bTL, 'y', -(cb * 34)); set(w.thighR, w.bTR, 'y', -(cb * 34));
+            set(w.calfL, w.bCL, 'z', cb * 46 + pb * 8); set(w.calfR, w.bCR, 'z', cb * 46 + pb * 8);
+            set(w.armL, w.bAL, 'y', pb * 42); set(w.armR, w.bAR, 'y', -pb * 42);
             this.character.setLocalPosition(0, Math.sin(t * 1.1) * 0.008 - drop, 0);
         }
     }
