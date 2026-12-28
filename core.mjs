@@ -1544,6 +1544,11 @@ export class Game extends Script {
             <span style="font-size:11px;color:#8fb0c8;">/</span>
             <span id="hud-ammo-res" style="font-size:12px;color:#a9c2d6;">120</span>
           </div>
+          <canvas id="hud-map" width="132" height="132" style="position:absolute;right:calc(10px + env(safe-area-inset-right,0px));top:calc(8px + env(safe-area-inset-top,0px));width:76px;height:76px;border-radius:7px;background:rgba(8,12,17,.34);"></canvas>
+          <div id="hud-slot" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(26px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;background:rgba(8,12,17,.38);border-radius:4px;padding:2px 7px 2px 5px;color:rgba(255,255,255,.8);">
+            <svg width="36" height="14" viewBox="0 0 36 14" style="display:block"><path d="M1 7h7l2-3h11l1 2h7l1 1v2h-8l-2 2H10L8 9H1z" fill="currentColor" opacity=".85"/><path d="M12 9v3h3V9" fill="currentColor" opacity=".6"/></svg>
+            <span id="hud-slot-ammo" style="font-size:11px;font-weight:700;color:#f2f7fc;">30</span>
+          </div>
           <div id="hud-hp" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;">
             <span style="font-size:8px;letter-spacing:.2em;color:#9fb8cc;">HP</span>
             <div style="width:132px;height:6px;background:rgba(8,12,17,.45);border:none;border-radius:3px;overflow:hidden;">
@@ -1570,6 +1575,8 @@ export class Game extends Script {
             ammoMag: wrap.querySelector('#hud-ammo-mag'),
             ammoRes: wrap.querySelector('#hud-ammo-res'),
             hpFill: wrap.querySelector('#hud-hp-fill'),
+            map: wrap.querySelector('#hud-map'),
+            slotAmmo: wrap.querySelector('#hud-slot-ammo'),
             hpNum: wrap.querySelector('#hud-hp-num'),
             health: wrap.querySelector('#hud-health'),
             dead: wrap.querySelector('#hud-dead'),
@@ -1742,6 +1749,61 @@ export class Game extends Script {
         }, 5200);
     }
 
+    // ------------------------------------------------------------- minimap
+    // CoD's radar: a rounded rectangle top-right showing what is around him
+    // relative to where he faces. Only real data - the bots' positions - is
+    // plotted; there is no invented map underneath.
+    drawMap() {
+        const c = this.hud && this.hud.map;
+        if (!c || !this.player) return;
+        const g = c.getContext('2d');
+        if (!g) return;
+        const W = c.width, H = c.height, R = W / 2;
+        const range = 42; // metres to the edge
+        g.clearRect(0, 0, W, H);
+        // dish
+        g.fillStyle = 'rgba(8,12,17,.34)';
+        g.beginPath();
+        g.roundRect ? g.roundRect(0, 0, W, H, 10) : g.rect(0, 0, W, H);
+        g.fill();
+        // grid
+        g.strokeStyle = 'rgba(170,205,230,.16)';
+        g.lineWidth = 1;
+        for (let i = 1; i < 4; i++) {
+            g.beginPath(); g.moveTo((W / 4) * i, 0); g.lineTo((W / 4) * i, H); g.stroke();
+            g.beginPath(); g.moveTo(0, (H / 4) * i); g.lineTo(W, (H / 4) * i); g.stroke();
+        }
+        const yaw = this.mv ? this.mv.yaw : 0;
+        const cos = Math.cos(-yaw), sin = Math.sin(-yaw);
+        const p = this.player.getPosition();
+        const plot = (x, z, colour, size) => {
+            const dx = x - p.x, dz = z - p.z;
+            // rotate into his frame: forward is up on the radar
+            const rx = dx * cos - dz * sin;
+            const rz = dx * sin + dz * cos;
+            const px = R + (rx / range) * R, py = R + (rz / range) * R;
+            if (px < 3 || px > W - 3 || py < 3 || py > H - 3) return;
+            g.fillStyle = colour;
+            g.beginPath(); g.arc(px, py, size, 0, Math.PI * 2); g.fill();
+        };
+        if (this._bots) {
+            for (const b of this._bots) {
+                const e = b.target && b.target.entity;
+                if (!e || (b.target && b.target.dead)) continue;
+                const bp = e.getPosition();
+                plot(bp.x, bp.z, 'rgba(240,90,80,.95)', 4);
+            }
+        }
+        // his own arrow, always centre, pointing up
+        g.fillStyle = 'rgba(240,247,252,.95)';
+        g.beginPath();
+        g.moveTo(R, R - 9); g.lineTo(R - 6, R + 7); g.lineTo(R, R + 3); g.lineTo(R + 6, R + 7);
+        g.closePath(); g.fill();
+        // north tick on the rim
+        g.fillStyle = 'rgba(255,138,61,.9)';
+        g.fillRect(R - 2, 2, 4, 5);
+    }
+
     updateHud() {
         if (!this.hud) return;
         if (this.hud.scoreNum) this.hud.scoreNum.textContent = String(this.score);
@@ -1796,7 +1858,12 @@ export class Game extends Script {
             if (this.hud.speed) this.hud.speed.textContent = mv.speed.toFixed(1) + ' m/s';
             // the ammo counter is refreshed here too: it used to sit on 0/30 after
             // a reload until the next shot
-            if (this.hud.ammo && this.wp) this.hud.ammo.textContent = this.wp.ammo + ' / ' + this.wp.magazine;
+            if (this.wp) {
+                if (this.hud.ammoMag) this.hud.ammoMag.textContent = String(this.wp.ammo);
+                if (this.hud.ammoRes) this.hud.ammoRes.textContent = String(this.wp.magazine);
+                if (this.hud.slotAmmo) this.hud.slotAmmo.textContent = String(this.wp.ammo);
+            }
+            this.drawMap();
             if (this.hud.health) {
                 const hp = this.health == null ? 100 : this.health;
                 this.hud.health.textContent = Math.round(hp) + ' HP';

@@ -172,18 +172,25 @@ export function initTouchControls(mv, wp, app) {
             el.style.left = 'auto';
             el.style.top = 'auto';
         };
-        place(fire, fireS, pad, pad);
-        place(aim, aimS, pad + Math.round(fireS * 0.08), pad + fireS * 0.92);
-        place(jump, jumpS, pad + fireS * 0.94, pad + Math.round(fireS * 0.06));
-        place(stanceBtn, stanceS, pad + fireS * 0.94, pad + fireS * 0.94);
+        // the parent's note: on a 390-high screen the bottom disc sat so low the
+        // thumb landed half off it, so the whole right cluster lifts 6% of height
+        const lift = Math.round(h * 0.06);
+        const bpad = pad + lift;
+        place(fire, fireS, pad, bpad);
+        place(aim, aimS, pad + Math.round(fireS * 0.08), bpad + fireS * 0.92);
+        place(jump, jumpS, pad + fireS * 0.94, bpad + Math.round(fireS * 0.06));
+        place(stanceBtn, stanceS, bpad + fireS * 0.94, bpad + fireS * 0.94);
         place(reloadBtn, reloadS, pad + fireS * 1.78, pad + fireS * 0.10);
         // the turn arrows sit above AIM and below VIEW, side by side, so nothing
         // overlaps on a short screen
         const turnS = Math.round(fireS * 0.46);
-        place(turnR, turnS, pad, pad + fireS * 1.70);
-        place(turnL, turnS, pad + turnS + Math.round(fireS * 0.10), pad + fireS * 1.70);
-        place(view, viewS, pad, pad + fireS * 2.36);
-        if (padEl) place(padEl, Math.round(fireS * 1.05), pad + fireS * 1.95, pad + fireS * 0.55);
+        place(turnR, turnS, pad, bpad + fireS * 1.70);
+        place(turnL, turnS, pad + turnS + Math.round(fireS * 0.10), bpad + fireS * 1.70);
+        place(view, viewS, pad, bpad + fireS * 2.36);
+        if (padEl) place(padEl, Math.round(fireS * 1.05), pad + fireS * 1.95, bpad + fireS * 0.55);
+        // the gear sits beside the minimap the way CoD's small icons do,
+        // clear of the disc cluster
+        place(gear, Math.round(fireS * 0.5), pad + 82, h - pad - Math.round(fireS * 0.5));
     };
 
     const stickHome = () => {
@@ -619,15 +626,13 @@ export function initTouchControls(mv, wp, app) {
 
     const gear = document.createElement('div');
     gear.id = 'dust-gear';
-    gear.textContent = 'SET';
+    gear.dataset.label = 'SET';
     gear.style.cssText = [
-        // clear of the HUD buttons: this used to sit exactly on VIEW and ate
-        // every tap meant for it
-        'position:fixed', 'z-index:141', 'right:12px', 'top:calc(86px + env(safe-area-inset-top,0px))', 'padding:6px 10px',
-        'border-radius:8px', 'font:600 11px ui-monospace,monospace', 'letter-spacing:.1em',
-        'color:#cfe0f0', 'background:rgba(14,20,28,.62)', 'border:1px solid rgba(150,180,210,.45)',
-        'pointer-events:auto'
+        'position:absolute', 'border-radius:50%', 'display:flex', 'align-items:center', 'justify-content:center',
+        'color:rgba(255,255,255,.8)', 'background:rgba(10,14,20,.34)', 'border:none', 'box-sizing:border-box',
+        'z-index:4', 'pointer-events:auto', 'touch-action:none', '-webkit-tap-highlight-color:transparent'
     ].join(';');
+    gear.innerHTML = '<svg viewBox="0 0 48 48" width="100%" height="100%" style="display:block;padding:24%;box-sizing:border-box"><path d="M24 17.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13z" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M24 7v4.4M24 36.6V41M9.6 24H14M34 24h4.4M13.8 13.8l3.1 3.1M31.1 31.1l3.1 3.1M34.2 13.8l-3.1 3.1M16.9 31.1l-3.1 3.1" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
     root.appendChild(gear);
     gear.addEventListener('click', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
     gear.addEventListener('touchstart', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; e.preventDefault(); }, { passive: false });
