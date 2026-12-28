@@ -117,13 +117,17 @@ export function initTouchControls(mv, wp, app) {
     // Kept tight in the bottom-right corner: the right side of the screen is his
     // look area, so the buttons must not blanket it. A drag that starts on one of
     // them still turns the camera, but the empty space has to be the default.
-    const fire = makeButton('FIRE', 82, 14, 22, 0.3);
-    const aim = makeButton('AIM', 62, 16, 112, 0.26);
-    const slide = makeButton('SLIDE', 54, 84, 180, 0.24);
-    const jump = makeButton('JUMP', 54, 26, 180, 0.24);
-    const reloadBtn = makeButton('RELOAD', 54, 142, 180, 0.24);
-    const view = makeButton('VIEW', 54, 200, 180, 0.22);
-    const stance = makeButton('STANCE', 54, 200, 240, 0.22);
+    // Call of Duty Mobile's arrangement, which is what he asked for: FIRE is the
+    // biggest button in the bottom-right corner, AIM sits just above it, JUMP to
+    // its left, and CROUCH/PRONE above JUMP. RELOAD is a step further left, out of
+    // the fire thumb's way. VIEW is not a thumb control in CoD, so it moves up to
+    // the top-right corner beside the HUD.
+    const fire = makeButton('FIRE', 86, 18, 24, 0.3);
+    const aim = makeButton('AIM', 62, 26, 128, 0.26);
+    const jump = makeButton('JUMP', 58, 118, 30, 0.24);
+    const crouch = makeButton('CROUCH', 56, 120, 106, 0.24);
+    const reloadBtn = makeButton('RELOAD', 54, 206, 40, 0.24);
+    const view = makeButton('VIEW', 46, 14, 236, 0.2);
 
     document.body.appendChild(root);
 
@@ -287,10 +291,11 @@ export function initTouchControls(mv, wp, app) {
     bindButton(fire, () => wp.setFiring(true), () => wp.setFiring(false));
     bindButton(aim, () => { mv.ads = true; }, () => { mv.ads = false; });
     bindButton(jump, () => mv.jump(), null);
-    bindButton(slide, () => mv.toggleCrouch(), null);
+    // one button for the stance, the way CoD does it: a tap while sprinting
+    // slides, a tap while standing crouches, the next tap goes prone, then back up
+    bindButton(crouch, () => { if (mv.speed > mv.walkSpeed * 1.25) mv.toggleCrouch(); else mv.cycleStance(); }, null);
     bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
     bindButton(reloadBtn, () => { if (wp.reload) wp.reload(); }, null);
-    bindButton(stance, () => mv.cycleStance(), null);
 
     // ---------------------------------------------------------------- settings
     // He can move every control and set how solid they are. The layout is kept
@@ -300,7 +305,7 @@ export function initTouchControls(mv, wp, app) {
     let opacity = saved.opacity !== undefined ? saved.opacity : 0.72;
     let moveMode = false;
 
-    const controls = { FIRE: fire, SLIDE: slide, JUMP: jump, AIM: aim, VIEW: view, RELOAD: reloadBtn, STANCE: stance, STICK: stick };
+    const controls = { FIRE: fire, AIM: aim, JUMP: jump, CROUCH: crouch, RELOAD: reloadBtn, VIEW: view, STICK: stick };
     const applyOpacity = () => {
         Object.values(controls).forEach((el) => {
             el.style.opacity = String(opacity);
