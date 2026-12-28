@@ -118,12 +118,13 @@ export class Game extends Script {
         const set = (re, x, y, z) => { const b = bone(re); if (b) b.setLocalEulerAngles(x, y, z); };
         // tested on the live rig: Z on the upper arm swings it down against the
         // torso, X on the forearm is the elbow hinge (Z and Y send the arm out)
-        // -60 drops the arm to the hip; -10 with a deep elbow bend puts the hand
-        // at 1.23 m, chest height, which is what a low-ready carry needs
-        set(/Bip01_R_UpperArm/, 0, 0, -10);
-        set(/Bip01_R_Forearm/, 130, 0, 0);
-        set(/Bip01_L_UpperArm/, 0, 0, -10);
-        set(/Bip01_L_Forearm/, 130, 0, 0);
+        // Z on the upper arm is the only axis that brings the arm in against the
+        // torso: -60 hangs it down, anything toward 0 splays it out sideways, so
+        // this stays at -60 and the carry height comes from the elbow bend
+        set(/Bip01_R_UpperArm/, 0, 0, -60);
+        set(/Bip01_R_Forearm/, 90, 0, 0);
+        set(/Bip01_L_UpperArm/, 0, 0, -60);
+        set(/Bip01_L_Forearm/, 90, 0, 0);
         this.charBones = bones;
         this.handBone = bone(/Anim_Attachment_RH_012$/);
     }
