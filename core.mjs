@@ -748,8 +748,10 @@ export class Game extends Script {
         this.setView = (mode) => {
             this.viewMode = mode;
             if (mode === 'third') {
-                // over-the-shoulder: eye at 1.73 m, a few degrees of down pitch
-                this.camRig.setLocalPosition(0, 0.05, 2.9);
+                // over-the-right-shoulder, the way CoD frames it: the camera
+                // sits right of his spine so his body reads left of centre and
+                // the middle of the screen stays clear
+                this.camRig.setLocalPosition(0.55, 0.05, 2.9);
                 this.camRig.setLocalEulerAngles(-6, 0, 0);
                 if (this.vmGroup) this.vmGroup.enabled = false;
                 if (this.vmCamera) this.vmCamera.enabled = false;
