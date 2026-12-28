@@ -454,7 +454,7 @@ export class Game extends Script {
             // yield on a time budget, not a fixed count: on a fast phone that is
             // every few milliseconds, on a slow one it does not add a frame of
             // wait per six columns
-            if (performance.now() - lastYield > 30) {
+            if (performance.now() - lastYield > 60) {
                 lastYield = performance.now();
                 const pct = Math.round(((x - vw.minX) / Math.max(1, vw.maxX - vw.minX)) * 100);
                 const el = document.getElementById('load');
@@ -773,6 +773,9 @@ export class Game extends Script {
         this.wp.setMovement(this.mv);
         this.wp.setWorld(this.targets, this.solids);
         this.wp.onShot = () => { this.lastShotAt = performance.now(); this.updateHud(); };
+        // the reload timer used to refill the mag in silence, so the counter sat
+        // on 0/30 until the next shot
+        this.wp.onReloaded = () => this.updateHud();
     }
 
     // ------------------------------------------------------------- asset slots
@@ -1114,12 +1117,23 @@ export class Game extends Script {
                 moved = step;
             } else {
                 // in range: keep circling him instead of standing like a statue
-                if (!b.strafeDir) { b.strafeDir = Math.random() < 0.5 ? 1 : -1; b.nextStrafe = now + 1800 + Math.random() * 2200; }
-                if (now > b.nextStrafe) { b.strafeDir = -b.strafeDir; b.nextStrafe = now + 1800 + Math.random() * 2600; }
+                if (!b.strafeDir) { b.strafeDir = Math.random() < 0.5 ? 1 : -1; b.strafeLeft = 1.8 + Math.random() * 2.2; }
+                // counted in game time, not wall clock: on a slow frame rate the
+                // wall-clock version flipped direction far too often
+                b.strafeLeft -= dt;
+                if (b.strafeLeft <= 0) { b.strafeDir = -b.strafeDir; b.strafeLeft = 1.8 + Math.random() * 2.6; }
                 const step = Math.min(1.45 * dt, 3);
                 const sx2 = -dz / d, sz2 = dx / d;          // sideways in the yard
-                b.holder.setPosition(hp.x + sx2 * step * b.strafeDir, baseY, hp.z + sz2 * step * b.strafeDir);
-                moved = step;
+                const nx2 = hp.x + sx2 * step * b.strafeDir, nz2 = hp.z + sz2 * step * b.strafeDir;
+                // do not strafe into a wall
+                const blocked = this.voxel ? this.voxel.blocks(nx2, baseY + 0.9, nz2, baseY) : false;
+                if (!blocked) {
+                    b.holder.setPosition(nx2, baseY, nz2);
+                    moved = step;
+                } else {
+                    b.strafeDir = -b.strafeDir;
+                    b.strafeLeft = 1.2;
+                }
             }
             this.animateBotWalk(b, moved, baseY);
             // face him

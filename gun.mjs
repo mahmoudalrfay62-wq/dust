@@ -175,7 +175,11 @@ export class Weapon extends Script {
         if (this.reloading || this.ammo === this.magazine) return;
         this.reloading = true;
         this.reloadStart = performance.now();
-        const t = setTimeout(() => { this.ammo = this.magazine; this.reloading = false; }, 1100);
+        const t = setTimeout(() => {
+            this.ammo = this.magazine;
+            this.reloading = false;
+            if (this.onReloaded) this.onReloaded(this.ammo);
+        }, 1100);
         this._reloadTimer = t;
     }
 
