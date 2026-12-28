@@ -105,6 +105,52 @@ export class Game extends Script {
         return tex;
     }
 
+    // ------------------------------------------------------- viewmodel fit
+    // Measure the loaded weapon in the viewmodel camera's own space, scale it to
+    // a rifle's length and set it low and to the right, the way a first-person
+    // weapon sits. Numbers come from the model, never from a guess.
+    fitViewmodel(entity) {
+        const apply = () => {
+            if (!this.vmGroup || !this.vmCamera) return false;
+            const inv = this.vmCamera.getWorldTransform().clone().invert();
+            const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+            const p = new Vec3();
+            const walk = (n) => {
+                if (n.render && n.render.enabled) {
+                    for (const mi of n.render.meshInstances) {
+                        const a = mi.aabb;
+                        if (!a || !a.center || !a.halfExtents) continue;
+                        for (let k = 0; k < 8; k++) {
+                            p.set(a.center.x + ((k & 1) ? a.halfExtents.x : -a.halfExtents.x),
+                                  a.center.y + ((k & 2) ? a.halfExtents.y : -a.halfExtents.y),
+                                  a.center.z + ((k & 4) ? a.halfExtents.z : -a.halfExtents.z));
+                            inv.transformPoint(p, p);
+                            mn[0] = Math.min(mn[0], p.x); mx[0] = Math.max(mx[0], p.x);
+                            mn[1] = Math.min(mn[1], p.y); mx[1] = Math.max(mx[1], p.y);
+                            mn[2] = Math.min(mn[2], p.z); mx[2] = Math.max(mx[2], p.z);
+                        }
+                    }
+                }
+                n.children.forEach(walk);
+            };
+            walk(entity);
+            if (mn[0] > 1e8) return false;
+            const longest = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
+            if (!(longest > 0.001)) return false;
+            const sc = 0.60 / longest;
+            const c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
+            const t = [0.11, -0.10, -0.48];
+            this.vmGroup.setLocalScale(sc, sc, sc);
+            this.vmGroup.setLocalPosition(t[0] - c[0] * sc, t[1] - c[1] * sc, t[2] - c[2] * sc);
+            this.viewmodelFit = { scale: sc, size: [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]] };
+            return true;
+        };
+        // mesh instances only carry a world AABB once a frame has rendered
+        let tries = 0;
+        const tick = () => { if (apply() || ++tries > 40) return; setTimeout(tick, 100); };
+        setTimeout(tick, 120);
+    }
+
     // ----------------------------------------------------------------- sky
     // A gradient sky is the largest area of the screen and costs no assets: a
     // sphere parented to the camera, radius under the far clip, lit by nothing.
@@ -534,9 +580,9 @@ export class Game extends Script {
         // the Fennec's receiver sits at the model origin and its barrel runs
         // along +X, so a quarter turn puts the muzzle down -Z, then the group is
         // nudged low and right the way a first-person weapon sits
-        vmGroup.setLocalEulerAngles(0, 90, 0);
-        vmGroup.setLocalPosition(0.16, -0.10, -0.44);
-        vmGroup.setLocalScale(0.022, 0.022, 0.022);
+        vmGroup.setLocalEulerAngles(0, 0, 0);
+        vmGroup.setLocalPosition(0, 0, 0);
+        vmGroup.setLocalScale(1, 1, 1);
         vmCamera.addChild(vmGroup);
         this.vmGroup = vmGroup;
 
@@ -618,25 +664,17 @@ export class Game extends Script {
                     entity.setLocalPosition(0, 0, 0);
                     entity.setLocalScale(1, 1, 1);
                     entity.setLocalEulerAngles(0, 0, 0);
-                    // the rig is a full body: its arms sit at eye height and its
-                    // weapon near the origin. First person wants the weapon only.
-                    // the rig ships arms and gloves with the weapon; first person
-                    // wants the weapon only. The arm meshes are the ones whose
-                    // geometry is much taller than a weapon part.
-                    // the rig ships arms and gloves with the weapon. A weapon part
-                    // is never half a metre across; the arms are. Hide anything bigger.
-                    const trim = (e) => {
-                        if (e.render) {
-                            let big = 0;
-                            for (const m of e.render.meshInstances) {
-                                const a = m.aabb;
-                                if (a) big = Math.max(big, a.halfExtents.x * 2, a.halfExtents.y * 2, a.halfExtents.z * 2);
-                            }
-                            if (big > 0.45) e.render.enabled = false;
-                        }
-                        e.children.forEach(trim);
+                    // the rig ships the weapon together with the shooter's arms,
+                    // gloves and a kneepad. First person wants the weapon only.
+                    const junk = /arm|glove|kneepad|hand/i;
+                    const strip = (e) => {
+                        if (e.render && junk.test(e.name)) e.render.enabled = false;
+                        e.children.forEach(strip);
                     };
-                    trim(entity);
+                    strip(entity);
+                    // the weapon runs along the rig's +Y: a quarter turn about X
+                    // lays the barrel down -Z, where the camera looks
+                    entity.setLocalEulerAngles(-90, 0, 0);
                     // the model's meshes are born on the world layer; the viewmodel
                     // camera only draws the viewmodel layer, so move every mesh
                     const vmId = this.vmLayer.id;
@@ -662,6 +700,7 @@ export class Game extends Script {
                         e.children.forEach(fixMat);
                     };
                     fixMat(entity);
+                    this.fitViewmodel(entity);
                     if (this.wp && this.wp.vm) {
                         this.wp.vm.children.forEach((c) => {
                             if (c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
