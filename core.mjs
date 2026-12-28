@@ -1324,6 +1324,9 @@ export class Game extends Script {
             const t = b.target;
             if (t.dead) {
                 if (b.dying !== undefined && b.dying >= 0) {
+                    // he lies there for three seconds, then the snow takes him over
+                    // the last 0.4: one transform on the holder, no material change
+                    const HOLD = 3.0, DROP = 0.4;
                     b.dying += dt * this.deathClockScale;
                     if (typeof window.__dustDeathClock === 'number') b.dying = window.__dustDeathClock;
                     if (window.DUST_DIAG) window.DUST_DIAG.death = b.dying;
@@ -1351,13 +1354,6 @@ export class Game extends Script {
                     if (b.dying > HOLD - DROP) {
                         const k2 = Math.min(1, (b.dying - (HOLD - DROP)) / DROP);
                         b.holder.setPosition(q0.x, baseY + 0.05 - sink - 2.6 * k2 * k2, q0.z);
-                    }
-                    // he lies there for three seconds, then the snow takes him over
-                    // the last 0.4: one transform on the holder, no material change
-                    const HOLD = 3.0, DROP = 0.4;
-                    if (b.dying > HOLD - DROP) {
-                        const k2 = Math.min(1, (b.dying - (HOLD - DROP)) / DROP);
-                        sink += 2.6 * k2 * k2;
                     }
                     if (b.dying > HOLD) {
                         // remember the clock value at the moment he is hidden, so a
