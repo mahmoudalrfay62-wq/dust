@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=190';
+import { Fx } from './fx.mjs?v=191';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -1797,7 +1797,9 @@ export class Game extends Script {
         tipQ.setFromAxisAngle(axis, tip);
         // forward lean into the run, from the reference sheet: a slight pitch that
         // grows with speed and fades out the moment he crouches or goes prone
-        const leanAmt = Math.min(1, Math.max(0, (speed - 1.5) / 3.5)) * 0.10 * (1 - Math.min(1, cb + pb));
+        // 0.20 rad is 11.5 degrees at full sprint: the reference leans into the run
+        // with the shoulders ahead of the hips, and 0.10 read as bolt upright
+        const leanAmt = Math.min(1, Math.max(0, (speed - 1.5) / 3.5)) * 0.20 * (1 - Math.min(1, cb + pb));
         const leanQ = new Quat();
         leanQ.setFromAxisAngle(axis, leanAmt);
         const q1 = new Quat();
@@ -1842,9 +1844,11 @@ export class Game extends Script {
             // the planted foot lands under the body, not out in front of it: the
             // thigh swing is biased backwards so the forward reach is shorter than
             // the drive back, which is the thing that makes a run read heavy
-            const bias = 7;
-            set(w.thighL, w.bTL, 'y', s * 28 * amp - bias * amp - (cb * 34 + pb * 0));
-            set(w.thighR, w.bTR, 'y', -s * 28 * amp - bias * amp - (cb * 34 + pb * 0));
+            const bias = 8;
+            // 34 degrees of thigh swing, not 28: the reference stride is longer
+            // front to back, and the planted-foot bias grows with it
+            set(w.thighL, w.bTL, 'y', s * 34 * amp - bias * amp - (cb * 34 + pb * 0));
+            set(w.thighR, w.bTR, 'y', -s * 34 * amp - bias * amp - (cb * 34 + pb * 0));
             // the trailing heel comes up toward the seat in the reference: a 38 degree
             // knee bend read as a shuffle, so the bend is 95 now
             set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 95 * amp + (cb * 46 + pb * 8));
