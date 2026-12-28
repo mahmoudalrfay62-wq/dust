@@ -1954,6 +1954,18 @@ export class Game extends Script {
                 this._hitStopUntil = performance.now() + (kill ? 95 : 55);
             };
         }
+        // safety net: the voxel map has a floor edge 70-80 m out and at least one
+        // corridor with no wall in front of it, so a player who gets out there can
+        // drop off the world. Catch the fall and put him back on the spawn.
+        if (this.player) {
+            const pp = this.player.getPosition();
+            if (pp.y < (this.groundY || 0) - 6) {
+                const s = this.spawn;
+                if (s) this.player.setPosition(s.x, (this.spawnY != null ? this.spawnY : ((this.groundY || 0) + 0.05)), s.z);
+                if (this.mv) { this.mv.vel.set(0, 0, 0); this.mv.speed = 0; }
+                this._fellOut = (this._fellOut || 0) + 1;
+            }
+        }
         this.updateBots(dt);
         this.updatePlayerWalk(dt);
         this.updateMagazine(dt);
