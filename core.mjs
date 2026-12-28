@@ -1,6 +1,7 @@
 import { Script, Vec3, Vec2, Color, Entity, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots } from './asset-loader.mjs';
+import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { Weapon } from './gun.mjs';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
@@ -37,7 +38,14 @@ export class Game extends Script {
         this.buildTargets();
         this.buildPlayer();
         this.buildHud();
+        this.initTouch();
         this.applyAssetSlots();
+    }
+
+    initTouch() {
+        if (!isTouchDevice()) return;
+        this.touch = initTouchControls(this.mv, this.wp, this.app);
+        if (this.hud && this.hud.hint) this.hud.hint.style.display = 'none';
     }
 
     // Drop a .glb into asset-loader.mjs and it lands here: viewmodel replaces the
