@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>DUST</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f13; overflow: hidden; font-family: ui-sans-serif, system-ui, sans-serif; }
+  #c { width: 100vw; height: 100vh; display: block; outline: none; }
+  #boot {
+    position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 35%, #24303c 0%, #0b0f13 70%); color: #e7eef7; z-index: 100;
+    transition: opacity .45s ease; text-align: center; padding: 24px;
+  }
+  #boot h1 { margin: 0; font-size: 64px; letter-spacing: .38em; font-weight: 800; text-indent: .38em; }
+  #boot .sub { margin-top: 10px; font-size: 13px; letter-spacing: .22em; text-transform: uppercase; color: #8fa4b8; }
+  #boot .keys { margin-top: 34px; font: 13px ui-monospace, monospace; color: #b9c8d6; line-height: 1.9; }
+  #boot .keys b { color: #ff8a3d; font-weight: 600; }
+  #boot .go { margin-top: 30px; font-size: 13px; letter-spacing: .2em; color: #ff8a3d; text-transform: uppercase; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: .45 } 50% { opacity: 1 } }
+  #boot.hidden { opacity: 0; pointer-events: none; }
+  #err { position: fixed; left: 12px; bottom: 12px; color: #ff6b6b; font: 12px ui-monospace, monospace; z-index: 200; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="boot">
+  <h1>DUST</h1>
+  <div class="sub">vertical slice</div>
+  <div class="keys">
+    <b>WASD</b> move &nbsp;&nbsp; <b>SHIFT</b> tactical sprint &nbsp;&nbsp; <b>C / CTRL</b> slide<br>
+    <b>SPACE</b> jump (cancels slide) &nbsp;&nbsp; <b>RMB</b> aim &nbsp;&nbsp; <b>LMB</b> fire &nbsp;&nbsp; <b>R</b> reload
+  </div>
+  <div class="go" id="go">click to play</div>
+</div>
+<div id="err"></div>
+
+<script type="importmap">
+{ "imports": { "playcanvas": "./pc.mjs" } }
+</script>
+<script type="module">
+import * as pc from 'playcanvas';
+import { Game } from './game.mjs';
+import { PlayerMovement } from './player-movement.mjs';
+import { Weapon } from './weapon.mjs';
+
+const errBox = document.getElementById('err');
+window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
+window.addEventListener('unhandledrejection', (e) => { errBox.textContent = 'error: ' + (e.reason && e.reason.message || e.reason); });
+
+const canvas = document.getElementById('c');
+const app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true, alpha: false } });
+app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.graphicsDevice.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+
+app.scripts.add(Game);
+app.scripts.add(PlayerMovement);
+app.scripts.add(Weapon);
+
+const root = new pc.Entity('Root');
+app.root.addChild(root);
+root.addComponent('script');
+const game = root.script.create(Game);
+window.DUST = { app, game };
+
+app.start();
+
+// drop the title card once the first frames are on screen and lock the mouse on click
+const boot = document.getElementById('boot');
+let hidden = false;
+const hide = () => { if (hidden) return; hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500); };
+canvas.addEventListener('click', () => {
+  hide();
+  if (document.pointerLockElement !== canvas) canvas.requestPointerLock && canvas.requestPointerLock();
+});
+app.on('frameend', () => { if (!hidden && app.frame > 3) { boot.querySelector('#go').textContent = 'click to play'; } });
+setTimeout(hide, 12000);
+</script>
+</body>
+</html>

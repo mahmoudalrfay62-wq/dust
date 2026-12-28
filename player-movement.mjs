@@ -1,0 +1,299 @@
+import { Script, Vec3, math } from 'playcanvas';
+
+// Player controller for the vertical slice.
+// WASD + pointer lock mouse look, tactical sprint with FOV widening,
+// slide with slide cancel (crouch again) and jump cancel (space),
+// ADS with sensitivity scaling, strafe tilt, light recoil kick.
+// Everything is kinematic and collision is resolved against AABBs handed
+// to the script by the arena builder, so the feel never depends on physics ticks.
+
+const K = { W: 87, A: 65, S: 83, D: 68, SHIFT: 16, CTRL: 17, C: 67, SPACE: 32, R: 82 };
+
+export class PlayerMovement extends Script {
+    static scriptName = 'playerMovement';
+
+    /** @attribute */
+    walkSpeed = 4.8;
+    /** @attribute */
+    sprintSpeed = 7.4;
+    /** @attribute */
+    slideBurstSpeed = 9.6;
+    /** @attribute */
+    slideDuration = 0.85;
+    /** @attribute */
+    slideFriction = 1.7;
+    /** @attribute */
+    slideEndSpeed = 3.2;
+    /** @attribute */
+    groundAccel = 60;
+    /** @attribute */
+    groundDecel = 45;
+    /** @attribute */
+    airControl = 10;
+    /** @attribute */
+    jumpVelocity = 5.6;
+    /** @attribute */
+    gravity = 17;
+    /** @attribute */
+    standEyeHeight = 1.68;
+    /** @attribute */
+    slideEyeHeight = 0.62;
+    /** @attribute */
+    stanceLerp = 14;
+    /** @attribute */
+    baseFov = 78;
+    /** @attribute */
+    sprintFovAdd = 3.2;
+    /** @attribute */
+    slideFovAdd = 5.5;
+    /** @attribute */
+    adsFov = 52;
+    /** @attribute */
+    fovLerp = 10;
+    /** @attribute */
+    mouseSensitivity = 0.0022;
+    /** @attribute */
+    adsSensitivityScale = 0.55;
+    /** @attribute */
+    slideLean = 0.11;
+    /** @attribute */
+    strafeTilt = 0.016;
+    /** @attribute */
+    tiltLerp = 6;
+    /** @attribute */
+    recoilPitch = 0.012;
+    /** @attribute */
+    recoilRecovery = 9;
+
+    initialize() {
+        this.camera = this.camera || this.entity.findByName('Camera');
+        this.vel = new Vec3();
+        this.wish = new Vec3();
+        this.colliders = this.colliders || [];
+        this.keys = {};
+        this.yaw = 0;
+        this.pitch = 0;
+        this.eye = this.standEyeHeight;
+        this.slideT = 0;
+        this.state = 'idle';
+        this.ads = false;
+        this.sprintHeld = false;
+        this.tilt = 0;
+        this.lean = 0;
+        this.kick = 0;
+        this.kickYaw = 0;
+        this.locked = false;
+        this.onGround = true;
+        this.speed = 0;
+        this.crouchLatch = false;
+        this.time = 0;
+
+        const dom = this.app.graphicsDevice.canvas;
+
+        this._onKeyDown = (e) => {
+            this.keys[e.keyCode] = true;
+            if (e.keyCode === K.C || e.keyCode === K.CTRL) this.toggleCrouch();
+            if (e.keyCode === K.SPACE) this.jump();
+            if (e.keyCode === K.SPACE || e.keyCode === K.CTRL) e.preventDefault();
+        };
+        this._onKeyUp = (e) => { this.keys[e.keyCode] = false; };
+        this._onMouseMove = (e) => {
+            if (!this.locked) return;
+            const scale = this.ads ? this.mouseSensitivity * this.adsSensitivityScale : this.mouseSensitivity;
+            this.yaw -= e.movementX * scale;
+            this.pitch = math.clamp(this.pitch - e.movementY * scale, -1.45, 1.45);
+        };
+        this._onMouseDown = (e) => {
+            if (!this.locked) { dom.requestPointerLock(); return; }
+            if (e.button === 2) this.ads = true;
+        };
+        this._onMouseUp = (e) => { if (e.button === 2) this.ads = false; };
+        this._onLockChange = () => { this.locked = document.pointerLockElement === dom; };
+        this._onContext = (e) => e.preventDefault();
+
+        window.addEventListener('keydown', this._onKeyDown);
+        window.addEventListener('keyup', this._onKeyUp);
+        window.addEventListener('mousemove', this._onMouseMove);
+        window.addEventListener('mousedown', this._onMouseDown);
+        window.addEventListener('mouseup', this._onMouseUp);
+        window.addEventListener('contextmenu', this._onContext);
+        document.addEventListener('pointerlockchange', this._onLockChange);
+
+        this.entity.setPosition(0, 0, 0);
+        this._applyCamera(0);
+    }
+
+    setCamera(entity) { this.camera = entity; }
+
+    setColliders(list) { this.colliders = list; }
+
+    get isSprinting() { return this.sprintHeld && this.state !== 'slide' && this.onGround && this.speed > this.walkSpeed * 1.05; }
+    get isSliding() { return this.slideT > 0; }
+    get stance() { return this.slideT > 0 ? 'slide' : 'stand'; }
+
+    toggleCrouch() {
+        if (this.slideT > 0) { this.endSlide(false); return; }          // slide cancel
+        if (!this.onGround) return;
+        if (this.speed > this.walkSpeed * 1.25) this.startSlide();      // sprint into slide
+    }
+
+    startSlide() {
+        this.slideT = this.slideDuration;
+        const dir = this._forwardFlat();
+        this.vel.x = dir.x * this.slideBurstSpeed;
+        this.vel.z = dir.z * this.slideBurstSpeed;
+        this.state = 'slide';
+    }
+
+    endSlide(keepSpeed) {
+        this.slideT = 0;
+        this.state = this.onGround ? 'ground' : 'air';
+        if (!keepSpeed) {
+            const len = Math.hypot(this.vel.x, this.vel.z);
+            const cap = this.walkSpeed;
+            if (len > cap) { this.vel.x *= cap / len; this.vel.z *= cap / len; }
+        }
+    }
+
+    jump() {
+        if (!this.onGround) return;
+        if (this.slideT > 0) this.endSlide(true);                        // jump cancel
+        this.vel.y = this.jumpVelocity;
+        this.onGround = false;
+        this.state = 'air';
+    }
+
+    addRecoil(pitch, yaw) {
+        this.kick = Math.min(this.kick + pitch, this.recoilPitch);
+        this.kickYaw += yaw;
+    }
+
+    _forwardFlat() {
+        const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+        return new Vec3(-s, 0, -c);
+    }
+
+    update(dt) {
+        dt = Math.min(dt, 0.05);
+        this.time += dt;
+        const sprint = !!(this.keys[K.SHIFT]);
+        this.sprintHeld = sprint;
+
+        // wish direction in yaw space
+        let fx = 0, fz = 0;
+        if (this.keys[K.W]) fz -= 1;
+        if (this.keys[K.S]) fz += 1;
+        if (this.keys[K.A]) fx -= 1;
+        if (this.keys[K.D]) fx += 1;
+        const wl = Math.hypot(fx, fz);
+        const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+        if (wl > 0) {
+            fx /= wl; fz /= wl;
+            this.wish.x = fx * c + fz * s;
+            this.wish.z = -fx * s + fz * c;
+        } else { this.wish.x = 0; this.wish.z = 0; }
+
+        const strafing = wl > 0 && Math.abs(fx) > 0.2;
+
+        if (this.slideT > 0) {
+            this.slideT -= dt;
+            const decay = Math.exp(-this.slideFriction * dt);
+            this.vel.x *= decay;
+            this.vel.z *= decay;
+            const sp = Math.hypot(this.vel.x, this.vel.z);
+            if (this.slideT <= 0 || sp < this.slideEndSpeed) this.endSlide(false);
+        } else {
+            const target = sprint && wl > 0 ? this.sprintSpeed : this.walkSpeed;
+            const wantX = this.wish.x * target, wantZ = this.wish.z * target;
+            const rate = this.onGround ? (wl > 0 ? this.groundAccel : this.groundDecel) : this.airControl;
+            const k = 1 - Math.exp(-rate * dt);
+            this.vel.x += (wantX - this.vel.x) * (this.onGround ? k : k * 0.35);
+            this.vel.z += (wantZ - this.vel.z) * (this.onGround ? k : k * 0.35);
+            if (this.onGround) this.state = wl > 0 ? (sprint ? 'sprint' : 'walk') : 'idle';
+            else this.state = 'air';
+        }
+
+        // gravity + integration
+        this.vel.y -= this.gravity * dt;
+        const pos = this.entity.getPosition();
+        const next = new Vec3(pos.x + this.vel.x * dt, pos.y + this.vel.y * dt, pos.z + this.vel.z * dt);
+        if (next.y <= 0) { next.y = 0; this.vel.y = 0; if (!this.onGround) this.state = 'ground'; this.onGround = true; }
+        else if (next.y > 0.02) this.onGround = false;
+
+        this._resolve(next);
+
+        const prev = this.entity.getPosition();
+        this.entity.setPosition(next);
+        this.speed = Math.hypot(this.vel.x, this.vel.z) || Math.hypot(next.x - prev.x, next.z - prev.z) / Math.max(dt, 1e-4);
+
+        this._applyCamera(dt, strafing, fx);
+    }
+
+    _resolve(p) {
+        const r = 0.36;
+        for (let i = 0; i < this.colliders.length; i++) {
+            const b = this.colliders[i];
+            if (p.y > b.max.y - 0.05) continue;
+            const cx = math.clamp(p.x, b.min.x, b.max.x);
+            const cz = math.clamp(p.z, b.min.z, b.max.z);
+            const dx = p.x - cx, dz = p.z - cz;
+            const d2 = dx * dx + dz * dz;
+            if (d2 > r * r) continue;
+            if (d2 > 1e-6) {
+                const d = Math.sqrt(d2);
+                p.x = cx + (dx / d) * r;
+                p.z = cz + (dz / d) * r;
+            } else {
+                // inside the box: push out on the shallowest axis
+                const left = p.x - b.min.x, right = b.max.x - p.x;
+                const back = p.z - b.min.z, front = b.max.z - p.z;
+                const m = Math.min(left, right, back, front);
+                if (m === left) p.x = b.min.x - r;
+                else if (m === right) p.x = b.max.x + r;
+                else if (m === back) p.z = b.min.z - r;
+                else p.z = b.max.z + r;
+            }
+        }
+    }
+
+    _applyCamera(dt, strafing, strafeAxis) {
+        const targetEye = this.slideT > 0 ? this.slideEyeHeight : this.standEyeHeight;
+        const eyeLerp = dt > 0 ? 1 - Math.exp(-this.stanceLerp * dt) : 1;
+        this.eye += (targetEye - this.eye) * eyeLerp;
+
+        const targetLean = this.slideT > 0 ? this.slideLean : 0;
+        this.lean += (targetLean - this.lean) * (dt > 0 ? 1 - Math.exp(-8 * dt) : 1);
+
+        const targetTilt = strafing ? -this.strafeTilt * Math.sign(strafeAxis || 1) : 0;
+        this.tilt += (targetTilt - this.tilt) * (dt > 0 ? 1 - Math.exp(-this.tiltLerp * dt) : 1);
+
+        if (dt > 0) {
+            this.kick *= Math.exp(-this.recoilRecovery * dt);
+            this.kickYaw *= Math.exp(-this.recoilRecovery * dt);
+        }
+
+        if (this.camera) {
+            this.camera.setLocalPosition(0, this.eye, 0);
+            this.camera.setEulerAngles(this.pitch + this.kick, 0, this.tilt);
+            const cam = this.camera.camera;
+            if (cam) {
+                const sprintAdd = this.state === 'sprint' ? this.sprintFovAdd : 0;
+                const slideAdd = this.slideT > 0 ? this.slideFovAdd : 0;
+                const targetFov = this.ads ? this.adsFov : this.baseFov + sprintAdd + slideAdd;
+                const k = dt > 0 ? 1 - Math.exp(-this.fovLerp * dt) : 1;
+                cam.fov += (targetFov - cam.fov) * k;
+            }
+        }
+        this.entity.setEulerAngles(0, this.yaw + this.kickYaw, 0);
+    }
+
+    onDestroy() {
+        window.removeEventListener('keydown', this._onKeyDown);
+        window.removeEventListener('keyup', this._onKeyUp);
+        window.removeEventListener('mousemove', this._onMouseMove);
+        window.removeEventListener('mousedown', this._onMouseDown);
+        window.removeEventListener('mouseup', this._onMouseUp);
+        window.removeEventListener('contextmenu', this._onContext);
+        document.removeEventListener('pointerlockchange', this._onLockChange);
+    }
+}
