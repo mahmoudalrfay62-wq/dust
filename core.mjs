@@ -995,7 +995,11 @@ export class Game extends Script {
         for (const b of this._bots) b.nextFire = this._botsQuiet + 200 + Math.random() * 600;
         // the player is only put on his real spawn when play starts, so the bots
         // are placed relative to him now
-        this.placeBotsAround(this.player.getPosition());
+        const p0 = this.player.getPosition();
+        this.placeBotsAround(p0);
+        // remember where that was: the very next frame is where the map drops him
+        // on his spawn, and that jump has to be seen to re-place them
+        this._botsPrevP = { x: p0.x, z: p0.z };
     }
 
     // one bot straight down his view, the other two off to the sides. Called
@@ -1045,7 +1049,7 @@ export class Game extends Script {
         this.botsSafetyArm(now);
         // the map drops him on his real spawn a moment after play starts: if he
         // jumps further than a frame of running, put the bots around the new spot
-        const jump = this._botsPrevP ? Math.hypot(p.x - this._botsPrevP.x, p.z - this._botsPrevP.z) : 0;
+        const jump = this._botsPrevP ? Math.hypot(p.x - this._botsPrevP.x, p.z - this._botsPrevP.z) : 999;
         this._botsPrevP = { x: p.x, z: p.z };
         if (this._botsArmed && jump > 1.5) this.placeBotsAround(p);
         for (const b of this._bots) {
