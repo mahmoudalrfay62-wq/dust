@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=174';
+import { Fx } from './fx.mjs?v=179';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -31,6 +31,76 @@ export class Game extends Script {
     targetCount = 8;
     /** @attribute */
     targetRespawn = 2.4;
+
+    // ?fps=1 puts a frame-time overlay on screen. It exists so a number can come
+    // from the phone he is actually holding instead of from a headless renderer.
+    _initFpsOverlay() {
+        let on = false;
+        try { on = new URLSearchParams(location.search).get('fps') === '1'; } catch (e) { on = false; }
+        if (!on) return;
+        const d = document.createElement('div');
+        d.id = 'dust-fps';
+        d.style.cssText = 'position:fixed;left:10px;top:10px;z-index:9999;pointer-events:none;' +
+            'font:600 15px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:#eaf3fa;' +
+            'text-shadow:0 1px 3px rgba(0,0,0,.95);background:rgba(8,12,16,.55);' +
+            'padding:6px 9px;border-radius:6px;white-space:pre;letter-spacing:.02em;';
+        d.textContent = 'fps --\nframe -- ms\ndraw --';
+        document.body.appendChild(d);
+        this._fpsEl = d;
+        this._fpsLast = 0;
+        this._fpsFrames = [];
+        this._fpsT = 0;
+        this._fpsStats = null;
+        // the counters are reset at the start of a frame, so the split has to be
+        // read at the END of the frame that produced it
+        try {
+            this.app.on('postrender', () => {
+                const dc = this.app.stats && this.app.stats.drawCalls;
+                if (!dc) return;
+                this._fpsStats = {
+                    total: dc.total, forward: dc.forward, depth: dc.depth, shadow: dc.shadow,
+                    immediate: dc.immediate, misc: dc.misc
+                };
+            });
+        } catch (e) { }
+    }
+
+    _updateFpsOverlay() {
+        if (!this._fpsTried) { this._fpsTried = true; this._initFpsOverlay(); }
+        const el = this._fpsEl;
+        if (!el) return;
+        const now = performance.now();
+        if (this._fpsLast) {
+            const dt = now - this._fpsLast;
+            this._fpsFrames.push(dt);
+            if (this._fpsFrames.length > 40) this._fpsFrames.shift();
+        }
+        this._fpsLast = now;
+        // four times a second is enough to read and cheap enough not to be the
+        // thing it is measuring
+        if (now - this._fpsT < 250) return;
+        this._fpsT = now;
+        const f = this._fpsFrames;
+        const avg = f.length ? f.reduce((a, b) => a + b, 0) / f.length : 0;
+        const fps = avg > 0 ? 1000 / avg : 0;
+        let total = null;
+        try { total = this.app.stats.drawCalls.total; } catch (e) { total = null; }
+        // this engine build never fills the forward/depth/shadow counters, so the
+        // split is counted from the layers themselves: the world layer is drawn
+        // twice (forward pass plus the depth/shadow pass), which is where the big
+        // half of the calls comes from
+        let split = '';
+        try {
+            const parts = [];
+            for (const l of this.app.scene.layers.layerList) {
+                const n = l.meshInstances ? l.meshInstances.length : 0;
+                if (n) parts.push(l.name.toLowerCase() + ' ' + n);
+            }
+            if (parts.length) split = '\n' + parts.join(' / ');
+        } catch (e) { }
+        el.textContent = 'fps ' + fps.toFixed(0) + '\nframe ' + avg.toFixed(1) + ' ms' +
+            '\ndraw ' + (total == null ? '--' : total) + split;
+    }
 
     initialize() {
         // ?slowdeath=1 runs the death clock at a tenth speed so the fall can be
@@ -1851,7 +1921,14 @@ export class Game extends Script {
         if (lost <= 0) return;   // nothing was taken: no flash, no arc
         // the flinch. A red edge and an arc tell him where it came from; only a
         // camera move tells him he was hit. 2.9 degrees up, gone in 120 ms.
-        if (this.mv) this._jolt = { at: performance.now(), amp: 0.05, off: 0 };
+        // Accumulate, never replace: the offset the previous hit has already put
+        // into mv.pitch is taken back out first, or a second hit inside 120 ms
+        // strands it and a sustained burst walks his view up for good.
+        if (this.mv) {
+            const prev = this._jolt;
+            if (prev && prev.off) this.mv.pitch -= prev.off;
+            this._jolt = { at: performance.now(), amp: 0.05, off: 0 };
+        }
         const k = 1 - this.health / 100;
         // a short flash per hit, edge only: holding a red wash over the middle of
         // the frame while health is low costs the player the picture
@@ -2325,6 +2402,7 @@ export class Game extends Script {
     }
 
     update(dt) {
+        this._updateFpsOverlay();
         const mv = this.mv;
         if (!mv) return;
         // the phone is upright: the gate is up, so the world holds still. Deadlines
