@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=179';
+import { Fx } from './fx.mjs?v=182';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -40,7 +40,10 @@ export class Game extends Script {
         if (!on) return;
         const d = document.createElement('div');
         d.id = 'dust-fps';
-        d.style.cssText = 'position:fixed;left:10px;top:10px;z-index:9999;pointer-events:none;' +
+        // bottom-left is the joystick and the health bar, top-left is the score and
+        // the killfeed, top-right the minimap: this sits in the clear band down the
+        // left edge, below the score block and above the stick
+        d.style.cssText = 'position:fixed;left:10px;top:112px;z-index:9999;pointer-events:none;' +
             'font:600 15px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:#eaf3fa;' +
             'text-shadow:0 1px 3px rgba(0,0,0,.95);background:rgba(8,12,16,.55);' +
             'padding:6px 9px;border-radius:6px;white-space:pre;letter-spacing:.02em;';
@@ -51,6 +54,28 @@ export class Game extends Script {
         this._fpsFrames = [];
         this._fpsT = 0;
         this._fpsStats = null;
+        // count the draw calls at the device itself. app.stats.drawCalls resets on
+        // its own schedule, so reading it from a timer gives 0 as often as a number.
+        this._fpsDraws = 0;
+        this._fpsLastDraws = null;
+        try {
+            const dev = this.app.graphicsDevice;
+            const self = this;
+            for (const m of ['draw', 'drawIndexed', 'drawInstanced', 'drawIndexedInstanced']) {
+                if (typeof dev[m] !== 'function') continue;
+                const orig = dev[m].bind(dev);
+                dev[m] = function () { self._fpsDraws++; return orig.apply(null, arguments); };
+            }
+            this._fpsDrawHist = [];
+            this.app.on('postrender', () => {
+                // a complete frame only: the counter is reset here, so a read from a
+                // timer can catch a half-drawn frame and show a nonsense number
+                self._fpsDrawHist.push(self._fpsDraws);
+                if (self._fpsDrawHist.length > 10) self._fpsDrawHist.shift();
+                self._fpsLastDraws = Math.round(self._fpsDrawHist.reduce((a, b) => a + b, 0) / self._fpsDrawHist.length);
+                self._fpsDraws = 0;
+            });
+        } catch (e) { }
         // the counters are reset at the start of a frame, so the split has to be
         // read at the END of the frame that produced it
         try {
@@ -83,8 +108,8 @@ export class Game extends Script {
         const f = this._fpsFrames;
         const avg = f.length ? f.reduce((a, b) => a + b, 0) / f.length : 0;
         const fps = avg > 0 ? 1000 / avg : 0;
-        let total = null;
-        try { total = this.app.stats.drawCalls.total; } catch (e) { total = null; }
+        let total = this._fpsLastDraws;
+        if (total == null) { try { total = this.app.stats.drawCalls.total; } catch (e) { total = null; } }
         // this engine build never fills the forward/depth/shadow counters, so the
         // split is counted from the layers themselves: the world layer is drawn
         // twice (forward pass plus the depth/shadow pass), which is where the big
@@ -96,7 +121,7 @@ export class Game extends Script {
                 const n = l.meshInstances ? l.meshInstances.length : 0;
                 if (n) parts.push(l.name.toLowerCase() + ' ' + n);
             }
-            if (parts.length) split = '\n' + parts.join(' / ');
+            if (parts.length) split = '\ninst ' + parts.join(' / ');
         } catch (e) { }
         el.textContent = 'fps ' + fps.toFixed(0) + '\nframe ' + avg.toFixed(1) + ' ms' +
             '\ndraw ' + (total == null ? '--' : total) + split;
@@ -654,6 +679,9 @@ export class Game extends Script {
         }).then((entity) => {
             console.log('tl mapglb', Math.round(performance.now()));
             this.mapEntity = entity;
+            // the map is static: drawing it a second time into the depth pass every
+            // frame buys nothing. The player, the bots and the viewmodel keep theirs.
+            if (!/[?&]staticshadow=1/.test(location.search)) this._cullStaticShadows(entity);
             // container quads stay OFF in the shipped build; they are only built
             // behind ?props=1 so a still can prove them before they are default
             this._propShadows = [];
@@ -665,6 +693,19 @@ export class Game extends Script {
             this.usingMap = false;
             this.buildBlockout();
         });
+    }
+
+    _cullStaticShadows(root) {
+        let off = 0;
+        const walk = (e) => {
+            if (e.render && e.render.meshInstances) {
+                for (const mi of e.render.meshInstances) if (mi.castShadow) { mi.castShadow = false; off++; }
+            }
+            for (const c of e.children) walk(c);
+        };
+        try { walk(root); } catch (e) { }
+        this._staticShadowOff = off;
+        console.log('static shadow instances off', off);
     }
 
     // a soft dark quad under every container and vehicle in the map. Named match
