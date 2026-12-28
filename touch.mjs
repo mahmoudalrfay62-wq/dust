@@ -676,7 +676,14 @@ export function initTouchControls(mv, wp, app) {
         if (window.DUST_OPEN_SETTINGS) { window.DUST_OPEN_SETTINGS(); return; }
         panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
     });
-    gear.addEventListener('touchstart', (e) => { e.stopPropagation(); panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; e.preventDefault(); }, { passive: false });
+    gear.addEventListener('touchstart', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        // on a phone the touchstart is what fires, not the click: open the real
+        // settings screen here too, or the gear only ever opens the old panel
+        if (window.DUST_OPEN_SETTINGS) { window.DUST_OPEN_SETTINGS(); return; }
+        panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+    }, { passive: false });
 
     panel.querySelector('#dust-opacity').addEventListener('input', (e) => { opacity = Number(e.target.value) / 100; applyOpacity(); saveLayout(); });
     const moveBtn = panel.querySelector('#dust-move');
