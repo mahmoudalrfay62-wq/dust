@@ -605,7 +605,9 @@ export class Game extends Script {
         this.setView = (mode) => {
             this.viewMode = mode;
             if (mode === 'third') {
-                this.camRig.setLocalPosition(0, 0.55, 3.4);
+                // over-the-shoulder: eye at 1.73 m, a few degrees of down pitch
+                this.camRig.setLocalPosition(0, 0.05, 2.9);
+                this.camRig.setLocalEulerAngles(-6, 0, 0);
                 if (this.vmGroup) this.vmGroup.enabled = false;
                 if (this.vmCamera) this.vmCamera.enabled = false;
                 // the procedural viewmodel hangs off the main camera entity, so it
@@ -614,6 +616,7 @@ export class Game extends Script {
                 if (this.character) this.character.enabled = true;
             } else {
                 this.camRig.setLocalPosition(0, 0, 0);
+                this.camRig.setLocalEulerAngles(0, 0, 0);
                 if (this.vmGroup) this.vmGroup.enabled = true;
                 if (this.vmCamera) this.vmCamera.enabled = true;
                 if (this.wp && this.wp.vm) this.wp.vm.enabled = true;
