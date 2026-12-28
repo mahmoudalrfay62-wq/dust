@@ -1010,7 +1010,7 @@ export class Game extends Script {
           <svg id="hud-hit" width="46" height="46" viewBox="0 0 46 46" style="position:absolute;left:50%;top:50%;margin:-23px 0 0 -23px;opacity:0;transform-origin:center;">
             <g stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"><line x1="9" y1="9" x2="16" y2="16"/><line x1="37" y1="9" x2="30" y2="16"/><line x1="9" y1="37" x2="16" y2="30"/><line x1="37" y1="37" x2="30" y2="30"/></g>
           </svg>
-          <div id="hud-dmg" style="position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(150,0,0,0) 40%,rgba(150,0,0,.55) 78%,rgba(110,0,0,.88) 100%);"></div>
+          <div id="hud-dmg" style="position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse 68% 68% at center,rgba(150,0,0,0) 52%,rgba(150,0,0,.55) 100%);"></div>
           <div id="hud-arc" style="position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;border-top:4px solid rgba(255,70,70,.95);opacity:0;transform-origin:center;"></div>
           <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim</div>
         `;
@@ -1060,13 +1060,15 @@ export class Game extends Script {
     takeDamage(amount, dirDeg) {
         this.health = Math.max(0, (this.health == null ? 100 : this.health) - amount);
         const k = 1 - this.health / 100;
+        // a short flash per hit, edge only: holding a red wash over the middle of
+        // the frame while health is low costs the player the picture
         const dmg = this.hud && this.hud.dmg;
         if (dmg) {
             dmg.style.transition = 'none';
-            dmg.style.opacity = String(0.35 + 0.6 * k);
+            dmg.style.opacity = String(0.22 + 0.12 * Math.min(1, k * 1.6));
             clearTimeout(this._dmgT);
             this._dmgT = setTimeout(() => {
-                dmg.style.transition = 'opacity 500ms ease-out';
+                dmg.style.transition = 'opacity 380ms ease-out';
                 dmg.style.opacity = '0';
             }, 40);
         }
