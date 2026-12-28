@@ -85,10 +85,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=74';
-import { PlayerMovement } from './player-movement.mjs?v=74';
-import { Weapon } from './gun.mjs?v=74';
-import { isTouchDevice } from './touch.mjs?v=74';
+import { Game } from './core.mjs?v=75';
+import { PlayerMovement } from './player-movement.mjs?v=75';
+import { Weapon } from './gun.mjs?v=75';
+import { isTouchDevice } from './touch.mjs?v=75';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -256,7 +256,9 @@ const loadTick = setInterval(() => {
     const list = app.assets.list();
     const total = list.length || 1;
     const done = list.filter((a) => a.loaded).length;
-    const ready = !!(game && game.character && game.viewmodelEntity);
+    // the map counts too: READY used to appear while the world was still being
+    // built and the card sat there for another ten seconds looking stuck
+    const ready = !!(game && game.character && game.viewmodelEntity && game.mapReady);
     if (ready) {
       loadEl.textContent = 'READY';
       clearInterval(loadTick);
