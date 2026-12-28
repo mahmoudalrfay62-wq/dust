@@ -103,7 +103,7 @@ export function initSettings(game) {
     el.innerHTML = `<div class="wrap">
         <div class="head"><b>SETTINGS</b><span>DUST</span></div>
         <div class="body"><div class="rail"></div><div class="rows"></div></div>
-        <div class="foot"><div class="btn" id="ds-reset">RESET</div><div class="btn save" id="ds-save">SAVE</div></div>
+        <div class="foot"><div class="btn" id="ds-close">CLOSE</div><div class="btn" id="ds-reset">RESET</div><div class="btn save" id="ds-save">SAVE</div></div>
       </div>`;
     document.body.appendChild(el);
 
@@ -161,6 +161,9 @@ export function initSettings(game) {
     const close = () => { el.style.display = 'none'; };
 
     el.querySelector('#ds-save').addEventListener('click', () => { saveSettings(draft); applySettings(draft, game); close(); });
+    // CLOSE leaves every value exactly as it was when the panel opened: open()
+    // reloads the draft from storage, so closing simply throws the draft away
+    el.querySelector('#ds-close').addEventListener('click', () => { close(); });
     el.querySelector('#ds-reset').addEventListener('click', () => { draft = Object.assign({}, DEFAULTS); drawRows(); });
     window.DUST_SETTINGS = { open, close };
 

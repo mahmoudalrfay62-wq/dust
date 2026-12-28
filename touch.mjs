@@ -181,23 +181,26 @@ export function initTouchControls(mv, wp, app) {
         // thumb landed half off it, so the whole right cluster lifts 6% of height
         const lift = Math.round(h * 0.06);
         const bpad = pad + lift;
+        // a real gap at every size the slider allows: at 130% the aim disc was
+        // landing on the SET gear and opening settings mid-fight
+        const GAP = Math.round(Math.max(6, fireS * 0.10));
         place(fire, fireS, pad, bpad);
-        place(aim, aimS, pad + Math.round(fireS * 0.08), bpad + fireS * 0.92);
-        place(jump, jumpS, pad + fireS * 0.94, bpad + Math.round(fireS * 0.06));
+        place(aim, aimS, pad + Math.round(fireS * 0.08), bpad + fireS * 0.92 + GAP);
+        place(jump, jumpS, pad + fireS * 0.94 + GAP, bpad + Math.round(fireS * 0.06));
         place(stanceBtn, stanceS, bpad + fireS * 0.94, bpad + fireS * 0.94);
         place(slideBtn, stanceS, bpad + fireS * 1.72, bpad + fireS * 0.94);
         place(reloadBtn, reloadS, pad + fireS * 1.78, pad + fireS * 0.10);
         // the turn arrows sit above AIM and below VIEW, side by side, so nothing
         // overlaps on a short screen
         const turnS = Math.round(fireS * 0.46);
-        place(turnR, turnS, pad, bpad + fireS * 1.70);
-        place(turnL, turnS, pad + turnS + Math.round(fireS * 0.10), bpad + fireS * 1.70);
+        place(turnR, turnS, pad, bpad + fireS * 1.70 + GAP);
+        place(turnL, turnS, pad + turnS + GAP, bpad + fireS * 1.70 + GAP);
         // the small icons group under the minimap with a real gap, instead of
         // touching its bottom edge
         const mapSize = 76;
         const iconsBottom = h - pad - mapSize - 12 - viewS;
         place(view, viewS, pad, iconsBottom);
-        place(gear, Math.round(fireS * 0.5), pad + viewS + 8, iconsBottom + Math.round((viewS - fireS * 0.5) / 2));
+        place(gear, Math.round(fireS * 0.5), pad + viewS + 8 + GAP, iconsBottom + Math.round((viewS - fireS * 0.5) / 2));
         if (padEl) place(padEl, Math.round(fireS * 1.05), pad + fireS * 1.95, bpad + fireS * 0.55);
 
     };
@@ -535,7 +538,8 @@ export function initTouchControls(mv, wp, app) {
     // A fixed rate per second, applied every frame while the button is held, on
     // the same yaw the drag writes. No gesture, no deltas, nothing a WebView can
     // interrupt.
-    const TURN_RATE = 2.1;
+    // a full turn in about 1.5 s: 2.1 rad/s needed seven seconds of holding
+    const TURN_RATE = 4.2;
     let turnDir = 0, turnTimer = 0, turnPrev = 0;
     // A timer, not a frame callback: the yaw is applied by the game loop anyway,
     // and a held button must keep turning even when frames are scarce.

@@ -557,9 +557,10 @@ export class Game extends Script {
         }).then((entity) => {
             console.log('tl mapglb', Math.round(performance.now()));
             this.mapEntity = entity;
-            // container quads stay OFF until a still proves they look like the boot
-            // shadow; buildPropShadows() is kept for that test, not called here
+            // container quads stay OFF in the shipped build; they are only built
+            // behind ?props=1 so a still can prove them before they are default
             this._propShadows = [];
+            if (/[?&]props=1/.test(location.search)) this.buildPropShadows(entity);
             if (/[?&]merge=1/.test(location.search)) this.applyMapBatching();
             this.buildMapWorld(entity);
         }).catch((e) => {
@@ -1659,10 +1660,6 @@ export class Game extends Script {
             <span id="hud-ammo-res" style="font-size:12px;color:#cfe0ee;text-shadow:0 1px 3px rgba(0,0,0,.95);">120</span>
           </div>
           <canvas id="hud-map" width="132" height="132" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));top:calc(18px + env(safe-area-inset-top,0px));width:76px;height:76px;border-radius:7px;background:rgba(8,12,17,.34);"></canvas>
-          <div id="hud-slot" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(26px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;background:rgba(8,12,17,.38);border-radius:4px;padding:2px 7px 2px 5px;color:rgba(255,255,255,.8);">
-            <svg width="36" height="14" viewBox="0 0 36 14" style="display:block"><path d="M1 7h7l2-3h11l1 2h7l1 1v2h-8l-2 2H10L8 9H1z" fill="currentColor" opacity=".85"/><path d="M12 9v3h3V9" fill="currentColor" opacity=".6"/></svg>
-            <span id="hud-slot-ammo" style="font-size:11px;font-weight:700;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">30</span>
-          </div>
           <div id="hud-hp" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;">
             <span style="font-size:8px;letter-spacing:.2em;color:#dfeaf4;text-shadow:0 1px 3px rgba(0,0,0,.95);">HP</span>
             <div style="width:132px;height:6px;background:rgba(6,10,14,.66);box-shadow:0 1px 3px rgba(0,0,0,.55);border:none;border-radius:3px;overflow:hidden;">
