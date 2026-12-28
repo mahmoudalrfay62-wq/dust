@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=186';
+import { Fx } from './fx.mjs?v=187';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -132,8 +132,9 @@ export class Game extends Script {
             }
             if (parts.length) split = '\ninst ' + parts.join(' / ');
         } catch (e) { }
+        const scale = Math.round((this._resScale || 1) * 100);
         el.textContent = 'fps ' + fps.toFixed(0) + '\nframe ' + avg.toFixed(1) + ' ms' +
-            '\ndraw ' + (total == null ? '--' : total) + split;
+            '\ndraw ' + (total == null ? '--' : total) + '\nscale ' + scale + '%' + split;
     }
 
     initialize() {
@@ -702,6 +703,40 @@ export class Game extends Script {
             this.usingMap = false;
             this.buildBlockout();
         });
+    }
+
+    // GRAPHICS > Render scale. The canvas backing store shrinks while the CSS size
+    // stays put, so the DOM HUD stays sharp and only the 3D gets cheaper. 'auto'
+    // watches the frame time and steps down when the phone is struggling.
+    setRenderScale(mode) {
+        this._resMode = (mode === '100' || mode === '85' || mode === '70') ? mode : 'auto';
+        this._resScale = this._resMode === 'auto' ? (this._resScale || 1) : parseInt(this._resMode, 10) / 100;
+        this._resFt = [];
+        this._resLast = 0;
+        this._resChangedAt = 0;
+        this._applyRenderScale();
+    }
+
+    _applyRenderScale() {
+        try {
+            const dev = this.app.graphicsDevice;
+            dev.maxPixelRatio = Math.max(0.5, Math.min(1, this._resScale || 1));
+            this.app.resizeCanvas();
+        } catch (e) { }
+    }
+
+    _autoRenderScale() {
+        if (this._resMode !== 'auto' || this.paused) return;
+        const now = performance.now();
+        if (this._resLast) { this._resFt.push(now - this._resLast); if (this._resFt.length > 60) this._resFt.shift(); }
+        this._resLast = now;
+        if (this._resFt.length < 30) return;
+        if (now - (this._resChangedAt || 0) < 2500) return;   // hysteresis: no flapping
+        let sum = 0; for (const v of this._resFt) sum += v;
+        const avg = sum / this._resFt.length;
+        const cur = this._resScale || 1;
+        if (avg > 20 && cur > 0.7) { this._resScale = Math.max(0.7, cur - 0.15); this._resChangedAt = now; this._resFt.length = 0; this._applyRenderScale(); }
+        else if (avg < 12 && cur < 1) { this._resScale = Math.min(1, cur + 0.15); this._resChangedAt = now; this._resFt.length = 0; this._applyRenderScale(); }
     }
 
     // GRAPHICS > Shadows. On: the sun casts, the player, bots and viewmodel have
@@ -2495,6 +2530,7 @@ export class Game extends Script {
             this._warmed = true;
             try { this.wp.warmAudio(); } catch (e) { }
         }
+        this._autoRenderScale();
         const nowMs = performance.now();
         if (this._dead && this._fall && this.mv) {
             const f = this._fall, mv = this.mv;

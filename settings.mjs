@@ -18,7 +18,8 @@ export const DEFAULTS = {
     arrows: 0,      // turn arrows OFF: CoD Mobile has none and they cost the corner
     volume: 70,
     haptics: 1,
-    shadows: 1    // the sun's shadow pass. Off is the cheap mode for a slow phone.
+    shadows: 1,   // the sun's shadow pass. Off is the cheap mode for a slow phone.
+    res: 'auto'   // render scale: 'auto', '100', '85', '70'
 };
 
 export function loadSettings() {
@@ -62,7 +63,8 @@ const ROWS = {
     audio: [
         { key: 'volume', label: 'Master volume', type: 'range', min: 0, max: 100, step: 5, unit: '' },
         { key: 'haptics', label: 'Haptics', type: 'switch' },
-        { key: 'shadows', label: 'Shadows', type: 'switch' }
+        { key: 'shadows', label: 'Shadows', type: 'switch' },
+        { key: 'res', label: 'Render scale', type: 'select', options: [['auto', 'Auto'], ['100', '100%'], ['85', '85%'], ['70', '70%']] }
     ]
 };
 const RAIL = [
@@ -214,4 +216,7 @@ export function applySettings(s, game) {
     // the shadow pass: off is worth a couple of hundred draw calls a frame on a
     // phone that is struggling, and it persists with his other settings
     if (game.setShadows) game.setShadows(s.shadows == null ? true : !!s.shadows);
+    // render scale: the backing store shrinks, the CSS size does not, so the HUD
+    // stays sharp and only the 3D costs less fill
+    if (game.setRenderScale) game.setRenderScale(s.res == null ? 'auto' : s.res);
 }
