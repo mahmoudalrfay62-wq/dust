@@ -890,6 +890,7 @@ export class Game extends Script {
                 // the rig ships in an A-pose: drop the arms to the sides so the
                 // soldier reads as standing, not as a mannequin on a rack
                 this.poseCharacter(entity);
+                this.setupPlayerWalk();
                 this.mountHeldWeapon();
                 // bots are the default: he opens one link and lands in a fight.
                 // ?bots=0 is the escape hatch that gives the clean range
@@ -1227,6 +1228,53 @@ export class Game extends Script {
         o.start(now); o.stop(now + 0.08);
     }
 
+    // The player's own rig gets the same procedural cycle as the bots. In third
+    // person his soldier used to slide across the snow with rigid legs, which is
+    // exactly what he complained about in the enemies.
+    setupPlayerWalk() {
+        const bones = this.charBones;
+        if (!bones) return;
+        const bone = (re) => { const k = Object.keys(bones).find((n) => re.test(n)); return k ? bones[k] : null; };
+        const snap = (e) => { if (!e) return null; const a = e.getLocalEulerAngles(); return { x: a.x, y: a.y, z: a.z }; };
+        const thighL = bone(/Bip01_L_Thigh/), thighR = bone(/Bip01_R_Thigh/);
+        const calfL = bone(/Bip01_L_Calf/), calfR = bone(/Bip01_R_Calf/);
+        const armL = bone(/Bip01_L_UpperArm/), armR = bone(/Bip01_R_UpperArm/);
+        this.playerWalk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR,
+            bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR), bAL: snap(armL), bAR: snap(armR) };
+    }
+
+    updatePlayerWalk(dt) {
+        const w = this.playerWalk;
+        if (!w || !this.character) return;
+        if (this.viewMode !== 'third') return;              // first person shows none of him
+        const mv = this.mv;
+        const speed = mv ? mv.speed : 0;
+        const set = (bone, base, ax, v) => {
+            if (!bone || !base) return;
+            const a = { x: base.x, y: base.y, z: base.z };
+            a[ax] = base[ax] + v;
+            bone.setLocalEulerAngles(a.x, a.y, a.z);
+        };
+        const t = performance.now() / 1000;
+        if (speed > 0.4) {
+            w.phase += speed * dt * 1.6;
+            const s = Math.sin(w.phase);
+            set(w.thighL, w.bTL, 'y', s * 28);
+            set(w.thighR, w.bTR, 'y', -s * 28);
+            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 38);
+            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 38);
+            set(w.armL, w.bAL, 'y', -s * 10);
+            set(w.armR, w.bAR, 'y', s * 10);
+            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.045, 0);
+        } else {
+            // standing: a slow breath, so he is not a statue either
+            set(w.thighL, w.bTL, 'y', 0); set(w.thighR, w.bTR, 'y', 0);
+            set(w.calfL, w.bCL, 'z', 0); set(w.calfR, w.bCR, 'z', 0);
+            set(w.armL, w.bAL, 'y', 0); set(w.armR, w.bAR, 'y', 0);
+            this.character.setLocalPosition(0, Math.sin(t * 1.1) * 0.008, 0);
+        }
+    }
+
     // The walk cycle: thighs swing opposite each other, the knee only bends one
     // way, the arms counter-swing and the body bobs on each step. Driven by
     // distance travelled, so a bot that is standing still does not walk on the spot.
@@ -1498,6 +1546,7 @@ export class Game extends Script {
             };
         }
         this.updateBots(dt);
+        this.updatePlayerWalk(dt);
         this._hudTick += dt;
         if (this._hudTick > 0.08) {
             this._hudTick = 0;
