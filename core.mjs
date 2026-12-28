@@ -132,7 +132,6 @@ export class Game extends Script {
         mat.diffuseMap = tex;
         mat.cull = CULLFACE_FRONT;
         mat.depthWrite = false;
-        mat.depthTest = false;
         // the sphere sits 400 m out, past the fog end: without this the fog
         // flattens the whole gradient back into one horizon colour
         mat.useFog = false;
