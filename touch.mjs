@@ -21,9 +21,11 @@ export function isTouchDevice() {
     if ((navigator.maxTouchPoints || 0) > 0) return true;
     if ('ontouchstart' in window) return true;
     if (mm('(pointer: coarse)') || mm('(any-pointer: coarse)')) return true;
-    if (mm('(hover: none) and (pointer: none)')) return true;
+    // deliberately not '(hover: none)' on its own: headless desktops and some
+    // laptops report it without any touch input at all
     if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|Opera Mini/i.test(navigator.userAgent || '')) return true;
-    if (window.innerWidth <= 900 && mm('(max-device-width: 900px)')) return true;
+    // a narrow window is NOT a phone signal on its own: a desktop window at
+    // 800 px wide would mount touch controls it cannot use
     return false;
 }
 

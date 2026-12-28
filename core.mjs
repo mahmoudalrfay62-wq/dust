@@ -537,6 +537,14 @@ export class Game extends Script {
                     entity.setLocalPosition(0, 0, 0);
                     entity.setLocalScale(1, 1, 1);
                     entity.setLocalEulerAngles(0, 0, 0);
+                    // the model's meshes are born on the world layer; the viewmodel
+                    // camera only draws the viewmodel layer, so move every mesh
+                    const vmId = this.vmLayer.id;
+                    const setLayers = (e) => {
+                        if (e.render) { e.render.layers = [vmId]; }
+                        e.children.forEach(setLayers);
+                    };
+                    setLayers(entity);
                     if (this.wp && this.wp.vm) {
                         this.wp.vm.children.forEach((c) => {
                             if (c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
