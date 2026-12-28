@@ -418,7 +418,12 @@ export class PlayerMovement extends Script {
             // tilt in radians, so feeding them straight in turned the camera by
             // 0.96 degrees instead of 55 - which reads as "the screen does not move".
             const R2D = 180 / Math.PI;
-            this.camera.setEulerAngles((this.pitch + this.kick) * R2D, (this.yaw + this.kickYaw) * R2D, this.tilt * R2D);
+            // the world-euler write replaces the rig's own rotation, so carry the
+            // rig's tilt (the third-person -6 deg down angle) across by hand; it is
+            // 0 in first person, which leaves that path exactly as it was
+            const rig = this.camera.parent;
+            const rigPitch = (rig && rig !== this.entity) ? rig.getEulerAngles().x : 0;
+            this.camera.setEulerAngles((this.pitch + this.kick) * R2D + rigPitch, (this.yaw + this.kickYaw) * R2D, this.tilt * R2D);
             const cam = this.camera.camera;
             if (cam) {
                 const sprintAdd = this.state === 'sprint' ? this.sprintFovAdd : 0;
