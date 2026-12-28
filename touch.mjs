@@ -152,13 +152,15 @@ export function initTouchControls(mv, wp, app) {
     };
 
     const lookAt = (sx, sy) => {
-        const rot = document.body.classList.contains('dust-rotated');
+        // Read in SCREEN space, never in game space. The stage may be turned a
+        // quarter turn for portrait, but his thumb is on the glass: dragging
+        // right must turn the view right and dragging up must look up, in every
+        // orientation. The old code swapped the axes when the stage was rotated,
+        // so a horizontal drag produced pure pitch and the camera looked dead.
         const dsx = sx - tLook.lx, dsy = sy - tLook.ly;
         tLook.lx = sx; tLook.ly = sy;
-        const dgx = rot ? dsy : dsx;
-        const dgy = rot ? -dsx : dsy;
-        if (mv.lookPixels) mv.lookPixels(dgx, dgy, LOOK_SENS);
-        else mv.lookDelta(dgx, dgy);
+        if (mv.lookPixels) mv.lookPixels(dsx, dsy, LOOK_SENS);
+        else mv.lookDelta(dsx, dsy);
     };
 
     const beginMove = (sx, sy, id) => {
