@@ -374,6 +374,13 @@ export class Game extends Script {
 
     // ------------------------------------------------------------- real map
     loadMap() {
+        // The voxel grid comes from its own file, so it does not have to wait for
+        // the map glb to arrive: both go out together and the build starts as soon
+        // as the second of the two is in.
+        if (!this._voxP) {
+            this._voxP = VoxelWorld.load(this.mapSlot.vox || './assets/map.vox');
+            this._voxT0 = performance.now();
+        }
         loadModel(this.app, this.mapSlot.url, {
             name: 'Map',
             scale: this.mapSlot.scale || 1,
@@ -381,15 +388,9 @@ export class Game extends Script {
             rotation: this.mapSlot.rotation,
             parent: this.world
         }).then((entity) => {
+            console.log('tl mapglb', Math.round(performance.now()));
             this.mapEntity = entity;
-            // give the renderer two frames to compute world bounds before measuring
-            let frames = 0;
-            const wait = () => {
-                frames++;
-                if (frames < 3) { this.app.once('frameend', wait); return; }
-                this.buildMapWorld(entity);
-            };
-            this.app.once('frameend', wait);
+            this.buildMapWorld(entity);
         }).catch((e) => {
             console.warn('map failed to load, keeping the blockout:', e && e.message);
             this.usingMap = false;
@@ -398,9 +399,12 @@ export class Game extends Script {
     }
 
     buildMapWorld(entity) {
-        const t0 = performance.now();
-        const url = this.mapSlot.vox || './assets/map.vox';
-        return VoxelWorld.load(url).then((vw) => this.applyVoxelWorld(vw, t0)).catch((e) => {
+        const t0 = this._voxT0 || performance.now();
+        console.log('tl voxstart', Math.round(performance.now()));
+        return (this._voxP || VoxelWorld.load(this.mapSlot.vox || './assets/map.vox')).then((vw) => {
+            console.log('tl voxparsed', Math.round(performance.now()));
+            return this.applyVoxelWorld(vw, t0);
+        }).catch((e) => {
             console.warn('voxel load failed, keeping the blockout:', e && e.message);
             this.usingMap = false;
             this.buildBlockout();

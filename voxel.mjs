@@ -80,9 +80,11 @@ export class VoxelWorld {
     // without CPU-side positions), so the grid is baked offline from the same glb by
     // vox.py and shipped next to it as a compact RLE file.
     static async load(url) {
+        const tf = performance.now();
         const res = await fetch(url);
         if (!res.ok) throw new Error('vox fetch failed: ' + res.status);
         const buf = new Uint8Array(await res.arrayBuffer());
+        console.log('tl voxfetch', Math.round(performance.now() - tf), 'bytes', buf.length);
         const dv = new DataView(buf.buffer);
         const magic = String.fromCharCode(buf[0], buf[1], buf[2], buf[3]);
         if (magic !== 'DVX1') throw new Error('bad vox magic ' + magic);
@@ -107,6 +109,7 @@ export class VoxelWorld {
             if (val) world.data.fill(1, p, Math.min(total, p + count));
             p += count;
         }
+        console.log('tl voxdecode', Math.round(performance.now() - tf), 'runs to', o);
         world.triangles = 0;
         return world;
     }

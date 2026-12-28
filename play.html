@@ -88,10 +88,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=83';
-import { PlayerMovement } from './player-movement.mjs?v=83';
-import { Weapon } from './gun.mjs?v=83';
-import { isTouchDevice } from './touch.mjs?v=83';
+import { Game } from './core.mjs?v=84';
+import { PlayerMovement } from './player-movement.mjs?v=84';
+import { Weapon } from './gun.mjs?v=84';
+import { isTouchDevice } from './touch.mjs?v=84';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -120,6 +120,13 @@ window.DUST = { app, game };
 
 app.start();
 
+// The build is CPU-bound and the map is heavy. While the title card is up the
+// canvas is hidden behind it anyway, so rendering is paused: on a software
+// renderer a single frame costs over a second and the loader's fetch and build
+// callbacks sat behind those frames, which is where the load time went.
+app.autoRender = false;
+app.renderNextFrame = true;
+
 // drop the title card once the first frames are on screen and lock the mouse on click
 const boot = document.getElementById('boot');
 let hidden = false;
@@ -133,17 +140,17 @@ const tryHide = () => {
     if (el) el.textContent = 'BUILDING MAP';
     return;
   }
-  hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+  hidden = true; app.autoRender = true; console.log('tl hide', Math.round(performance.now()), 'frame', window.DUST && window.DUST.game && window.DUST.game.app ? window.DUST.game.app.frame : -1); boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
   // he only starts playing now, so the bots' quiet beat starts now too
   if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
   if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
 };
-const hide = () => { wantPlay = true; tryHide(); };
+const hide = () => { if (!wantPlay) console.log('tl tap', Math.round(performance.now())); wantPlay = true; tryHide(); };
 setInterval(() => { if (!hidden) tryHide(); }, 200);
 // safety net: the card must never trap him if the map somehow never reports ready
 setTimeout(() => {
   if (hidden || !wantPlay) return;
-  hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+  hidden = true; app.autoRender = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
   if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
   if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
 }, 60000);
