@@ -443,8 +443,11 @@ export class Game extends Script {
             nearClip: 0.05,
             farClip: 600
         });
+        const camRig = new Entity('CameraRig');
+        player.addChild(camRig);
+        this.camRig = camRig;
         camera.setLocalPosition(0, 1.68, 0);
-        player.addChild(camera);
+        camRig.addChild(camera);
         this.camera = camera;
 
         // --- viewmodel pass -------------------------------------------------
@@ -479,8 +482,8 @@ export class Game extends Script {
         // along +X, so a quarter turn puts the muzzle down -Z, then the group is
         // nudged low and right the way a first-person weapon sits
         vmGroup.setLocalEulerAngles(0, 90, 0);
-        vmGroup.setLocalPosition(0, -0.06, -0.4);
-        vmGroup.setLocalScale(0.0254, 0.0254, 0.0254);
+        vmGroup.setLocalPosition(0.17, -0.14, -0.55);
+        vmGroup.setLocalScale(0.0125, 0.0125, 0.0125);
         vmCamera.addChild(vmGroup);
         this.vmGroup = vmGroup;
 
@@ -493,11 +496,11 @@ export class Game extends Script {
         this.setView = (mode) => {
             this.viewMode = mode;
             if (mode === 'third') {
-                camera.setLocalPosition(0, 1.95, 4.4);
+                this.camRig.setLocalPosition(0, 0.45, 4.2);
                 if (this.vmGroup) this.vmGroup.enabled = false;
                 if (this.character) this.character.enabled = true;
             } else {
-                camera.setLocalPosition(0, 1.68, 0);
+                this.camRig.setLocalPosition(0, 0, 0);
                 if (this.vmGroup) this.vmGroup.enabled = true;
                 if (this.character) this.character.enabled = false;
             }
@@ -592,7 +595,8 @@ export class Game extends Script {
                 }
             } else if (kind === 'character') {
                 this.character = entity;
-                entity.setLocalPosition(0, -1.05, 0);   // the rig's origin is at the eye
+                entity.setLocalPosition(0, 0, 0);        // feet on the floor
+                entity.setLocalScale(0.0254, 0.0254, 0.0254);
                 entity.setLocalEulerAngles(0, 180, 0);
                 this.player.addChild(entity);
                 entity.enabled = (this.viewMode === 'third');
