@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=169';
+import { Fx } from './fx.mjs?v=170';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -1530,7 +1530,7 @@ export class Game extends Script {
     _audioCtx() {
         const wp = this.wp;
         if (!wp) return null;
-        if (!wp.audio) { try { wp._ensureAudio(); } catch (e) { } }
+        try { wp.warmAudio(); } catch (e) { }
         const ac = wp.audio;
         if (!ac) return null;
         if (ac.state === 'suspended') { try { ac.resume(); } catch (e) { } }

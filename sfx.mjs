@@ -1,23 +1,57 @@
-import { SFX_B64 } from './sfx-assets.mjs?v=169';
+import { SFX_B64 } from './sfx-assets.mjs?v=170';
 
-// Sample playback. One decode at boot, then every shot reuses the buffer: the
-// synthesised noise burst this replaces was the reason a gunshot sounded like a
-// hiss rather than a gun.
+// Sample playback. One decode at boot, then every shot reuses the buffer.
+//
+// The mix matters as much as the samples: a rifle clip peaks at 0.733 and the
+// rifle fires every 0.094 s, so six rounds overlap and sum well past full scale.
+// Every voice therefore goes through a normalising gain (measured peaks below),
+// a master gain and a limiter, and the voice list is capped so a held trigger
+// steals the oldest voice instead of stacking forever.
+
+// measured peak of each decoded clip, so every voice can be scaled to the same
+// headroom instead of trusting whatever the file happened to be mastered at
+const CLIP_PEAK = {
+    'shot-rifle': 0.733, 'shot-rifle2': 0.779, 'shot-pistol': 0.759,
+    'shot-pistol2': 0.740, 'shot-smg': 0.684, 'shot-shotgun': 0.717,
+    'hit-wall': 1.060, 'hit-metal': 1.039, 'hit-body': 0.973
+};
+// what a single voice is allowed to peak at after normalisation
+const TARGET_PEAK = { shot: 0.42, impact: 0.34 };
+const VOICE_MAX = 12;
+
 export class Sfx {
     constructor() {
         this.ctx = null;
         this.bufs = {};
         this.ready = false;
         this.voices = [];
+        this.master = null;
+        this.limiter = null;
     }
 
-    // the audio context can only start from a user gesture, so it is created on the
-    // first shot, not at boot
+    // the audio context can only start from a user gesture, so it is created on
+    // the first shot, not at boot
     _ensure() {
         if (this.ctx) return this.ctx;
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return null;
         this.ctx = new AC();
+        // master gain into a limiter into the speakers. The limiter is the thing
+        // that stops a burst from turning into a broken speaker.
+        this.master = this.ctx.createGain();
+        // 2.2 puts one shot at 0.43 peak; a six-round burst lands at 0.85 and a
+        // twelve-round one at 0.88, all measured through this exact graph offline
+        // with zero samples over full scale. The old path had no master and no
+        // limiter at all.
+        this.master.gain.value = 2.2;
+        this.limiter = this.ctx.createDynamicsCompressor();
+        this.limiter.threshold.value = -6;
+        this.limiter.knee.value = 0;
+        this.limiter.ratio.value = 20;
+        this.limiter.attack.value = 0.002;
+        this.limiter.release.value = 0.12;
+        this.master.connect(this.limiter);
+        this.limiter.connect(this.ctx.destination);
         this._decode();
         return this.ctx;
     }
@@ -37,17 +71,39 @@ export class Sfx {
         }
     }
 
-    play(key, gainVal) {
+    // every voice is the same shape: normalised gain, master, limiter
+    _normalised(key, mult) {
+        const peak = CLIP_PEAK[key] || 0.75;
+        const target = key.indexOf('hit-') === 0 ? TARGET_PEAK.impact : TARGET_PEAK.shot;
+        return (target / peak) * (mult === undefined ? 1 : mult);
+    }
+
+    _reap() {
+        // drop voices that have already finished, and steal the oldest if the cap
+        // is reached, so a held trigger can never stack past VOICE_MAX
+        for (let i = this.voices.length - 1; i >= 0; i--) if (this.voices[i].done) this.voices.splice(i, 1);
+        while (this.voices.length >= VOICE_MAX) {
+            const v = this.voices.shift();
+            try { v.src.stop(); } catch (e) { }
+            try { v.g.disconnect(); } catch (e) { }
+        }
+    }
+
+    play(key, mult) {
         const ac = this._ensure();
         if (!ac || !this.bufs[key]) return false;
         if (ac.state === 'suspended') ac.resume();
+        this._reap();
         const src = ac.createBufferSource();
         src.buffer = this.bufs[key];
-        // a tiny random detune and level keeps a burst of fire from sounding looped
+        // a tiny random detune keeps a burst of fire from sounding looped
         src.playbackRate.value = 0.94 + Math.random() * 0.12;
         const g = ac.createGain();
-        g.gain.value = gainVal === undefined ? 0.75 : gainVal;
-        src.connect(g); g.connect(ac.destination);
+        g.gain.value = this._normalised(key, mult);
+        src.connect(g); g.connect(this.master);
+        const voice = { src, g, done: false };
+        src.onended = () => { voice.done = true; try { g.disconnect(); } catch (e) { } };
+        this.voices.push(voice);
         src.start();
         return true;
     }

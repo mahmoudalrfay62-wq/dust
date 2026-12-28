@@ -1,5 +1,5 @@
 import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
-import { FX_B64 } from './fx-assets.mjs?v=169';
+import { FX_B64 } from './fx-assets.mjs?v=170';
 
 // Hit feedback: puffs on surfaces, a puff on a body, and holes that stay.
 //
@@ -47,7 +47,7 @@ const FRAG_ADD = [
 
 const KINDS = ['dust', 'spark', 'soft', 'blood'];
 const PUFF_POOL = 12;
-const DECAL_POOL = 20;
+const DECAL_POOL = 32;
 
 export class Fx {
     constructor(app, camera) {
@@ -187,7 +187,10 @@ export class Fx {
         }
         d.alive = true;
         d.age = 0;
-        d.life = 9.0;
+        // a bullet hole does not expire. The pool is the cap: when it is full the
+        // oldest hole is recycled. A hole that vanishes off a wall that is still on
+        // screen is more noticeable than no hole at all.
+        d.life = Infinity;
         d.e.enabled = true;
         const sc = 0.17 + Math.random() * 0.05;
         d.e.setLocalScale(sc, sc, sc);
@@ -226,9 +229,6 @@ export class Fx {
             const d = this.decals[i];
             if (!d.alive) continue;
             d.age += dt;
-            if (d.age >= d.life) { d.alive = false; d.e.enabled = false; continue; }
-            const left = d.life - d.age;
-            if (left < 1.5) d.mat.setParameter('uColor', [1, 1, 1, 0.95 * (left / 1.5)]);
         }
     }
 }

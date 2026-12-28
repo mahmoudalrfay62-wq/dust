@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v=169';
+import { Sfx } from './sfx.mjs?v=170';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -270,18 +270,28 @@ export class Weapon extends Script {
         this.audio = new Ctx();
     }
 
+    // warm the sample path on the play tap, so the context exists before the first
+    // shot. Only the recorded path is warmed: the synth fallback makes its own
+    // context the first time it is actually needed, never on spec.
+    warmAudio() {
+        try { if (!this.sfx) this.sfx = new Sfx(); this.sfx._ensure(); } catch (e) { }
+    }
+
     playShot() {
-        this._ensureAudio();
-        const ac = this.audio;
-        if (!ac) return;
         // the recorded round first: the synthesised burst below is only the fallback
         // for a browser that will not decode the sample
         // a browser that refuses the audio context must never stop the gun from firing
         try {
             if (!this.sfx) this.sfx = new Sfx();
             const clip = SHOT_CLIP[this.wi || 0] || 'shot-rifle';
-            if (this.sfx.play(clip, 0.8)) return;
+            if (this.sfx.play(clip, 1)) return;
+            // the samples are still decoding: stay silent rather than firing the
+            // synth fallback, which would open a second audio context on spec
+            if (!this.sfx.ready) return;
         } catch (e) { }
+        this._ensureAudio();
+        const ac = this.audio;
+        if (!ac) return;
         if (ac.state === 'suspended') ac.resume();
         const now = ac.currentTime;
         const dur = 0.16;
