@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { applyDustSky } from './dust-sky.mjs?v=27';
+import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
@@ -151,9 +151,11 @@ export class Game extends Script {
         // points it away from the soldier is a quarter turn about X inside a
         // half turn about Y; the extra -8 tips the muzzle down a touch
         const desired = new Quat();
-        desired.setFromEulerAngles(0, 180, 0);
+        // canted across the body so the rifle reads from behind instead of
+        // disappearing down its own barrel line: 155 yaw, muzzle down 15
+        desired.setFromEulerAngles(0, 155, 0);
         const tip = new Quat();
-        tip.setFromEulerAngles(-98, 0, 0);
+        tip.setFromEulerAngles(-105, 0, 0);
         desired.mul(tip);
         const world = new Quat();
         world.set(0, 0, 0, 1);
