@@ -168,12 +168,24 @@ export function initSettings(game) {
         });
     };
 
+    // The match stops while the panel is up. He opens SET to nudge a slider in the
+    // middle of a fight, and before this the bots kept shooting: health 12.9 to 0
+    // behind a full-screen panel with no death overlay and no red arc, then a
+    // respawn while he was still in the menu.
     const open = (startCat) => {
         draft = loadSettings();
         if (startCat && ROWS[startCat]) cat = startCat;
         drawRail(); drawRows(); el.style.display = 'block';
+        if (game) game._menuOpen = true;
+        if (game && game.setPaused) { try { game.setPaused(true); } catch (e) { } }
     };
-    const close = () => { el.style.display = 'none'; };
+    const close = () => {
+        el.style.display = 'none';
+        if (game) game._menuOpen = false;
+        // core re-applies the pause from the portrait gate on its next frame, so a
+        // phone held upright still stays paused with the panel shut
+        if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } }
+    };
 
     el.querySelector('#ds-save').addEventListener('click', () => { saveSettings(draft); applySettings(draft, game); close(); });
     // CLOSE leaves every value exactly as it was when the panel opened: open()

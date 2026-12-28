@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=184';
+import { Fx } from './fx.mjs?v=185';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -43,7 +43,7 @@ export class Game extends Script {
         // bottom-left is the joystick and the health bar, top-left is the score and
         // the killfeed, top-right the minimap: this sits in the clear band down the
         // left edge, below the score block and above the stick
-        d.style.cssText = 'position:fixed;left:10px;top:112px;z-index:9999;pointer-events:none;' +
+        d.style.cssText = 'position:fixed;left:10px;top:116px;z-index:9999;pointer-events:none;' +
             'font:600 15px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace;color:#eaf3fa;' +
             'text-shadow:0 1px 3px rgba(0,0,0,.95);background:rgba(8,12,16,.55);' +
             'padding:6px 9px;border-radius:6px;white-space:pre;letter-spacing:.02em;';
@@ -101,6 +101,8 @@ export class Game extends Script {
         if (!this._fpsTried) { this._fpsTried = true; this._initFpsOverlay(); }
         const el = this._fpsEl;
         if (!el) return;
+        // out of the way of the settings panel, which is full screen
+        if (el.style.display !== (this._menuOpen ? 'none' : 'block')) el.style.display = this._menuOpen ? 'none' : 'block';
         const now = performance.now();
         if (this._fpsLast) {
             const dt = now - this._fpsLast;
@@ -2459,7 +2461,10 @@ export class Game extends Script {
         // The body class is the source of truth, checked every frame: a missed resize
         // event used to leave him paused in landscape, which is the worse failure.
         const portraitNow = document.body.classList.contains('dust-portrait');
-        if (portraitNow !== this.paused) this.setPaused(portraitNow);
+        // the settings panel pauses too, and a phone turned upright while the panel
+        // is open must not unpause behind it: one wanted-pause for both
+        const wantPause = portraitNow || !!this._menuOpen;
+        if (wantPause !== this.paused) this.setPaused(wantPause);
         if (this.paused) return;
         // the death turn: ease the yaw toward the killer for a third of a second.
         // This writes yaw only; the camera euler path is untouched.
