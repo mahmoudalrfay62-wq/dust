@@ -36,6 +36,13 @@ export class Weapon extends Script {
         this.flashT = 0;
         this.reloading = false;
         this.shots = 0;
+        // ?bloom=1 only: Call of Duty style hip-fire bloom
+        this.bloomOn = /[?&]bloom=1/.test(location.search);
+        this.bloomBase = 0.052;
+        this.bloomCap = 0.122;
+        this.bloomPerShot = 0.042;
+        this.bloomRecover = 0.28;
+        this.bloom = 0;
         this.hits = 0;
         this.tracers = [];
         this.targets = this.targets || [];
@@ -295,9 +302,23 @@ export class Weapon extends Script {
         const origin = camEnt.getPosition().clone();
         const dir = camEnt.forward.clone();
         // crouched and prone shots are tighter: the stance is worth something
-        const spread = (mv && mv.ads ? this.adsSpread : this.spread) * (mv && mv.spreadMul ? mv.spreadMul : 1);
-        dir.x += (Math.random() - 0.5) * spread * 2;
-        dir.y += (Math.random() - 0.5) * spread * 2;
+        const ads = !!(mv && mv.ads);
+        let spread = (ads ? this.adsSpread : this.spread) * (mv && mv.spreadMul ? mv.spreadMul : 1);
+        // hip fire bloom, behind ?bloom=1: every shot widens the cone and it
+        // recovers while he is not firing. ADS spread is left exactly as it was.
+        if (this.bloomOn && !ads) {
+            spread = Math.min(this.bloomCap, this.bloomBase + this.bloom);
+            this.bloom = Math.min(this.bloomCap - this.bloomBase, this.bloom + this.bloomPerShot);
+        }
+        // the offset belongs in the camera's own basis. Adding it to dir.x and dir.y
+        // applied it to WORLD x and y, so the cone changed shape with the heading:
+        // tight sideways when firing along X, tight vertically when firing along Z.
+        const right = camEnt.right, up = camEnt.up;
+        const ox = (Math.random() - 0.5) * spread * 2;
+        const oy = (Math.random() - 0.5) * spread * 2;
+        dir.x += right.x * ox + up.x * oy;
+        dir.y += right.y * ox + up.y * oy;
+        dir.z += right.z * ox + up.z * oy;
         dir.z += (Math.random() - 0.5) * spread * 2;
         dir.normalize();
 
@@ -487,6 +508,7 @@ export class Weapon extends Script {
 
     update(dt) {
         this.cooldown = Math.max(0, this.cooldown - dt);
+        if (this.bloomOn) this.bloom = Math.max(0, this.bloom - this.bloomRecover * dt);
         if (this.firing) this.tryFire();
 
         // flash decay
