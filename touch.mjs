@@ -211,7 +211,9 @@ export function initTouchControls(mv, wp, app) {
         place(stanceBtn, stanceS, rEdge + fireS * 0.94, bpad + fireS * 0.94);
         place(slideBtn, stanceS, rEdge + fireS * 1.72, bpad + fireS * 0.94);
         // clear of the ammo counter, which sits bottom-centre and clipped the disc
-        place(reloadBtn, reloadS, rEdge + fireS * 2.05, pad + fireS * 0.10 + GAP);
+        // and clear of it vertically as well as sideways: at 80-100% the disc was
+        // clipping the pill by 2-6 px, so it sits one gap higher
+        place(reloadBtn, reloadS, rEdge + fireS * 2.05, pad + fireS * 0.10 + GAP * 2);
         // the arrows, when he switches them on: two narrow vertical strips at the far
         // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
         // against the edge points right; the one inside it points left. Nothing about

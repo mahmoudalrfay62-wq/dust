@@ -1474,6 +1474,9 @@ export class Game extends Script {
                         const vx = (np.x - p.x) / d, vz = (np.z - p.z) / d;
                         angDeg = Math.atan2(fx * vz - fz * vx, fx * vx + fz * vz) * 180 / Math.PI;
                     }
+                    // remember who did it and from where: the death screen points
+                    // the camera at him and prints his name
+                    this._lastHit = { name: b.name, dx: np.x - p.x, dz: np.z - p.z, at: now };
                     this.takeDamage(6 + Math.random() * 6, angDeg);
                 }
             }
@@ -1677,7 +1680,7 @@ export class Game extends Script {
             <div id="hud-health" style="display:none;">100 HP</div>
           </div>
           <div id="hud-feed" style="position:absolute;top:calc(44px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));font-size:10.5px;line-height:1.55;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.02em;"></div>
-          <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
+          <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div id="hud-dead-by" style="font-size:15px;letter-spacing:.14em;margin-top:12px;color:#ffb59a;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div><div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
           <div id="hud-ammo" style="position:absolute;right:calc(30% + env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:baseline;gap:5px;${chip}padding:3px 8px 4px 8px;">
             <span id="hud-ammo-mag" style="font-size:19px;font-weight:700;line-height:1;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">30</span>
             <span style="font-size:11px;color:#c6d8e6;text-shadow:0 1px 3px rgba(0,0,0,.95);">/</span>
@@ -1771,7 +1774,9 @@ export class Game extends Script {
         if (arc && typeof dirDeg === 'number') {
             arc.style.transition = 'none';
             arc.style.transform = 'rotate(' + dirDeg.toFixed(0) + 'deg)';
-            arc.style.opacity = '0.9';
+            // it fills as he is worn down, so by the time it kills him it is
+            // already at full instead of appearing at the moment of death
+            arc.style.opacity = String(Math.min(1, 0.45 + 0.55 * Math.min(1, k * 1.5)));
             clearTimeout(this._arcT);
             this._arcT = setTimeout(() => {
                 arc.style.transition = 'opacity 400ms ease-out';
@@ -1781,17 +1786,54 @@ export class Game extends Script {
         if (this.health <= 0) this.die();
     }
 
+    // what the player holds: ammo readout, crosshair and the first-person weapon.
+    // Everything else on the HUD is match information and stays up on death.
+    setCombatHud(on) {
+        const h = this.hud;
+        if (h) {
+            if (h.ammo) h.ammo.style.display = on ? 'flex' : 'none';
+            if (h.hit) h.hit.style.opacity = on ? h.hit.style.opacity : '0';
+            if (h.hint) h.hint.style.display = on ? '' : 'none';
+        }
+        try { if (this.viewmodelEntity) this.viewmodelEntity.enabled = !!on; } catch (e) { }
+    }
+
     die() {
         if (this._dead) return;
         this._dead = true;
         this.health = 0;
         this.updateHud();
         const el = this.hud && this.hud.dead;
-        if (el) el.style.display = 'flex';
+        if (el) {
+            el.style.display = 'flex';
+            const nm = el.querySelector('#hud-dead-by');
+            if (nm) nm.textContent = (this._lastHit && this._lastHit.name) ? ('KILLED BY ' + this._lastHit.name) : '';
+        }
+        // the weapon goes with him, the ammo with it; score, minimap and the
+        // killfeed stay up, which is what CoD does
+        this.setCombatHud(false);
+        // the red arc is at full when it kills him, and it stays there while the
+        // panel is up instead of fading out under it
+        if (this.hud && this.hud.arc) {
+            clearTimeout(this._arcT);
+            this.hud.arc.style.transition = 'none';
+            this.hud.arc.style.opacity = '1';
+        }
+        // turn toward the man who shot him, over a third of a second, using the
+        // same vector the arc is drawn from
+        if (this._lastHit && this.mv && (this._lastHit.dx || this._lastHit.dz)) {
+            const want = Math.atan2(-this._lastHit.dx, -this._lastHit.dz);
+            let d = want - this.mv.yaw;
+            while (d > Math.PI) d -= Math.PI * 2;
+            while (d < -Math.PI) d += Math.PI * 2;
+            this._deathTurn = { from: this.mv.yaw, to: this.mv.yaw + d, t0: performance.now(), ms: 340 };
+        }
         clearTimeout(this._respawnT);
         this._respawnT = setTimeout(() => {
             if (el) el.style.display = 'none';
             this._dead = false;
+            this._deathTurn = null;
+            this.setCombatHud(true);
             this.health = 100;
             // a full-health player must never still be showing the red damage arc
             if (this.hud && this.hud.arc) { clearTimeout(this._arcT); this.hud.arc.style.opacity = '0'; }
@@ -1989,6 +2031,14 @@ export class Game extends Script {
     update(dt) {
         const mv = this.mv;
         if (!mv) return;
+        // the death turn: ease the yaw toward the killer for a third of a second.
+        // This writes yaw only; the camera euler path is untouched.
+        if (this._deathTurn) {
+            const k = Math.min(1, (performance.now() - this._deathTurn.t0) / this._deathTurn.ms);
+            const e = 1 - Math.pow(1 - k, 3);
+            this.mv.yaw = this._deathTurn.from + (this._deathTurn.to - this._deathTurn.from) * e;
+            if (k >= 1) this._deathTurn = null;
+        }
         // out of bounds: the yard has edges and he could walk off one forever
         const pp = this.player && this.player.getPosition();
         const ground = (this.groundY != null) ? this.groundY : 0;
