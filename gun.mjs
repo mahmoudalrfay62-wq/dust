@@ -22,6 +22,8 @@ export class Weapon extends Script {
     /** @attribute */
     adsSpread = 0.0022;
     /** @attribute */
+    sprintOut = 0.28;        // seconds before the weapon can fire after a sprint
+    /** @attribute */
     poseLerp = 12;
     /** @attribute */
     tracerLife = 0.055;
@@ -44,6 +46,8 @@ export class Weapon extends Script {
         this.bobT = 0;
         this.kickT = 0;
         this.blend = 0;
+        this.sprintOutT = 0;
+        this.reloadStart = 0;
         this.buildViewmodel();
         this.bindInput();
     }
@@ -170,6 +174,7 @@ export class Weapon extends Script {
     reload() {
         if (this.reloading || this.ammo === this.magazine) return;
         this.reloading = true;
+        this.reloadStart = performance.now();
         const t = setTimeout(() => { this.ammo = this.magazine; this.reloading = false; }, 1100);
         this._reloadTimer = t;
     }
@@ -262,6 +267,8 @@ export class Weapon extends Script {
     }
 
     tryFire() {
+        // the weapon is still coming up out of a sprint: no shot yet
+        if (this.sprintOutT > 0) return;
         if (this.cooldown > 0 || this.reloading) return;
         if (this.ammo <= 0) { this.reload(); return; }
         this.ammo--;
@@ -370,10 +377,21 @@ export class Weapon extends Script {
         const sliding = mv ? mv.slideT > 0 : false;
         const ads = mv ? mv.ads : false;
 
+        // sprint-out: after a sprint the gun has to come back up, and it cannot
+        // fire until it does
+        this.sprintOutT = sprinting ? this.sprintOut : Math.max(0, this.sprintOutT - dt);
+
         let pos = this.hipPos, rot = this.hipRot;
         if (ads && !sprinting) { pos = this.adsPos; rot = this.adsRot; }
-        else if (sprinting) { pos = this.sprintPos; rot = this.sprintRot; }
+        else if (sprinting || this.sprintOutT > this.sprintOut * 0.45) { pos = this.sprintPos; rot = this.sprintRot; }
         else if (sliding) { pos = this.tacPos; rot = this.tacRot; }
+
+        // reload dip: the weapon drops and rolls while the mag is out
+        let dip = 0;
+        if (this.reloading) {
+            const rt = Math.min(1, (performance.now() - (this.reloadStart || 0)) / 1100);
+            dip = Math.sin(Math.PI * rt);
+        }
 
         // idle sway, walk bob and a recoil kick on the viewmodel itself
         this.swayT += dt;
@@ -392,7 +410,7 @@ export class Weapon extends Script {
         const p = this.vm.getLocalPosition();
         const r = this.vm.getLocalEulerAngles();
         const tx = pos.x + bobX + swayX;
-        const ty = pos.y + bobY + swayY;
+        const ty = pos.y + bobY + swayY - 0.15 * dip;
         const tz = pos.z + kick * 0.045;
         this.vm.setLocalPosition(
             p.x + (tx - p.x) * k,
@@ -402,7 +420,7 @@ export class Weapon extends Script {
         this.vm.setLocalEulerAngles(
             r.x + ((rot.x - kick * 0.10) - r.x) * k,
             r.y + ((rot.y + bobX * 0.6) - r.y) * k,
-            r.z + ((rot.z + bobX * 0.8) - r.z) * k
+            r.z + ((rot.z + bobX * 0.8 + 30 * dip) - r.z) * k
         );
     }
 

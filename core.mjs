@@ -856,7 +856,9 @@ export class Game extends Script {
                 // soldier reads as standing, not as a mannequin on a rack
                 this.poseCharacter(entity);
                 this.mountHeldWeapon();
-                if (/[?&]bots=1/.test(location.search)) this.spawnBots();
+                // bots are the default: he opens one link and lands in a fight.
+                // ?bots=0 is the escape hatch that gives the clean range
+                if (!/[?&]bots=0/.test(location.search)) this.spawnBots();
             } else if (kind === 'prop' && opts) {
                 const p = opts.position || [0, 0, 0];
                 const s = opts.scale || 1;
@@ -1258,9 +1260,18 @@ export class Game extends Script {
     update(dt) {
         const mv = this.mv;
         if (!mv) return;
+        // hit stop: a short near-freeze on every confirmed hit, then straight
+        // back to normal time
+        const now = performance.now();
+        this.app.timeScale = now < (this._hitStopUntil || 0) ? 0.12 : 1;
         if (this.wp && !this.wp._hooked) {
             this.wp._hooked = true;
-            this.wp.onHit = (kill) => this.hitmark(kill);
+            this.wp.onHit = (kill) => {
+                this.hitmark(kill);
+                // a hit freezes the world for a frame or two: that is what makes
+                // a shot land rather than just draw a mark
+                this._hitStopUntil = performance.now() + (kill ? 95 : 55);
+            };
         }
         this.updateBots(dt);
         this._hudTick += dt;

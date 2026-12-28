@@ -68,7 +68,7 @@
 </div>
 <div id="touch-toggle">TOUCH</div>
 <div id="view-toggle">VIEW 1ST</div>
-<div id="test-hit">TEST HIT</div>
+
 <div id="load">LOADING</div>
 <div id="err"></div>
 
@@ -77,10 +77,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=51';
-import { PlayerMovement } from './player-movement.mjs?v=51';
-import { Weapon } from './gun.mjs?v=51';
-import { isTouchDevice } from './touch.mjs?v=51';
+import { Game } from './core.mjs?v=52';
+import { PlayerMovement } from './player-movement.mjs?v=52';
+import { Weapon } from './gun.mjs?v=52';
+import { isTouchDevice } from './touch.mjs?v=52';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -190,13 +190,8 @@ const syncViewBtn = () => {
   viewBtn.classList.toggle('third', third);
   viewBtn.textContent = third ? 'VIEW 3RD' : 'VIEW 1ST';
 };
-const testBtn = document.getElementById('test-hit');
-testBtn.addEventListener('click', (e) => {
-  e.stopPropagation();
-  // a debug aid's job is to prove the hitmarker and the feed fire, not to prove
-  // ballistics (the K key still does that)
-  if (game && game.debugHitDemo) game.debugHitDemo();
-}, true);
+// TEST HIT is gone from the screen: it is a debug control, and the K key still
+// runs the same hit path for our own checks
 
 viewBtn.addEventListener('click', (e) => {
   e.stopPropagation();

@@ -82,6 +82,8 @@ export class PlayerMovement extends Script {
         this.lean = 0;
         this.kick = 0;
         this.kickYaw = 0;
+        this.kickVel = 0;
+        this.kickYawVel = 0;
         this.locked = false;
         this.onGround = true;
         this.speed = 0;
@@ -212,8 +214,10 @@ export class PlayerMovement extends Script {
     }
 
     addRecoil(pitch, yaw) {
-        this.kick = Math.min(this.kick + pitch, this.recoilPitch);
-        this.kickYaw += yaw;
+        // an impulse, not a position: the barrel snaps up, a spring brings it
+        // back down and overshoots a touch. That settle is the recoil feel.
+        this.kickVel += pitch * 26;
+        this.kickYawVel += yaw * 20;
     }
 
     _forwardFlat() {
@@ -352,8 +356,16 @@ export class PlayerMovement extends Script {
         this.tilt += (targetTilt - this.tilt) * (dt > 0 ? 1 - Math.exp(-this.tiltLerp * dt) : 1);
 
         if (dt > 0) {
-            this.kick *= Math.exp(-this.recoilRecovery * dt);
-            this.kickYaw *= Math.exp(-this.recoilRecovery * dt);
+            // sub-stepped so the spring behaves the same at 60 fps and at 3 fps
+            const KS = 300, KD = 24;
+            const n = Math.max(1, Math.ceil(dt / 0.008));
+            const h = dt / n;
+            for (let i = 0; i < n; i++) {
+                this.kickVel += (-KS * this.kick - KD * this.kickVel) * h;
+                this.kick = Math.max(-0.015, Math.min(this.recoilPitch, this.kick + this.kickVel * h));
+                this.kickYawVel += (-KS * this.kickYaw - KD * this.kickYawVel) * h;
+                this.kickYaw = Math.max(-0.02, Math.min(0.02, this.kickYaw + this.kickYawVel * h));
+            }
         }
 
         if (this.camera) {
