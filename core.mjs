@@ -1,4 +1,4 @@
-import { Script, Vec3, Vec2, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES } from 'playcanvas';
+import { Script, Vec3, Vec2, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
@@ -36,7 +36,7 @@ export class Game extends Script {
 
         this.app.scene.ambientLight = new Color(0.34, 0.37, 0.42);
         this.app.scene.fog.type = 'linear';
-        this.app.scene.fog.color = new Color(0.66, 0.72, 0.79);
+        this.app.scene.fog.color = new Color(184 / 255, 201 / 255, 219 / 255);
         this.app.scene.fog.start = 120;
         this.app.scene.fog.end = 420;
 
@@ -103,6 +103,41 @@ export class Game extends Script {
         });
         tex.setSource(canvas);
         return tex;
+    }
+
+    // ----------------------------------------------------------------- sky
+    // A gradient sky is the largest area of the screen and costs no assets: a
+    // sphere parented to the camera, radius under the far clip, lit by nothing.
+    buildSky(camera) {
+        const c = document.createElement('canvas');
+        c.width = 2; c.height = 256;
+        const g = c.getContext('2d');
+        const grad = g.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0.00, 'rgb(41,71,115)');
+        grad.addColorStop(0.52, 'rgb(122,152,190)');
+        grad.addColorStop(0.63, 'rgb(184,201,219)');
+        grad.addColorStop(1.00, 'rgb(89,92,97)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 2, 256);
+
+        const tex = new Texture(this.app.graphicsDevice, {
+            width: 2, height: 256, format: PIXELFORMAT_RGBA8,
+            mipmaps: false, minFilter: FILTER_LINEAR, magFilter: FILTER_LINEAR,
+            addressU: ADDRESS_REPEAT, addressV: ADDRESS_REPEAT, name: 'skyGradient'
+        });
+        tex.setSource(c);
+
+        const mat = new StandardMaterial();
+        mat.useLighting = false;
+        mat.diffuseMap = tex;
+        mat.cull = CULLFACE_FRONT;
+        mat.depthWrite = false;
+        mat.update();
+
+        const sky = new Entity('Sky');
+        sky.addComponent('render', { type: 'sphere', material: mat, castShadows: false });
+        sky.setLocalScale(800, 800, 800);
+        camera.addChild(sky);
     }
 
     // ------------------------------------------------------------- lights
@@ -445,6 +480,7 @@ export class Game extends Script {
             farClip: 600
         });
         camera.camera.toneMapping = TONEMAP_ACES;
+        this.buildSky(camera);
         this.app.scene.exposure = 1.1;
         const camRig = new Entity('CameraRig');
         player.addChild(camRig);
