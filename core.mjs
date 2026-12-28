@@ -1530,8 +1530,8 @@ export class Game extends Script {
         wrap.innerHTML = `
           <div id="hud-top" style="position:absolute;top:calc(8px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
             <div style="${chip}padding:3px 9px 4px 8px;display:flex;align-items:baseline;gap:7px;">
-              <span style="font-size:19px;font-weight:700;letter-spacing:.02em;line-height:1;color:#f2f7fc;">0</span>
-              <span id="hud-score-label" style="font-size:8px;letter-spacing:.22em;color:#8fb0c8;">SCORE</span>
+              <span style="font-size:19px;font-weight:700;letter-spacing:.02em;line-height:1;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">0</span>
+              <span id="hud-score-label" style="font-size:8px;letter-spacing:.22em;color:#c6d8e6;text-shadow:0 1px 3px rgba(0,0,0,.95);">SCORE</span>
             </div>
             <div id="hud-state" style="display:none;">idle</div>
             <div id="hud-speed" style="display:none;">0.0 m/s</div>
@@ -1540,21 +1540,21 @@ export class Game extends Script {
           <div id="hud-feed" style="position:absolute;top:calc(44px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));font-size:10.5px;line-height:1.55;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.02em;"></div>
           <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
           <div id="hud-ammo" style="position:absolute;right:calc(30% + env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:baseline;gap:5px;${chip}padding:3px 8px 4px 8px;">
-            <span id="hud-ammo-mag" style="font-size:19px;font-weight:700;line-height:1;color:#f2f7fc;">30</span>
-            <span style="font-size:11px;color:#8fb0c8;">/</span>
-            <span id="hud-ammo-res" style="font-size:12px;color:#a9c2d6;">120</span>
+            <span id="hud-ammo-mag" style="font-size:19px;font-weight:700;line-height:1;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">30</span>
+            <span style="font-size:11px;color:#c6d8e6;text-shadow:0 1px 3px rgba(0,0,0,.95);">/</span>
+            <span id="hud-ammo-res" style="font-size:12px;color:#cfe0ee;text-shadow:0 1px 3px rgba(0,0,0,.95);">120</span>
           </div>
-          <canvas id="hud-map" width="132" height="132" style="position:absolute;right:calc(10px + env(safe-area-inset-right,0px));top:calc(8px + env(safe-area-inset-top,0px));width:76px;height:76px;border-radius:7px;background:rgba(8,12,17,.34);"></canvas>
+          <canvas id="hud-map" width="132" height="132" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));top:calc(18px + env(safe-area-inset-top,0px));width:76px;height:76px;border-radius:7px;background:rgba(8,12,17,.34);"></canvas>
           <div id="hud-slot" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(26px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;background:rgba(8,12,17,.38);border-radius:4px;padding:2px 7px 2px 5px;color:rgba(255,255,255,.8);">
             <svg width="36" height="14" viewBox="0 0 36 14" style="display:block"><path d="M1 7h7l2-3h11l1 2h7l1 1v2h-8l-2 2H10L8 9H1z" fill="currentColor" opacity=".85"/><path d="M12 9v3h3V9" fill="currentColor" opacity=".6"/></svg>
-            <span id="hud-slot-ammo" style="font-size:11px;font-weight:700;color:#f2f7fc;">30</span>
+            <span id="hud-slot-ammo" style="font-size:11px;font-weight:700;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">30</span>
           </div>
           <div id="hud-hp" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;">
-            <span style="font-size:8px;letter-spacing:.2em;color:#9fb8cc;">HP</span>
-            <div style="width:132px;height:6px;background:rgba(8,12,17,.45);border:none;border-radius:3px;overflow:hidden;">
+            <span style="font-size:8px;letter-spacing:.2em;color:#dfeaf4;text-shadow:0 1px 3px rgba(0,0,0,.95);">HP</span>
+            <div style="width:132px;height:6px;background:rgba(6,10,14,.66);box-shadow:0 1px 3px rgba(0,0,0,.55);border:none;border-radius:3px;overflow:hidden;">
               <div id="hud-hp-fill" style="width:100%;height:100%;background:linear-gradient(90deg,#57d07a,#8fe6a4);"></div>
             </div>
-            <span id="hud-hp-num" style="font-size:10px;color:#cfe0ee;">100</span>
+            <span id="hud-hp-num" style="font-size:10px;color:#eaf3fa;text-shadow:0 1px 3px rgba(0,0,0,.95);">100</span>
           </div>
           <div style="position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px 0 0 -1.5px;background:#eaf2ff;border-radius:50%;box-shadow:0 0 4px rgba(0,0,0,.9);"></div>
           <svg id="hud-hit" width="46" height="46" viewBox="0 0 46 46" style="position:absolute;left:50%;top:50%;margin:-23px 0 0 -23px;opacity:0;transform-origin:center;">
@@ -1799,9 +1799,24 @@ export class Game extends Script {
         g.beginPath();
         g.moveTo(R, R - 9); g.lineTo(R - 6, R + 7); g.lineTo(R, R + 3); g.lineTo(R + 6, R + 7);
         g.closePath(); g.fill();
-        // north tick on the rim
-        g.fillStyle = 'rgba(255,138,61,.9)';
-        g.fillRect(R - 2, 2, 4, 5);
+        // compass: a readable arc across the top rim and the heading letter, so
+        // which way he faces is legible at a glance on a phone
+        g.strokeStyle = 'rgba(255,255,255,.55)';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.arc(R, R, R - 4, -Math.PI * 0.78, -Math.PI * 0.22);
+        g.stroke();
+        const deg = ((-yaw * 180 / Math.PI) % 360 + 360) % 360;
+        const letters = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+        const heading = letters[Math.round(deg / 45) % 8];
+        g.font = 'bold ' + Math.round(W * 0.14) + 'px ui-monospace, monospace';
+        g.textAlign = 'center';
+        g.textBaseline = 'top';
+        g.fillStyle = 'rgba(255,255,255,.92)';
+        g.shadowColor = 'rgba(0,0,0,.9)';
+        g.shadowBlur = 4;
+        g.fillText(heading, R, 3);
+        g.shadowBlur = 0;
     }
 
     updateHud() {

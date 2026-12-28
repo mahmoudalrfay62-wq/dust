@@ -186,11 +186,14 @@ export function initTouchControls(mv, wp, app) {
         const turnS = Math.round(fireS * 0.46);
         place(turnR, turnS, pad, bpad + fireS * 1.70);
         place(turnL, turnS, pad + turnS + Math.round(fireS * 0.10), bpad + fireS * 1.70);
-        place(view, viewS, pad, bpad + fireS * 2.36);
+        // the small icons group under the minimap with a real gap, instead of
+        // touching its bottom edge
+        const mapSize = 76;
+        const iconsBottom = h - pad - mapSize - 12 - viewS;
+        place(view, viewS, pad, iconsBottom);
+        place(gear, Math.round(fireS * 0.5), pad + viewS + 8, iconsBottom + Math.round((viewS - fireS * 0.5) / 2));
         if (padEl) place(padEl, Math.round(fireS * 1.05), pad + fireS * 1.95, bpad + fireS * 0.55);
-        // the gear sits beside the minimap the way CoD's small icons do,
-        // clear of the disc cluster
-        place(gear, Math.round(fireS * 0.5), pad + 82, h - pad - Math.round(fireS * 0.5));
+
     };
 
     const stickHome = () => {
