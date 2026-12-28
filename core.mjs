@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=170';
+import { Fx } from './fx.mjs?v=171';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -1883,7 +1883,10 @@ export class Game extends Script {
         if (this._dead && this._deadUntil) this._deadUntil += shift;
         if (this._deathCut) this._deathCut.at += shift;
         try { if (this.wp && this.wp.shiftTimers) this.wp.shiftTimers(shift); } catch (e) { }
-        for (const g of (this._nades || [])) g.t = Math.max(0, g.t - shift / 1000);
+        // the grenade fuse is deliberately NOT shifted: g.t counts UP toward g.fuse
+        // and the whole sim is frozen while paused, so nothing advanced and nothing
+        // needs giving back. Subtracting here moved a count-up clock backwards and
+        // the Math.max clamp handed any long pause a fresh fuse.
     }
 
     // what the player holds: ammo readout, crosshair and the first-person weapon.
