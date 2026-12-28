@@ -105,7 +105,9 @@ const syncTouchBtn = () => {
   toggleBtn.textContent = on ? 'TOUCH ON' : 'TOUCH OFF';
 };
 const syncOrientation = () => {
-  const portrait = touch && window.innerHeight > window.innerWidth;
+  // before the first tap he sees the title card, not the overlay; the overlay
+  // appears once he has started and the phone is still upright
+  const portrait = touch && window.__dustStarted && window.innerHeight > window.innerWidth;
   document.body.classList.toggle('portrait-phone', portrait);
 };
 window.addEventListener('resize', syncOrientation);
@@ -117,7 +119,10 @@ setTimeout(syncTouchBtn, 400);
 // refuses the lock the rotate overlay stays up instead of a portrait game.
 let asked = false;
 const goLandscape = async () => {
-  if (!touch || asked) return;
+  if (!touch) return;
+  window.__dustStarted = true;
+  syncOrientation();
+  if (asked) return;
   asked = true;
   try {
     const el = document.documentElement;
