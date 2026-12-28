@@ -104,6 +104,7 @@ export function initTouchControls(mv, wp, app) {
     const slide = makeButton('SLIDE', 84, 30, 130, 0.46);
     const jump = makeButton('JUMP', 72, 130, 24, 0.42);
     const aim = makeButton('AIM', 72, 128, 118, 0.42);
+    const view = makeButton('VIEW', 66, 214, 132, 0.4);
 
     document.body.appendChild(root);
 
@@ -182,6 +183,7 @@ export function initTouchControls(mv, wp, app) {
     bindButton(aim, () => { mv.ads = true; }, () => { mv.ads = false; });
     bindButton(jump, () => mv.jump(), null);
     bindButton(slide, () => mv.toggleCrouch(), null);
+    bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
 
     // ---------------------------------------------------------------- wiring
     // One element per job: the stick circle moves him, the look surface turns the

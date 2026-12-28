@@ -133,6 +133,11 @@ document.addEventListener('click', () => {
 }, true);
 document.addEventListener('touchend', () => { hide(); goFullscreen(); }, true);
 
+// V switches between the first-person weapon and the character behind him
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'v' || e.key === 'V') { if (game && game.toggleView) game.toggleView(); }
+});
+
 toggleBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   hide();

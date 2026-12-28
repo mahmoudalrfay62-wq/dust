@@ -21,6 +21,7 @@ export const ASSET_SLOTS = {
     // the map replaces the blockout arena entirely; scale 1 assumes metres
     map: { url: './assets/coverfire_map.glb', scale: 1, vox: './assets/map.vox' },
     viewmodel: { url: './assets/fennec.glb' },
+    character: { url: './assets/velikan.glb', scale: 1 },
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],
@@ -64,6 +65,11 @@ export function loadSlots(app, slots, onLoaded) {
             .then((e) => onLoaded('prop', e, p))
             .catch((e) => console.warn('prop slot failed:', e.message)));
     });
+    if (slots.character && slots.character.url) {
+        jobs.push(loadModel(app, slots.character.url, Object.assign({ name: 'CharacterModel' }, slots.character))
+            .then((e) => onLoaded('character', e))
+            .catch((e) => console.warn('character slot failed:', e.message)));
+    }
     if (slots.targets && slots.targets.url) {
         jobs.push(loadModel(app, slots.targets.url, Object.assign({ name: 'TargetModel' }, slots.targets))
             .then((e) => onLoaded('targets', e))
