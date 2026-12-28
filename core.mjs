@@ -895,7 +895,7 @@ export class Game extends Script {
           </svg>
           <div id="hud-dmg" style="position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse at center,rgba(150,0,0,0) 40%,rgba(150,0,0,.55) 78%,rgba(110,0,0,.88) 100%);"></div>
           <div id="hud-arc" style="position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;border-top:4px solid rgba(255,70,70,.95);opacity:0;transform-origin:center;"></div>
-          <div id="hud-feed" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));top:calc(104px + env(safe-area-inset-top,0px));font-size:12px;line-height:1.55;text-align:right;text-shadow:0 1px 3px rgba(0,0,0,.9);"></div>
+          <div id="hud-feed" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));top:calc(104px + env(safe-area-inset-top,0px));font-size:12px;line-height:1.5;text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px;"></div>
           <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim</div>
         `;
         (document.getElementById('stage') || document.body).appendChild(wrap);
@@ -964,7 +964,10 @@ export class Game extends Script {
         if (!feed) return;
         const row = document.createElement('div');
         row.textContent = killer + '  killed  ' + victim;
-        row.style.opacity = '1';
+        // the map is snow white, so a bare white row disappears into it: give
+        // every feed line its own dark plate the way the rest of the HUD needs
+        row.style.cssText = 'opacity:1;background:rgba(10,14,20,.62);border:1px solid rgba(150,180,210,.35);' +
+            'border-radius:5px;padding:2px 7px;color:#e8eef5;text-shadow:0 1px 2px rgba(0,0,0,.9);';
         feed.insertBefore(row, feed.firstChild);
         while (feed.children.length > 5) feed.removeChild(feed.lastChild);
         setTimeout(() => {
