@@ -282,13 +282,24 @@ export class Game extends Script {
     // environment atlas is what gives metal something to reflect, which is why
     // the weapon's metalness-1 materials resolved to black without it.
     loadSkyPack() {
-        applyDustSky(this.app, './assets/dust-sky-day-1k.hdr').then(() => {
-            if (this.gradientSky) this.gradientSky.enabled = false;
-            // the pack's sun sits at 48 degrees; the yard reads flatter there, so
-            // buildLights keeps a lower sun for longer shadows
-        }).catch((e) => {
-            console.warn('sky pack failed, keeping the gradient', e);
-        });
+        const start = () => {
+            applyDustSky(this.app, './assets/dust-sky-day-1k.hdr').then(() => {
+                if (this.gradientSky) this.gradientSky.enabled = false;
+                // the pack's sun sits at 48 degrees; the yard reads flatter there, so
+                // buildLights keeps a lower sun for longer shadows
+            }).catch((e) => {
+                console.warn('sky pack failed, keeping the gradient', e);
+            });
+        };
+        // the prefilter is seconds of pure CPU on the main thread. Run it after
+        // the character and the weapon are in, so READY reports the wait the
+        // player actually has to sit through; the atlas swaps in silently and
+        // the gradient sky covers the gap.
+        const waitFor = () => {
+            if (this.character && this.viewmodelEntity) { setTimeout(start, 500); return; }
+            setTimeout(waitFor, 200);
+        };
+        waitFor();
     }
 
     // ------------------------------------------------------------- lights
@@ -952,7 +963,7 @@ export class Game extends Script {
         const feed = this.hud && this.hud.feed;
         if (!feed) return;
         const row = document.createElement('div');
-        row.textContent = killer + '  >  ' + victim;
+        row.textContent = killer + '  killed  ' + victim;
         row.style.opacity = '0';
         row.style.transition = 'opacity 160ms linear';
         feed.insertBefore(row, feed.firstChild);
