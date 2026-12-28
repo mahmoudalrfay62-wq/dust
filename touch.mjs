@@ -141,7 +141,7 @@ export function initTouchControls(mv, wp, app) {
 
     const panel = document.createElement('div');
     panel.style.cssText = [
-        'position:fixed', 'z-index:140', 'right:12px', 'top:52px', 'width:210px',
+        'position:fixed', 'z-index:140', 'right:12px', 'top:96px', 'width:210px',
         'padding:12px', 'border-radius:12px', 'background:rgba(10,15,20,.92)',
         'border:1px solid rgba(150,180,210,.35)', 'color:#dfe9f3', 'display:none',
         'font:12px ui-monospace,monospace', 'pointer-events:auto'
@@ -160,7 +160,7 @@ export function initTouchControls(mv, wp, app) {
     const gear = document.createElement('div');
     gear.textContent = 'SET';
     gear.style.cssText = [
-        'position:fixed', 'z-index:141', 'right:12px', 'top:12px', 'padding:7px 11px',
+        'position:fixed', 'z-index:141', 'right:12px', 'top:52px', 'padding:7px 11px',
         'border-radius:8px', 'font:600 11px ui-monospace,monospace', 'letter-spacing:.1em',
         'color:#cfe0f0', 'background:rgba(14,20,28,.62)', 'border:1px solid rgba(150,180,210,.45)',
         'pointer-events:auto'
