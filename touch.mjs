@@ -114,12 +114,15 @@ export function initTouchControls(mv, wp, app) {
         root.appendChild(el);
         return el;
     };
-    const fire = makeButton('FIRE', 88, 16, 26, 0.3);
-    const aim = makeButton('AIM', 74, 18, 122, 0.26);
-    const slide = makeButton('SLIDE', 66, 96, 196, 0.24);
-    const jump = makeButton('JUMP', 66, 30, 196, 0.24);
-    const view = makeButton('VIEW', 66, 168, 196, 0.22);
-    const reloadBtn = makeButton('RELOAD', 66, 96, 268, 0.24);
+    // Kept tight in the bottom-right corner: the right side of the screen is his
+    // look area, so the buttons must not blanket it. A drag that starts on one of
+    // them still turns the camera, but the empty space has to be the default.
+    const fire = makeButton('FIRE', 82, 14, 22, 0.3);
+    const aim = makeButton('AIM', 62, 16, 112, 0.26);
+    const slide = makeButton('SLIDE', 54, 84, 180, 0.24);
+    const jump = makeButton('JUMP', 54, 26, 180, 0.24);
+    const reloadBtn = makeButton('RELOAD', 54, 142, 180, 0.24);
+    const view = makeButton('VIEW', 54, 200, 180, 0.22);
 
     document.body.appendChild(root);
 
@@ -341,7 +344,7 @@ export function initTouchControls(mv, wp, app) {
     gear.style.cssText = [
         // clear of the HUD buttons: this used to sit exactly on VIEW and ate
         // every tap meant for it
-        'position:fixed', 'z-index:141', 'right:12px', 'bottom:275px', 'padding:7px 11px',
+        'position:fixed', 'z-index:141', 'right:12px', 'bottom:246px', 'padding:6px 10px',
         'border-radius:8px', 'font:600 11px ui-monospace,monospace', 'letter-spacing:.1em',
         'color:#cfe0f0', 'background:rgba(14,20,28,.62)', 'border:1px solid rgba(150,180,210,.45)',
         'pointer-events:auto'
