@@ -414,9 +414,11 @@ export class PlayerMovement extends Script {
 
         if (this.camera) {
             this.camera.setLocalPosition(0, this.eye, 0);
-            // setEulerAngles in this build sets WORLD euler, which wiped the player's
-            // yaw on the camera every frame and froze the picture. Local is what we want.
-            this.camera.setLocalEulerAngles(this.pitch + this.kick, 0, this.tilt);
+            // This build's setEulerAngles sets WORLD euler, and the camera is a
+            // grandchild of the player, so the world call is the one that actually
+            // reaches the render: pass the yaw with it. Local writes on the child
+            // never propagated, which is why the picture stayed frozen.
+            this.camera.setEulerAngles(this.pitch + this.kick, this.yaw + this.kickYaw, this.tilt);
             const cam = this.camera.camera;
             if (cam) {
                 const sprintAdd = this.state === 'sprint' ? this.sprintFovAdd : 0;
