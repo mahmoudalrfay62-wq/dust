@@ -77,10 +77,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=49';
-import { PlayerMovement } from './player-movement.mjs?v=49';
-import { Weapon } from './gun.mjs?v=49';
-import { isTouchDevice } from './touch.mjs?v=49';
+import { Game } from './core.mjs?v=51';
+import { PlayerMovement } from './player-movement.mjs?v=51';
+import { Weapon } from './gun.mjs?v=51';
+import { isTouchDevice } from './touch.mjs?v=51';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -112,7 +112,11 @@ app.start();
 // drop the title card once the first frames are on screen and lock the mouse on click
 const boot = document.getElementById('boot');
 let hidden = false;
-const hide = () => { if (hidden) return; hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500); };
+const hide = () => {
+  if (hidden) return; hidden = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+  // he only starts playing now, so the bots' quiet beat starts now too
+  if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
+};
 const touch = isTouchDevice();
 if (touch) {
   const keys = boot.querySelector('.keys');

@@ -886,9 +886,24 @@ export class Game extends Script {
     spawnBots() {
         if (this._bots || !this.character || !this.wp) return;
         this._bots = [];
-        const spots = [[7, -13], [-9, -15], [13, -6]];
+        const p0 = this.player.getPosition();
+        const baseY = p0.y;
+        // one bot belongs in his opening view: straight down the yard from the
+        // spawn, so the first thing he sees is an enemy walking at him
+        let fx = 0, fz = -1;
+        try {
+            const f = this.camera.forward;
+            const fl = Math.hypot(f.x, f.z) || 1;
+            fx = f.x / fl; fz = f.z / fl;
+        } catch (e) { }
+        const spots = [[p0.x + fx * 7.5, p0.z + fz * 7.5], [-9, -15], [13, -6]];
         const names = ['VIPER', 'HAVOC', 'SABLE'];
-        const baseY = this.player.getPosition().y;
+        // a few seconds of quiet so he can see one, aim, and shoot before he is
+        // under fire; they walk in rather than sprint
+        // hold fire until he has actually started playing: the title card is up
+        // while the bots would otherwise already be shooting at him
+        this._botsQuiet = Number.MAX_SAFE_INTEGER;
+        this._botsSpawnedAt = performance.now();
         const keepBone = this.handBone;
         for (let i = 0; i < spots.length; i++) {
             const holder = new Entity('BotHolder' + i);
@@ -948,12 +963,61 @@ export class Game extends Script {
         }
     }
 
+    armBotsQuiet() {
+        if (!this._bots || this._botsArmed) return;
+        this._botsArmed = true;
+        this._botsQuiet = performance.now() + 3000;
+        for (const b of this._bots) b.nextFire = this._botsQuiet + 200 + Math.random() * 600;
+        // the player is only put on his real spawn when play starts, so the bots
+        // are placed relative to him now
+        this.placeBotsAround(this.player.getPosition());
+    }
+
+    // one bot straight down his view, the other two off to the sides. Called
+    // when play starts and again if he is teleported onto the real spawn.
+    placeBotsAround(p) {
+        if (!this._bots) return;
+        let fx = 0, fz = -1;
+        try {
+            const f = this.camera.forward;
+            const fl = Math.hypot(f.x, f.z) || 1;
+            fx = f.x / fl; fz = f.z / fl;
+        } catch (e) { }
+        const rx = -fz, rz = fx;                       // right-hand side of his view
+        const layout = [[8, 0], [15, -7], [19, 8]];
+        for (let i = 0; i < this._bots.length; i++) {
+            const spec = layout[i] || layout[0];
+            const b = this._bots[i];
+            const x = p.x + fx * spec[0] + rx * spec[1];
+            const z = p.z + fz * spec[0] + rz * spec[1];
+            b.holder.setPosition(x, p.y, z);
+            const t = b.target;
+            t.hp = 100; t.dead = false;
+            t.box.min.set(x - 0.45, p.y + 0.15, z - 0.45);
+            t.box.max.set(x + 0.45, p.y + 1.85, z + 0.45);
+            b.holder.enabled = true;
+        }
+    }
+
+    // if the start gesture never arrives (a reload while already playing, a
+    // harness driving the page), the bots still have to wake up eventually
+    botsSafetyArm(now) {
+        if (!this._bots || this._botsQuiet !== Number.MAX_SAFE_INTEGER) return;
+        if (now - (this._botsSpawnedAt || now) > 20000) this.armBotsQuiet();
+    }
+
     updateBots(dt) {
         if (!this._bots || !this.player) return;
         const p = this.player.getPosition();
         const now = performance.now();
         const baseY = p.y;
         const cam = this.app.root.findByName('Camera') || null;
+        this.botsSafetyArm(now);
+        // the map drops him on his real spawn a moment after play starts: if he
+        // jumps further than a frame of running, put the bots around the new spot
+        const jump = this._botsPrevP ? Math.hypot(p.x - this._botsPrevP.x, p.z - this._botsPrevP.z) : 0;
+        this._botsPrevP = { x: p.x, z: p.z };
+        if (this._botsArmed && jump > 1.5) this.placeBotsAround(p);
         for (const b of this._bots) {
             const t = b.target;
             if (t.dead) {
@@ -976,7 +1040,8 @@ export class Game extends Script {
             const dx = p.x - hp.x, dz = p.z - hp.z;
             const d = Math.hypot(dx, dz) || 1;
             if (d > 11) {
-                const step = Math.min(2.1 * dt, d - 11);
+                const speed = now < (this._botsQuiet || 0) ? 1.5 : 2.1;
+                const step = Math.min(speed * dt, d - 11);
                 b.holder.setPosition(hp.x + (dx / d) * step, baseY, hp.z + (dz / d) * step);
             }
             // face him
@@ -986,7 +1051,7 @@ export class Game extends Script {
             t.box.min.set(np.x - 0.45, np.y + 0.15, np.z - 0.45);
             t.box.max.set(np.x + 0.45, np.y + 1.85, np.z + 0.45);
             // shoot back
-            if (d < 30 && now > b.nextFire) {
+            if (d < 30 && now > b.nextFire && now > (this._botsQuiet || 0)) {
                 b.nextFire = now + 1100 + Math.random() * 900;
                 b.flash.enabled = true;
                 setTimeout(() => { b.flash.enabled = false; }, 70);
@@ -1164,7 +1229,7 @@ export class Game extends Script {
         if (this.hud && this.hud.state) {
             this.hud.state.textContent = killer + '  killed  ' + victim;
             this.hud.state.style.color = '#ffb066';
-            this._killLine = 3.2;
+            this._killLine = 5.6;
         }
         const feed = this.hud && this.hud.feed;
         if (!feed) return;
@@ -1180,7 +1245,7 @@ export class Game extends Script {
             row.style.transition = 'opacity 600ms linear';
             row.style.opacity = '0';
             setTimeout(() => row.remove(), 700);
-        }, 4200);
+        }, 5200);
     }
 
     updateHud() {
