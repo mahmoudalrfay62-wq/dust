@@ -605,6 +605,51 @@ export class Game extends Script {
         console.log('contact quads under props:', n);
     }
 
+    // a per-bot opacity fade. The rig's materials are shared between all three
+    // soldiers, so fading one means giving that body its own copies first; they
+    // are made when the fade starts and put back when he respawns.
+    fadeBot(b, a) {
+        try {
+            if (!b._fade) {
+                b._fade = [];
+                const seen = new Map();
+                const walk = (e) => {
+                    if (e.render && e.render.meshInstances) {
+                        for (let i = 0; i < e.render.meshInstances.length; i++) {
+                            const mi = e.render.meshInstances[i];
+                            if (!mi.material) continue;
+                            let m = seen.get(mi.material);
+                            if (!m) {
+                                m = mi.material.clone();
+                                m.blendType = 2;          // BLEND_NORMAL
+                                m.depthWrite = false;
+                                m.update();
+                                seen.set(mi.material, m);
+                            }
+                            b._fade.push([mi, mi.material]);
+                            mi.material = m;
+                        }
+                    }
+                    e.children.forEach(walk);
+                };
+                walk(b.holder);
+                b._fadeMats = [...seen.values()];
+                console.log('death fade: ' + b._fadeMats.length + ' materials cloned');
+            }
+            for (let i = 0; i < b._fadeMats.length; i++) { b._fadeMats[i].opacity = a; b._fadeMats[i].update(); }
+        } catch (e) { }
+    }
+
+    unfadeBot(b) {
+        try {
+            if (b._fade) {
+                for (let i = 0; i < b._fade.length; i++) b._fade[i][0].material = b._fade[i][1];
+                b._fade = null;
+                b._fadeMats = null;
+            }
+        } catch (e) { }
+    }
+
     // one draw per material instead of one per mesh node: PlayCanvas's own
     // batcher, static, map geometry only. Behind ?merge=1 until the look is proven.
     applyMapBatching() {
@@ -1348,12 +1393,20 @@ export class Game extends Script {
                     b.holder.setEulerAngles(tip, dy, 0);
                     const q0 = b.holder.getPosition();
                     b.holder.setPosition(q0.x, baseY + 0.05 - sink, q0.z);
-                    if (b.dying > STAG + FALL + REST + SINK) {
+                    // he lies there for three seconds and fades over the last 0.4,
+                    // instead of blinking out while the player is looking at him
+                    const HOLD = 3.0, FADE = 0.4;
+                    if (b.dying > HOLD - FADE) {
+                        const a = Math.max(0, 1 - (b.dying - (HOLD - FADE)) / FADE);
+                        this.fadeBot(b, a);
+                    }
+                    if (b.dying > HOLD) {
                         // remember the clock value at the moment he is hidden, so a
                         // probe can prove the body was not taken away early
                         b.hiddenClock = b.dying;
                         b.dying = -1;
                         b.holder.enabled = false;
+                        this.unfadeBot(b);
                     }
                 }
                 if (now > b.respawnAt) {
