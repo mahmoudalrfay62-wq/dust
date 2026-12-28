@@ -137,11 +137,17 @@ export class Game extends Script {
             if (mn[0] > 1e8) return false;
             const longest = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
             if (!(longest > 0.001)) return false;
-            const sc = 0.60 / longest;
-            const c = [(mn[0] + mx[0]) / 2, (mn[1] + mx[1]) / 2, (mn[2] + mx[2]) / 2];
-            const t = [0.11, -0.10, -0.48];
+            // anchor the fit on the barrel, not the box centre: the magazine
+            // hangs a long way below the receiver and drags a centre fit down.
+            // muzzle sits 0.62 m ahead, the top of the receiver just under the
+            // crosshair, the receiver body right of centre.
+            const depth = mx[2] - mn[2];
+            const sc = (depth > longest * 0.7 ? 0.62 / depth : 0.60 / longest);
+            const pz = -0.62 - sc * mn[2];
+            const py = -0.06 - sc * mx[1];
+            const px = 0.10 - sc * ((mn[0] + mx[0]) / 2);
             this.vmGroup.setLocalScale(sc, sc, sc);
-            this.vmGroup.setLocalPosition(t[0] - c[0] * sc, t[1] - c[1] * sc, t[2] - c[2] * sc);
+            this.vmGroup.setLocalPosition(px, py, pz);
             this.viewmodelFit = { scale: sc, size: [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]] };
             return true;
         };
@@ -563,11 +569,15 @@ export class Game extends Script {
         });
         vmCamera.camera.toneMapping = TONEMAP_ACES;
         const vmKey = new Entity('ViewModelKey');
-        vmKey.addComponent('light', { type: 'directional', color: new Color(1, 0.98, 0.94), intensity: 1.1, castShadows: false, layers: [vmLayer.id] });
+        vmKey.addComponent('light', { type: 'directional', color: new Color(1, 0.97, 0.92), intensity: 2.1, castShadows: false, layers: [vmLayer.id] });
         vmKey.setEulerAngles(35, 25, 0);
         vmCamera.addChild(vmKey);
         const vmFill = new Entity('ViewModelFill');
-        vmFill.addComponent('light', { type: 'directional', color: new Color(0.7, 0.78, 0.9), intensity: 0.6, castShadows: false, layers: [vmLayer.id] });
+        vmFill.addComponent('light', { type: 'directional', color: new Color(0.72, 0.8, 0.95), intensity: 1.0, castShadows: false, layers: [vmLayer.id] });
+        const vmAmb = new Entity('ViewModelAmbient');
+        vmAmb.addComponent('light', { type: 'omni', color: new Color(0.75, 0.8, 0.9), intensity: 0.5, castShadows: false, layers: [vmLayer.id] });
+        vmAmb.setLocalPosition(0.3, -0.1, -0.5);
+        vmCamera.addChild(vmAmb);
         vmFill.setEulerAngles(-20, 200, 0);
         vmCamera.addChild(vmFill);
         vmCamera.setLocalPosition(0, 1.68, 0);
@@ -577,10 +587,10 @@ export class Game extends Script {
         // group the viewmodel hangs off: the rig's eye sits 64.3 Source units
         // above the model origin, which at 0.0254 is 1.63 m
         const vmGroup = new Entity('ViewModelGroup');
-        // the Fennec's receiver sits at the model origin and its barrel runs
-        // along +X, so a quarter turn puts the muzzle down -Z, then the group is
-        // nudged low and right the way a first-person weapon sits
-        vmGroup.setLocalEulerAngles(0, 0, 0);
+        // the rig's weapon is offset behind its origin and its barrel runs along
+        // the rig's +Y; a half turn about Y brings the whole gun in front of the
+        // camera with the muzzle down -Z, where the camera looks
+        vmGroup.setLocalEulerAngles(0, 180, 0);
         vmGroup.setLocalPosition(0, 0, 0);
         vmGroup.setLocalScale(1, 1, 1);
         vmCamera.addChild(vmGroup);
@@ -666,9 +676,15 @@ export class Game extends Script {
                     entity.setLocalEulerAngles(0, 0, 0);
                     // the rig ships the weapon together with the shooter's arms,
                     // gloves and a kneepad. First person wants the weapon only.
-                    const junk = /arm|glove|kneepad|hand/i;
+                    // hide by material, not node name: the arm, glove and
+                    // kneepad meshes hang off nodes with names that do not
+                    // mention them, but every weapon mesh carries a
+                    // weapon_vm_* material
                     const strip = (e) => {
-                        if (e.render && junk.test(e.name)) e.render.enabled = false;
+                        if (e.render) {
+                            const isGun = e.render.meshInstances.some((mi) => mi.material && /weapon/i.test(mi.material.name || ''));
+                            if (!isGun) e.render.enabled = false;
+                        }
                         e.children.forEach(strip);
                     };
                     strip(entity);
@@ -691,8 +707,8 @@ export class Game extends Script {
                             for (const m of e.render.meshInstances) {
                                 const mat = m.material;
                                 if (mat && 'metalness' in mat) {
-                                    mat.metalness = 0.15;
-                                    mat.gloss = 0.45;
+                                    mat.metalness = 0.05;
+                                    mat.gloss = 0.4;
                                     mat.update();
                                 }
                             }
