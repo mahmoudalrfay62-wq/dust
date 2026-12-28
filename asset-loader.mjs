@@ -17,11 +17,17 @@
 //               and bullets collide with.
 //   targets   - replaces the red target plates.
 
+import { BoundingBox, Vec3 } from 'playcanvas';
+
 export const ASSET_SLOTS = {
     // the map replaces the blockout arena entirely; scale 1 assumes metres
-    map: { url: './assets/coverfire_map.glb?v=88', scale: 1, vox: './assets/map.vox?v=88' },
-    viewmodel: { url: './assets/fennec.glb?v=88' },
-    character: { url: './assets/velikan.glb?v=88', scale: 1 },
+    map: { url: './assets/coverfire_map.glb?v=89', scale: 1, vox: './assets/map.vox?v=89' },
+    viewmodel: { url: './assets/fennec.glb?v=89' },
+    // A whole first-person rig: weapon, sleeves and gloves skinned on one 89-joint
+    // skeleton, with Take / Shoot / Reload / Watch / Hide clips. Swapped in for the
+    // fennec when ?vm=anim is set, so the old viewmodel stays the fallback.
+    viewmodelAnim: { url: './assets/animated-rifle.glb?v=89', position: [0, -1.2498, -0.5], rotation: [0, 180, 0], scale: 0.03676 },
+    character: { url: './assets/velikan.glb?v=89', scale: 1 },
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],
@@ -46,6 +52,61 @@ export function loadModel(app, url, opts) {
             if (o.rotationY !== undefined) entity.setLocalEulerAngles(0, o.rotationY, 0);
             if (o.parent) o.parent.addChild(entity);
             resolve(entity);
+        });
+    });
+}
+
+// Loads the animated first-person rig and gives it a legacy animation component,
+// which is what this PlayCanvas build ships. Resolves with the entity, the
+// component and the clip names in glTF order.
+
+export function loadAnimatedViewmodel(app, slot, parent) {
+    return new Promise((resolve, reject) => {
+        app.assets.loadFromUrl(slot.url, 'container', (err, asset) => {
+            if (err || !asset) { reject(err || new Error('anim viewmodel failed')); return; }
+            const res = asset.resource;
+            // Render entity first: the model+animation path in this engine throws in
+            // _initBoneAabbs while culling, because the skinned mesh is queried before
+            // its bones are bound. The render path draws the rig in its bind pose,
+            // which for this asset is already the hands-on-weapon pose.
+            const entity = res.instantiateModelEntity({});
+            entity.name = 'AnimatedViewmodel';
+            // the rig carries its own crosshair mesh; the game draws one already
+            const hide = (n) => {
+                if (n.model && n.model.meshInstances) {
+                    for (const mi of n.model.meshInstances) {
+                        if (mi.material && /crosshair/i.test(mi.material.name || '')) mi.visible = false;
+                    }
+                }
+                n.children.forEach(hide);
+            };
+            hide(entity);
+            // This engine crashes in _initBoneAabbs on this rig: a vertex blend index
+            // runs past the joint list, so the cull pass throws every frame. A fixed
+            // custom AABB skips that path entirely, and a viewmodel is always in front
+            // of the camera anyway.
+            const box = new BoundingBox(new Vec3(0, 0, 0), new Vec3(2, 2, 2));
+            const fixAabb = (n) => {
+                const mis = [];
+                if (n.render && n.render.meshInstances) mis.push(...n.render.meshInstances);
+                if (n.model && n.model.meshInstances) mis.push(...n.model.meshInstances);
+                for (const mi of mis) { if (mi.skinInstance) mi.setCustomAabb(box); }
+                n.children.forEach(fixAabb);
+            };
+            fixAabb(entity);
+            const s = slot.scale === undefined ? 1 : slot.scale;
+            entity.setLocalScale(s, s, s);
+            if (slot.position) entity.setLocalPosition(slot.position[0], slot.position[1], slot.position[2]);
+            if (slot.rotation) entity.setLocalEulerAngles(slot.rotation[0], slot.rotation[1], slot.rotation[2]);
+            parent.addChild(entity);
+            entity.addComponent('animation', { assets: res.animations });
+            const names = res.animations.map((x) => x.name);
+            // Take loops; Shoot, Reload and Hide are one-shots
+            names.forEach((n, i) => {
+                const clip = entity.animation.animations && entity.animation.animations[n];
+                if (clip) clip.loop = (i === 0);
+            });
+            resolve({ entity, anim: entity.animation, clips: names });
         });
     });
 }
