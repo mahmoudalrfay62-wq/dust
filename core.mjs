@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=171';
+import { Fx } from './fx.mjs?v=174';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -1530,11 +1530,18 @@ export class Game extends Script {
     _audioCtx() {
         const wp = this.wp;
         if (!wp) return null;
-        try { wp.warmAudio(); } catch (e) { }
-        const ac = wp.audio;
+        // the one context: the sample player's, never a second one
+        try { if (!wp.sfx) wp.warmAudio(); } catch (e) { }
+        const ac = (wp.sfx && wp.sfx.ctx) || wp.audio;
         if (!ac) return null;
         if (ac.state === 'suspended') { try { ac.resume(); } catch (e) { } }
         return ac;
+    }
+
+    // bots, hit cues and grenades go through the same master and limiter as the gun
+    _audioOut() {
+        const wp = this.wp;
+        return (wp && wp.sfx && wp.sfx.master) || null;
     }
 
     botShot(dist) {
@@ -1555,7 +1562,7 @@ export class Game extends Script {
         const vol = 0.18 * Math.max(0.22, 1 - (dist || 0) / 40);
         g.gain.setValueAtTime(vol, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + dur);
-        src.connect(lp); lp.connect(g); g.connect(ac.destination);
+        src.connect(lp); lp.connect(g); g.connect(this._audioOut() || ac.destination);
         src.start(now);
     }
 
@@ -1569,7 +1576,7 @@ export class Game extends Script {
         o.frequency.setValueAtTime(kill ? 700 : 1150, now);
         g.gain.setValueAtTime(0.05, now);
         g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-        o.connect(g); g.connect(ac.destination);
+        o.connect(g); g.connect(this._audioOut() || ac.destination);
         o.start(now); o.stop(now + 0.08);
     }
 
@@ -1842,6 +1849,9 @@ export class Game extends Script {
         this.health = Math.max(0, before - amount);
         const lost = before - this.health;
         if (lost <= 0) return;   // nothing was taken: no flash, no arc
+        // the flinch. A red edge and an arc tell him where it came from; only a
+        // camera move tells him he was hit. 2.9 degrees up, gone in 120 ms.
+        if (this.mv) this._jolt = { at: performance.now(), amp: 0.05, off: 0 };
         const k = 1 - this.health / 100;
         // a short flash per hit, edge only: holding a red wash over the middle of
         // the frame while health is low costs the player the picture
@@ -1923,24 +1933,50 @@ export class Game extends Script {
             this.hud.arc.style.transition = 'none';
             this.hud.arc.style.opacity = '1';
         }
-        // No whip. A 180 degree ease of his own view in a third of a second read as
-        // a glitch, not as a killcam. His view holds still for 120 ms, then cuts
-        // once to face the man who shot him: a hard cut, the way the reference does it.
+        // and the red vignette builds underneath the whole fall instead of flashing
+        if (this.hud && this.hud.dmg) {
+            clearTimeout(this._dmgT);
+            this.hud.dmg.style.transition = 'opacity 450ms ease-out';
+            this.hud.dmg.style.opacity = '0.62';
+        }
+        // The death FALL, not a whip and not a still frame. Timed off the reference:
+        // the hit throws his view up and rolls it, the ground leaves the frame, and
+        // by half a second he is down at ground level and stays there. No yaw toward
+        // the killer: turning his head is the thing that read as a glitch.
+        // Driven through the movement controller's own inputs (pitch, tilt, eye
+        // height), so the camera write path is not touched.
         this._deathTurn = null;
         this._deathCut = null;
-        if (this._lastHit && this.mv && (this._lastHit.dx || this._lastHit.dz)) {
-            const want = Math.atan2(-this._lastHit.dx, -this._lastHit.dz);
-            this._deathCut = { yaw: want, at: performance.now() + 120 };
+        const mv0 = this.mv;
+        this._fall = (mv0 && mv0.pitch != null) ? {
+            t0: performance.now(),
+            pitch: mv0.pitch, eye: mv0.standEyeHeight,
+            tiltLerp: mv0.tiltLerp, eyeNow: mv0.eye
+        } : null;
+        if (this._fall && mv0) {
+            // the roll is written every frame from update(); a strafe tilt would pull
+            // it back to level, so the tilt chase is switched off for the fall
+            mv0.tiltLerp = 0;
         }
         // a deadline, not a timer: the respawn has to freeze with the match while the
         // phone is upright, and a live setTimeout would fire behind the gate
         clearTimeout(this._respawnT);
         this._respawnT = null;
-        this._deadUntil = performance.now() + 2600;
+        this._deadUntil = performance.now() + 3000;
         const respawnNow = () => {
             if (el) el.style.display = 'none';
             this._dead = false;
             this._deathTurn = null;
+            // hand the movement controller its own inputs back
+            if (this._fall && this.mv) {
+                this.mv.pitch = 0;
+                this.mv.tilt = 0;
+                this.mv.tiltLerp = this._fall.tiltLerp;
+                this.mv.standEyeHeight = this._fall.eye;
+                this.mv.eye = this._fall.eyeNow;
+            }
+            this._fall = null;
+            this._jolt = null;
             // the cut holds the view on the killer, so it has to be released with the
             // respawn or he comes back facing the man who shot him for the rest of the match
             this._deathCut = null;
@@ -2307,7 +2343,36 @@ export class Game extends Script {
         }
         if (this._nades && this._nades.length) this.updateGrenades(dt);
         if (this.fx) this.fx.update(dt);
-        if (this._deathCut && performance.now() >= this._deathCut.at) {
+        // the fall and the flinch are written here, every frame, into the movement
+        // controller's inputs. The camera euler write itself is untouched.
+        // the menu is free decode time: warm the samples the moment the game has a
+        // weapon, so the first shot of the match is not waiting on a decode
+        if (!this._warmed && this.wp) {
+            this._warmed = true;
+            try { this.wp.warmAudio(); } catch (e) { }
+        }
+        const nowMs = performance.now();
+        if (this._dead && this._fall && this.mv) {
+            const f = this._fall, mv = this.mv;
+            const p = Math.min(1, (nowMs - f.t0) / 450);
+            const e = 1 - (1 - p) * (1 - p);          // fast out, settling
+            mv.pitch = f.pitch + 0.52 * e;            // thrown up, ~30 degrees
+            mv.tilt = 0.436 * e;                      // rolled, 25 degrees
+            // eye is written directly as well as the target height: the controller
+            // lerps toward the target at its own rate, which left the camera at knee
+            // height half a second after death instead of on the ground
+            mv.standEyeHeight = f.eye + (0.35 - f.eye) * e;
+            mv.eye = f.eyeNow + (0.35 - f.eyeNow) * e;        // down to the ground
+        } else if (this._jolt && this.mv && !this._dead) {
+            const j = this._jolt, mv = this.mv;
+            const t = Math.min(1, (nowMs - j.at) / 120);
+            const want = j.amp * (1 - t);
+            // a delta, so the player's own aim during those 120 ms is not fought
+            mv.pitch += (want - j.off);
+            j.off = want;
+            if (t >= 1) this._jolt = null;
+        }
+        if (this._deathCut && nowMs >= this._deathCut.at) {
             // one jump, then hold it: the cut is written every frame after the hold
             // because the angle chase pulls a single one-shot write straight back to
             // where the camera was looking, which is how the whip came back the first

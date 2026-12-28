@@ -1,4 +1,4 @@
-import { SFX_B64 } from './sfx-assets.mjs?v=171';
+import { SFX_B64 } from './sfx-assets.mjs?v=174';
 
 // Sample playback. One decode at boot, then every shot reuses the buffer.
 //
@@ -27,6 +27,8 @@ export class Sfx {
         this.voices = [];
         this.master = null;
         this.limiter = null;
+        this.decodeMs = null;
+        this._t0 = 0;
     }
 
     // the audio context can only start from a user gesture, so it is created on
@@ -57,6 +59,7 @@ export class Sfx {
     }
 
     _decode() {
+        this._t0 = performance.now();
         const keys = Object.keys(SFX_B64);
         let left = keys.length;
         for (let i = 0; i < keys.length; i++) {
@@ -66,8 +69,8 @@ export class Sfx {
             for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
             this.ctx.decodeAudioData(bytes.buffer, (buf) => {
                 this.bufs[key] = buf;
-                if (--left === 0) this.ready = true;
-            }, () => { if (--left === 0) this.ready = true; });
+                if (--left === 0) { this.ready = true; this.decodeMs = performance.now() - this._t0; }
+            }, () => { if (--left === 0) { this.ready = true; this.decodeMs = performance.now() - this._t0; } });
         }
     }
 
@@ -87,6 +90,34 @@ export class Sfx {
             try { v.src.stop(); } catch (e) { }
             try { v.g.disconnect(); } catch (e) { }
         }
+    }
+
+    // a filtered noise burst on this context and this master, so a fallback still
+    // goes through the limiter. Used when a sample is not ready yet, and by the
+    // bots, whose fire is synthesised.
+    burst(opts) {
+        const ac = this._ensure();
+        if (!ac) return false;
+        if (ac.state === 'suspended') { try { ac.resume(); } catch (e) { } }
+        const o = opts || {};
+        const dur = o.dur || 0.16;
+        const buf = ac.createBuffer(1, Math.floor(ac.sampleRate * dur), ac.sampleRate);
+        const data = buf.getChannelData(0);
+        const pow = o.pow || 3.2;
+        for (let i = 0; i < data.length; i++) { const t = i / data.length; data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, pow); }
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        const lp = ac.createBiquadFilter();
+        lp.type = 'lowpass';
+        const now = ac.currentTime;
+        lp.frequency.setValueAtTime(o.f0 || 2600, now);
+        lp.frequency.exponentialRampToValueAtTime(o.f1 || 420, now + dur);
+        const g = ac.createGain();
+        g.gain.setValueAtTime(o.gain === undefined ? 0.5 : o.gain, now);
+        if (o.fadeOut !== false) g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+        src.connect(lp); lp.connect(g); g.connect(this.master);
+        src.start(now);
+        return true;
     }
 
     play(key, mult) {

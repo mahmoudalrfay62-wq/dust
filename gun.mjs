@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v=171';
+import { Sfx } from './sfx.mjs?v=174';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -285,9 +285,10 @@ export class Weapon extends Script {
             if (!this.sfx) this.sfx = new Sfx();
             const clip = SHOT_CLIP[this.wi || 0] || 'shot-rifle';
             if (this.sfx.play(clip, 1)) return;
-            // the samples are still decoding: stay silent rather than firing the
-            // synth fallback, which would open a second audio context on spec
-            if (!this.sfx.ready) return;
+            // the samples are still decoding: a hiss is wrong but it is audible
+            // feedback, and silence reads as the game being broken. Same context,
+            // same master, same limiter.
+            if (this.sfx.burst({ dur: 0.16, gain: 0.55, f0: 2600, f1: 420, pow: 3.2 })) return;
         } catch (e) { }
         this._ensureAudio();
         const ac = this.audio;
