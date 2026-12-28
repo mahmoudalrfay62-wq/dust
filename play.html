@@ -8,19 +8,27 @@
   html, body { margin: 0; height: 100%; background: #0b0f13; overflow: hidden; font-family: ui-sans-serif, system-ui, sans-serif; touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
   #stage { position: fixed; top: 0; left: 0; width: 100%; height: 100%; transform-origin: top left; overflow: hidden; background: #0b0f13; }
   #c { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
-  /* portrait phone: the whole game is turned on its side inside the upright
-     screen, so it fills edge to edge without asking him to rotate anything */
-  /* Portrait: the game is turned on its side so a landscape view fills the tall
-     screen. The input does NOT depend on this rotation any more: the look drag
-     is read in screen space, so the thumb always does what it looks like it does. */
-  body.dust-rotated #stage { width: 100%; height: 100%; transform: none; }
-  body.dust-rotated #c {
-    position: absolute; left: 0; top: 0; width: 100vh; height: 100vw;
-    transform-origin: top left; transform: translateX(100vw) rotate(90deg);
+  /* the game renders true landscape: the canvas fills the stage with no
+     quarter-turn transform. A phone held upright gets the turn-your-phone
+     gate below instead of a rotated picture. */
+  #rotate {
+    position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px; text-align: center;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v=93') center/cover no-repeat;
+    color: #e7eef7; font: 600 13px ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
   }
+  #rotate::before { content: ''; position: absolute; inset: 0; background: rgba(6,9,13,.74); }
+  #rotate > * { position: relative; }
+  #rotate .phone {
+    width: 64px; height: 104px; border: 2px solid rgba(255,138,61,.9); border-radius: 10px;
+    animation: turn 1.8s ease-in-out infinite;
+  }
+  #rotate b { color: #ff8a3d; font-size: 15px; letter-spacing: .2em; }
+  body.dust-portrait #rotate { display: flex; }
+  @keyframes turn { 0%,45% { transform: rotate(0deg) } 70%,100% { transform: rotate(-90deg) } }
   #boot {
     position: fixed; inset: 0; display: flex; align-items: stretch;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v=92') center/cover no-repeat; color: #e7eef7; z-index: 100;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v=93') center/cover no-repeat; color: #e7eef7; z-index: 100;
     transition: opacity .45s ease; padding: calc(16px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));
   }
   /* the art is bright in places, so a wash runs from the left (where the stack
@@ -48,7 +56,7 @@
     color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
     border: 1px solid rgba(200,216,232,.16);
     background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
-                url('./assets/ui/menu-metal.jpg?v=92') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v=93') center/cover no-repeat;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
     position: relative; overflow: hidden;
     -webkit-tap-highlight-color: transparent; user-select: none;
@@ -57,7 +65,7 @@
   #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
     color: #fff; border-color: rgba(255,138,61,.75);
     background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
-                url('./assets/ui/menu-metal.jpg?v=92') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v=93') center/cover no-repeat;
   }
   #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
   #boot .item.primary {
@@ -127,6 +135,7 @@
     </div>
   </div>
 </div>
+<div id="rotate"><div class="phone"></div><b>Turn your phone</b><div>the game plays in landscape</div></div>
 <div id="touch-toggle">TOUCH</div>
 <div id="view-toggle">VIEW 1ST</div>
 
@@ -138,10 +147,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=92';
-import { PlayerMovement } from './player-movement.mjs?v=92';
-import { Weapon } from './gun.mjs?v=92';
-import { isTouchDevice } from './touch.mjs?v=92';
+import { Game } from './core.mjs?v=93';
+import { PlayerMovement } from './player-movement.mjs?v=93';
+import { Weapon } from './gun.mjs?v=93';
+import { isTouchDevice } from './touch.mjs?v=93';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -220,13 +229,12 @@ const syncTouchBtn = () => {
   toggleBtn.textContent = on ? 'TOUCH ON' : 'TOUCH OFF';
 };
 
-// The game is laid out for landscape. On a phone held upright we turn the whole
-// stage a quarter turn so it fills the screen instead of asking him to rotate.
+// The game renders true landscape now. A phone held upright gets a gate asking
+// him to turn it rather than a picture turned on its side: a rotated canvas put
+// the world, the menu and every button a quarter turn away from his thumb.
 const syncOrientation = () => {
-  // portrait: present the landscape view turned on its side, the way the old
-  // build did and the way he plays it
-  const portrait = touch && window.innerHeight > window.innerWidth;
-  document.body.classList[portrait ? 'add' : 'remove']('dust-rotated');
+  const portrait = window.innerHeight > window.innerWidth;
+  document.body.classList[portrait ? 'add' : 'remove']('dust-portrait');
   try { app.resizeCanvas(); } catch (e) { }
 };
 window.addEventListener('resize', syncOrientation);
@@ -244,6 +252,9 @@ const goFullscreen = async () => {
   try {
     const el = document.documentElement;
     if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    // fullscreen is the only context where a phone lets the page pick its own
+    // orientation, so ask for landscape right after it
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
   } catch (e) { /* refused, the page still works */ }
   syncOrientation();
   setTimeout(syncOrientation, 400);

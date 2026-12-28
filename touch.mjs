@@ -27,20 +27,17 @@ export function isPortraitPhone() {
     return isTouchDevice() && window.innerHeight > window.innerWidth;
 }
 
-// Screen-space movement -> the game's own axes. When the stage is turned a
-// quarter turn on a phone held upright, dragging down the screen is the game's
-// right and dragging right is the game's up, so the deltas are turned back.
+// The stage is never turned any more, so screen space and game space are the
+// same space. These stay exported because the rest of the build calls them.
 export function toGame(dx, dy) {
-    if (!document.body.classList.contains('dust-rotated')) return { x: dx, y: dy };
-    return { x: dy, y: -dx };
+    return { x: dx, y: dy };
 }
 
 export function isRotated() {
-    return document.body.classList.contains('dust-rotated');
+    return false;
 }
 
 export function stageSize() {
-    if (document.body.classList.contains('dust-rotated')) return { w: window.innerHeight, h: window.innerWidth };
     return { w: window.innerWidth, h: window.innerHeight };
 }
 
@@ -135,10 +132,7 @@ export function initTouchControls(mv, wp, app) {
     const tMove = { id: null, ox: 0, oy: 0 };
     const tLook = { id: null, lx: 0, ly: 0 };
 
-    const point = (sx, sy) => {
-        if (!document.body.classList.contains('dust-rotated')) return { x: sx, y: sy, w: window.innerWidth, h: window.innerHeight };
-        return { x: sy, y: window.innerWidth - sx, w: window.innerHeight, h: window.innerWidth };
-    };
+    const point = (sx, sy) => ({ x: sx, y: sy, w: window.innerWidth, h: window.innerHeight });
 
     const stickAt = (sx, sy) => {
         const g = point(sx, sy);
