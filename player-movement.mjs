@@ -160,6 +160,13 @@ export class PlayerMovement extends Script {
     }
 
     // touch look: pixels dragged, converted with the same sensitivity as the mouse
+    // exact pixel sensitivity, used by the touch layer to match the old build
+    lookPixels(dx, dy, s) {
+        const k = s === undefined ? 0.0032 : s;
+        this.yaw -= dx * k;
+        this.pitch = math.clamp(this.pitch - dy * k, -1.45, 1.45);
+    }
+
     lookDelta(dx, dy) {
         const scale = (this.ads ? this.mouseSensitivity * this.adsSensitivityScale : this.mouseSensitivity) * 2.4;
         this.yaw -= dx * scale;

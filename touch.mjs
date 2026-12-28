@@ -45,6 +45,14 @@ export function stageSize() {
 }
 
 export function initTouchControls(mv, wp, app) {
+    // Ported from the old DUST build so the feel is identical: the stick appears
+    // wherever the left thumb lands, the knob clamps at 52 px, it springs home on
+    // release, and the right thumb turns the view at 0.0032 rad per pixel. The
+    // fire and aim buttons also feed the look drag, so the same thumb can spin
+    // while it keeps firing.
+    const R = 52;
+    const LOOK_SENS = 0.0032;
+
     const root = document.createElement('div');
     root.id = 'dust-touch';
     root.style.cssText = [
@@ -53,26 +61,39 @@ export function initTouchControls(mv, wp, app) {
         'user-select:none', '-webkit-user-select:none', '-webkit-tap-highlight-color:transparent'
     ].join(';');
 
+    // full-screen surface that owns every touch that is not a button
+    const surface = document.createElement('div');
+    surface.id = 'dust-surface';
+    surface.style.cssText = 'position:absolute;inset:0;z-index:2;pointer-events:auto;touch-action:none;background:transparent';
+    root.appendChild(surface);
+
     // ---------------------------------------------------------------- stick
-    const STICK = 150;
+    const BASE = 132, KNOB = 56;
     const stick = document.createElement('div');
     stick.dataset.btn = 'stick';
     stick.style.cssText = [
-        'position:absolute', 'left:18px', 'bottom:18px',
-        `width:${STICK}px`, `height:${STICK}px`, 'border-radius:50%',
-        'background:rgba(16,24,32,.42)', 'border:2px solid rgba(160,190,220,.45)',
-        'box-sizing:border-box', 'z-index:3', 'touch-action:none', 'pointer-events:auto'
+        'position:absolute', `width:${BASE}px`, `height:${BASE}px`, 'border-radius:50%',
+        'border:2px solid rgba(255,255,255,.26)', 'background:rgba(255,255,255,.06)',
+        'pointer-events:none', 'opacity:.26', 'transition:opacity .12s linear',
+        'box-sizing:border-box', 'z-index:3'
     ].join(';');
     const knob = document.createElement('div');
-    const KNOB = 64;
     knob.style.cssText = [
-        'position:absolute', `left:${(STICK - KNOB) / 2 - 2}px`, `top:${(STICK - KNOB) / 2 - 2}px`,
-        `width:${KNOB}px`, `height:${KNOB}px`, 'border-radius:50%',
-        'background:rgba(214,228,242,.62)', 'border:2px solid rgba(255,255,255,.55)',
-        'box-shadow:0 2px 8px rgba(0,0,0,.35)', 'box-sizing:border-box', 'transition:background .12s'
+        'position:absolute', 'left:50%', 'top:50%', `width:${KNOB}px`, `height:${KNOB}px`,
+        'margin:-28px 0 0 -28px', 'border-radius:50%',
+        'background:rgba(255,255,255,.30)', 'border:2px solid rgba(255,255,255,.55)',
+        'box-shadow:0 2px 10px rgba(0,0,0,.35)'
     ].join(';');
     stick.appendChild(knob);
     root.appendChild(stick);
+
+    const stickHome = () => {
+        stick.classList.remove('on', 'sprint');
+        stick.style.left = 'calc(26px + env(safe-area-inset-left,0px))';
+        stick.style.top = 'calc(100% - 158px - env(safe-area-inset-bottom,0px))';
+        knob.style.transform = '';
+    };
+    stickHome();
 
     // ---------------------------------------------------------------- buttons
     const makeButton = (label, size, right, bottom, alpha) => {
@@ -81,32 +102,156 @@ export function initTouchControls(mv, wp, app) {
         el.dataset.label = label;
         el.textContent = label;
         el.style.cssText = [
-            'position:absolute', `right:${right}px`, `bottom:${bottom}px`,
+            'position:absolute', `right:calc(${right}px + env(safe-area-inset-right,0px))`,
+            `bottom:calc(${bottom}px + env(safe-area-inset-bottom,0px))`,
             `width:${size}px`, `height:${size}px`, 'border-radius:50%',
             'display:flex', 'align-items:center', 'justify-content:center',
             `font-size:${Math.round(size / 6.2)}px`, 'font-weight:700', 'letter-spacing:.06em',
-            'color:#eef4fb', `background:rgba(18,26,34,${alpha})`,
-            'border:2px solid rgba(160,190,220,.5)', 'box-sizing:border-box',
-            'text-shadow:0 1px 3px rgba(0,0,0,.6)', 'transition:transform .06s, background .06s',
-            'z-index:3', 'pointer-events:auto'
+            'color:#ffe9d8', `background:radial-gradient(circle at 50% 42%,rgba(255,122,47,${alpha + 0.12}),rgba(255,122,47,${alpha - 0.15}))`,
+            'border:2px solid rgba(255,190,150,.5)', 'box-sizing:border-box',
+            'text-shadow:0 1px 3px rgba(0,0,0,.6)', 'z-index:3', 'pointer-events:auto', 'touch-action:none'
         ].join(';');
         root.appendChild(el);
         return el;
     };
-    // a dedicated look surface on the right: it sits above the canvas and below
-    // the buttons, so a drag here can only ever turn the camera
-    const lookzone = document.createElement('div');
-    lookzone.id = 'dust-lookzone';
-    lookzone.style.cssText = 'position:absolute;left:28%;right:0;top:0;bottom:0;z-index:1;background:transparent;touch-action:none;pointer-events:auto';
-    root.appendChild(lookzone);
-
-    const fire = makeButton('FIRE', 104, 18, 18, 0.5);
-    const slide = makeButton('SLIDE', 84, 30, 130, 0.46);
-    const jump = makeButton('JUMP', 72, 130, 24, 0.42);
-    const aim = makeButton('AIM', 72, 128, 118, 0.42);
-    const view = makeButton('VIEW', 66, 214, 132, 0.4);
+    const fire = makeButton('FIRE', 88, 16, 26, 0.3);
+    const aim = makeButton('AIM', 74, 18, 122, 0.26);
+    const slide = makeButton('SLIDE', 66, 96, 196, 0.24);
+    const jump = makeButton('JUMP', 66, 30, 196, 0.24);
+    const view = makeButton('VIEW', 66, 168, 196, 0.22);
 
     document.body.appendChild(root);
+
+    // ---------------------------------------------------------------- state
+    const tMove = { id: null, ox: 0, oy: 0 };
+    const tLook = { id: null, lx: 0, ly: 0 };
+
+    const point = (sx, sy) => {
+        if (!document.body.classList.contains('dust-rotated')) return { x: sx, y: sy, w: window.innerWidth, h: window.innerHeight };
+        return { x: sy, y: window.innerWidth - sx, w: window.innerHeight, h: window.innerWidth };
+    };
+
+    const stickAt = (sx, sy) => {
+        const g = point(sx, sy);
+        let dx = g.x - tMove.ox, dy = g.y - tMove.oy;
+        const m = Math.hypot(dx, dy);
+        if (m > R) { dx *= R / m; dy *= R / m; }
+        knob.style.transform = `translate(${dx}px,${dy}px)`;
+        const nx = dx / R, ny = dy / R;
+        const mag = Math.min(1, Math.hypot(nx, ny));
+        stick.classList.toggle('sprint', mag > 0.92);
+        // game space: +x strafes right, -y walks forward
+        mv.setTouchMove(nx, -ny, mag);
+    };
+
+    const lookAt = (sx, sy) => {
+        const rot = document.body.classList.contains('dust-rotated');
+        const dsx = sx - tLook.lx, dsy = sy - tLook.ly;
+        tLook.lx = sx; tLook.ly = sy;
+        const dgx = rot ? dsy : dsx;
+        const dgy = rot ? -dsx : dsy;
+        if (mv.lookPixels) mv.lookPixels(dgx, dgy, LOOK_SENS);
+        else mv.lookDelta(dgx, dgy);
+    };
+
+    const beginMove = (sx, sy, id) => {
+        const g = point(sx, sy);
+        tMove.id = id;
+        tMove.ox = g.x; tMove.oy = g.y;
+        stick.style.left = (sx - BASE / 2) + 'px';
+        stick.style.top = (sy - BASE / 2) + 'px';
+        stick.classList.add('on');
+        knob.style.transform = '';
+    };
+    const beginLook = (sx, sy, id) => { tLook.id = id; tLook.lx = sx; tLook.ly = sy; };
+    const endAll = (id) => {
+        if (id === tMove.id) { tMove.id = null; mv.setTouchMove(0, 0, 0); stickHome(); }
+        if (id === tLook.id) tLook.id = null;
+    };
+
+    // ---------------------------------------------------------------- surface
+    surface.addEventListener('touchstart', (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.clientX < window.innerWidth * 0.46) { if (tMove.id === null) beginMove(t.clientX, t.clientY, t.identifier); }
+            else if (tLook.id === null) beginLook(t.clientX, t.clientY, t.identifier);
+        }
+        e.preventDefault();
+    }, { passive: false });
+    surface.addEventListener('touchmove', (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            const t = e.changedTouches[i];
+            if (t.identifier === tMove.id) stickAt(t.clientX, t.clientY);
+            else if (t.identifier === tLook.id) lookAt(t.clientX, t.clientY);
+        }
+        e.preventDefault();
+    }, { passive: false });
+    const surfEnd = (e) => {
+        for (let i = 0; i < e.changedTouches.length; i++) endAll(e.changedTouches[i].identifier);
+    };
+    surface.addEventListener('touchend', surfEnd, { passive: true });
+    surface.addEventListener('touchcancel', surfEnd, { passive: true });
+
+    surface.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') return;
+        if (e.clientX < window.innerWidth * 0.46) beginMove(e.clientX, e.clientY, e.pointerId);
+        else beginLook(e.clientX, e.clientY, e.pointerId);
+        try { surface.setPointerCapture(e.pointerId); } catch (err) { }
+        e.preventDefault();
+    });
+    surface.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') return;
+        if (e.pointerId === tMove.id) stickAt(e.clientX, e.clientY);
+        else if (e.pointerId === tLook.id) lookAt(e.clientX, e.clientY);
+    });
+    const ptrEnd = (e) => { if (e.pointerType !== 'touch') endAll(e.pointerId); };
+    surface.addEventListener('pointerup', ptrEnd);
+    surface.addEventListener('pointercancel', ptrEnd);
+
+    // ---------------------------------------------------------------- buttons
+    // Each button holds its own pointer id, and while it is held the same finger
+    // keeps driving the look, exactly like the old build.
+    const bindButton = (el, onDown, onUp) => {
+        let pid = null;
+        const down = (sx, sy, id) => {
+            if (pid !== null) return;
+            pid = id;
+            el.style.background = 'rgba(255,138,61,.72)';
+            el.style.transform = 'scale(.94)';
+            onDown();
+            beginLook(sx, sy, id);
+        };
+        const up = () => {
+            if (pid === null) return;
+            const id = pid;
+            pid = null;
+            el.style.background = '';
+            el.style.transform = '';
+            if (onUp) onUp();
+            if (tLook.id === id) tLook.id = null;
+        };
+        el.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; down(t.clientX, t.clientY, t.identifier); e.preventDefault(); e.stopPropagation(); }, { passive: false });
+        el.addEventListener('touchmove', (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === pid) { lookAt(t.clientX, t.clientY); e.preventDefault(); }
+            }
+            e.stopPropagation();
+        }, { passive: false });
+        const tup = (e) => { for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === pid) { up(); } e.stopPropagation(); };
+        el.addEventListener('touchend', tup, { passive: false });
+        el.addEventListener('touchcancel', tup, { passive: false });
+        el.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') return; down(e.clientX, e.clientY, e.pointerId); e.preventDefault(); e.stopPropagation(); });
+        el.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && e.pointerId === pid) lookAt(e.clientX, e.clientY); });
+        el.addEventListener('pointerup', (e) => { if (e.pointerType !== 'touch' && e.pointerId === pid) up(); });
+        el.addEventListener('pointercancel', (e) => { if (e.pointerType !== 'touch' && e.pointerId === pid) up(); });
+    };
+
+    bindButton(fire, () => wp.setFiring(true), () => wp.setFiring(false));
+    bindButton(aim, () => { mv.ads = true; }, () => { mv.ads = false; });
+    bindButton(jump, () => mv.jump(), null);
+    bindButton(slide, () => mv.toggleCrouch(), null);
+    bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
 
     // ---------------------------------------------------------------- settings
     // He can move every control and set how solid they are. The layout is kept
@@ -197,141 +342,6 @@ export function initTouchControls(mv, wp, app) {
     };
     Object.values(controls).forEach(makeDraggable);
 
-
-    // ---------------------------------------------------------------- stick logic
-    let stickId = null, scx = 0, scy = 0, sradius = STICK / 2;
-    const knobHome = () => { knob.style.transform = 'translate(0px, 0px)'; };
-
-    const measureStick = () => {
-        const r = stick.getBoundingClientRect();
-        scx = r.left + r.width / 2;
-        scy = r.top + r.height / 2;
-        sradius = STICK / 2;
-    };
-    const stickAt = (p) => {
-        let dx = p.x - scx, dy = p.y - scy;
-        const len = Math.hypot(dx, dy) || 1;
-        const clamped = Math.min(len, sradius);
-        const kx = (dx / len) * clamped, ky = (dy / len) * clamped;
-        knob.style.transform = `translate(${kx}px, ${ky}px)`;
-        const g = toGame(kx / sradius, ky / sradius);
-        // game space: +x strafes right, +y walks forward
-        mv.setTouchMove(g.x, -g.y, Math.hypot(g.x, g.y));
-    };
-    const stickRelease = () => {
-        stickId = null;
-        knobHome();
-        knob.style.background = 'rgba(214,228,242,.62)';
-        mv.setTouchMove(0, 0, 0);
-    };
-
-    // ---------------------------------------------------------------- look logic
-    let lookId = null, lx = 0, ly = 0;
-    const lookBegin = (p, id) => { lookId = id; lx = p.x; ly = p.y; };
-    const lookMoveTo = (p) => {
-        if (lookId === null) return;
-        const g = toGame(p.x - lx, p.y - ly);
-        mv.lookDelta(g.x, g.y);
-        lx = p.x; ly = p.y;
-    };
-    const lookEnd = (id) => { if (id === undefined || id === lookId) lookId = null; };
-
-    const isButton = (el) => {
-        let n = el;
-        while (n && n !== root) { if (n.dataset && n.dataset.btn) return true; n = n.parentNode; }
-        return false;
-    };
-
-    // ---------------------------------------------------------------- buttons logic
-    const bindButton = (el, onDown, onUp) => {
-        let active = false;
-        const down = () => {
-            if (active) return;             // no double-trigger while held
-            active = true;
-            el.style.background = 'rgba(255,138,61,.72)';
-            el.style.transform = 'scale(.94)';
-            onDown();
-        };
-        const up = () => {
-            if (!active) return;            // never release something not held
-            active = false;
-            el.style.background = '';
-            el.style.transform = '';
-            if (onUp) onUp();
-        };
-        el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); down(); });
-        el.addEventListener('pointerup', (e) => { e.stopPropagation(); up(); });
-        el.addEventListener('pointercancel', up);
-        el.addEventListener('pointerleave', up);
-        el.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); down(); }, { passive: false });
-        el.addEventListener('touchend', (e) => { e.stopPropagation(); up(); }, { passive: false });
-        el.addEventListener('touchcancel', up);
-        el.cleanup = up;
-    };
-
-    bindButton(fire, () => wp.setFiring(true), () => wp.setFiring(false));
-    bindButton(aim, () => { mv.ads = true; }, () => { mv.ads = false; });
-    bindButton(jump, () => mv.jump(), null);
-    bindButton(slide, () => mv.toggleCrouch(), null);
-    bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
-
-    // ---------------------------------------------------------------- wiring
-    // One element per job: the stick circle moves him, the look surface turns the
-    // camera, the buttons fire. Nothing shares a handler, so a drag can never be
-    // read as movement and a stick touch can never be read as a look.
-    const bindSurface = (el, onStart, onMove, onEnd) => {
-        let id = null;
-        el.addEventListener('touchstart', (e) => {
-            if (id !== null) return;
-            const t = e.changedTouches[0];
-            id = t.identifier;
-            onStart({ x: t.clientX, y: t.clientY }, id);
-            e.preventDefault(); e.stopPropagation();
-        }, { passive: false });
-        el.addEventListener('touchmove', (e) => {
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                const t = e.changedTouches[i];
-                if (t.identifier === id) { onMove({ x: t.clientX, y: t.clientY }); e.preventDefault(); }
-            }
-            e.stopPropagation();
-        }, { passive: false });
-        const done = (e) => {
-            for (let i = 0; i < e.changedTouches.length; i++) {
-                if (e.changedTouches[i].identifier === id) { id = null; onEnd(); }
-            }
-            e.stopPropagation();
-        };
-        el.addEventListener('touchend', done, { passive: true });
-        el.addEventListener('touchcancel', done, { passive: true });
-        // pointer fallback for a touchscreen desktop
-        let pid = null;
-        el.addEventListener('pointerdown', (e) => {
-            if (e.pointerType === 'touch') return;      // the touch path already has it
-            if (pid !== null) return;
-            pid = e.pointerId;
-            onStart({ x: e.clientX, y: e.clientY }, e.pointerId);
-            try { el.setPointerCapture(e.pointerId); } catch (err) { }
-            e.preventDefault(); e.stopPropagation();
-        });
-        el.addEventListener('pointermove', (e) => {
-            if (e.pointerId !== pid) return;
-            onMove({ x: e.clientX, y: e.clientY });
-            e.stopPropagation();
-        });
-        const pdone = (e) => { if (e.pointerId === pid) { pid = null; onEnd(); } };
-        el.addEventListener('pointerup', pdone);
-        el.addEventListener('pointercancel', pdone);
-    };
-
-    bindSurface(stick,
-        (p) => { measureStick(); knob.style.background = 'rgba(255,138,61,.8)'; stickAt(p); },
-        (p) => stickAt(p),
-        () => stickRelease());
-
-    bindSurface(lookzone,
-        (p) => lookBegin(p, 1),
-        (p) => lookMoveTo(p),
-        () => lookEnd());
 
     mv.touchMode = true;
     root.removeLayer = () => {
