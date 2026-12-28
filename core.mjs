@@ -999,7 +999,9 @@ export class Game extends Script {
             const bot = { holder, body, flash, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk };
             t.onDeath = () => {
                 t.dead = true;
-                holder.enabled = false;
+                // he drops where he stood instead of blinking out: the body tips
+                // over and settles, then disappears
+                bot.dying = 0;
                 this.kills++;
                 this.score += 100;
                 this.updateHud();
@@ -1078,6 +1080,14 @@ export class Game extends Script {
         for (const b of this._bots) {
             const t = b.target;
             if (t.dead) {
+                if (b.dying !== undefined && b.dying >= 0) {
+                    b.dying += dt;
+                    const k = Math.min(1, b.dying / 0.45);
+                    b.holder.setEulerAngles(-90 * k * k, b.holder.getEulerAngles().y, 0);
+                    const q0 = b.holder.getPosition();
+                    b.holder.setPosition(q0.x, baseY + 0.05 - 0.25 * k, q0.z);
+                    if (b.dying > 1.5) { b.dying = -1; b.holder.enabled = false; }
+                }
                 if (now > b.respawnAt) {
                     // come back away from him, so he never has one in his face
                     let best = b.spot, bd = -1;
@@ -1088,6 +1098,8 @@ export class Game extends Script {
                     b.holder.setPosition(best[0], baseY, best[1]);
                     t.hp = 100;
                     t.dead = false;
+                    b.dying = undefined;
+                    b.holder.setEulerAngles(0, b.holder.getEulerAngles().y, 0);
                     b.holder.enabled = true;
                     b.nextFire = now + 900;
                 }
@@ -1130,8 +1142,9 @@ export class Game extends Script {
                 }
             }
             this.animateBotWalk(b, moved, baseY);
-            // face him
-            b.holder.setEulerAngles(0, Math.atan2(dx, dz) * 180 / Math.PI + 180, 0);
+            // face him, and lean back for a beat when the shot lands
+            const flinch = t.flash > 0 ? (t.flash / 0.12) * 9 : 0;
+            b.holder.setEulerAngles(-flinch, Math.atan2(dx, dz) * 180 / Math.PI + 180, 0);
             // hit box follows the body
             const np = b.holder.getPosition();
             t.box.min.set(np.x - 0.45, np.y + 0.15, np.z - 0.45);
