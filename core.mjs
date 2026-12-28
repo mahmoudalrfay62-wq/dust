@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { applyDustSky, tuneSun } from './dust-sky.mjs?v=20';
+import { applyDustSky } from './dust-sky.mjs?v=21';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
@@ -206,7 +206,8 @@ export class Game extends Script {
     loadSkyPack() {
         applyDustSky(this.app, './assets/dust-sky-day-1k.hdr').then(() => {
             if (this.gradientSky) this.gradientSky.enabled = false;
-            if (this.sun) tuneSun(this.sun);
+            // the pack's sun sits at 48 degrees; the yard reads flatter there, so
+            // buildLights keeps a lower sun for longer shadows
         }).catch((e) => {
             console.warn('sky pack failed, keeping the gradient', e);
         });
@@ -217,7 +218,9 @@ export class Game extends Script {
         const sun = new Entity('Sun');
         sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.97, 0.92), intensity: 1.55,
             castShadows: true, shadowResolution: 1024, shadowDistance: 70, normalOffsetBias: 0.08, shadowIntensity: 0.85 });
-        sun.setEulerAngles(52, 38, 0);
+        // a lower sun throws long shadows across the yard, which is the depth
+        // cue a flat white floor is missing
+        sun.setEulerAngles(38, 34, 0);
         this.world.addChild(sun);
         this.sun = sun;
 
@@ -500,7 +503,10 @@ export class Game extends Script {
 
     // ------------------------------------------------------------- targets
     buildTargets() {
-        const plateMat = this.mat(new Color(0.62, 0.16, 0.14), { metalness: 0.25, gloss: 0.55 });
+        // ACES desaturates a saturated red, so the plates read as dark maroon
+        // on the snow; a little emissive in their own colour makes them pop
+        const plateMat = this.mat(new Color(0.62, 0.16, 0.14), { metalness: 0.25, gloss: 0.55,
+            emissive: new Color(0.62, 0.16, 0.14), emissiveIntensity: 0.2 });
         const pedestalMat = this.mat(new Color(0.25, 0.27, 0.29), { metalness: 0.3, gloss: 0.4 });
         const spots = [
             [-6, -24], [2, -24], [10, -24],
@@ -554,7 +560,7 @@ export class Game extends Script {
         });
         camera.camera.toneMapping = TONEMAP_ACES;
         this.buildSky(camera);
-        this.app.scene.exposure = 1.1;
+        this.app.scene.exposure = 0.95;
         this.loadSkyPack();
         const camRig = new Entity('CameraRig');
         player.addChild(camRig);
