@@ -936,7 +936,7 @@ export class Game extends Script {
             this.lastShotAt = performance.now();
             this._engaged = true;
             this.updateHud();
-            this.playVmClip(1, 0.18);
+            if (this.playVmClip) this.playVmClip(1, 0.18);
         };
         // the reload timer used to refill the mag in silence, so the counter sat
         // on 0/30 until the next shot

@@ -47,7 +47,6 @@ export function initTouchControls(mv, wp, app) {
     // release, and the right thumb turns the view at 0.0032 rad per pixel. The
     // fire and aim buttons also feed the look drag, so the same thumb can spin
     // while it keeps firing.
-    const R = 52;
     const LOOK_SENS = 0.0032;
 
     const root = document.createElement('div');
@@ -65,45 +64,39 @@ export function initTouchControls(mv, wp, app) {
     root.appendChild(surface);
 
     // ---------------------------------------------------------------- stick
-    const BASE = 132, KNOB = 56;
+    // Call of Duty Mobile's joystick is a fixed base in the bottom-left corner,
+    // not a circle that appears under the thumb: he learns one spot and finds it
+    // without looking. It scales with the screen so a small phone and a big one
+    // feel the same.
+    let BASE = 132, KNOB = 56, R = 52;
     const stick = document.createElement('div');
     stick.dataset.btn = 'stick';
     stick.style.cssText = [
-        'position:absolute', `width:${BASE}px`, `height:${BASE}px`, 'border-radius:50%',
-        'border:2px solid rgba(255,255,255,.26)', 'background:rgba(255,255,255,.06)',
-        'pointer-events:none', 'opacity:.26', 'transition:opacity .12s linear',
+        'position:absolute', 'border-radius:50%',
+        'border:2px solid rgba(255,255,255,.28)', 'background:radial-gradient(circle at 50% 50%,rgba(255,255,255,.10),rgba(255,255,255,.03) 70%)',
+        'pointer-events:none', 'opacity:.5', 'transition:opacity .12s linear',
         'box-sizing:border-box', 'z-index:3'
     ].join(';');
     const knob = document.createElement('div');
     knob.style.cssText = [
-        'position:absolute', 'left:50%', 'top:50%', `width:${KNOB}px`, `height:${KNOB}px`,
-        'margin:-28px 0 0 -28px', 'border-radius:50%',
-        'background:rgba(255,255,255,.30)', 'border:2px solid rgba(255,255,255,.55)',
+        'position:absolute', 'left:50%', 'top:50%',
+        'border-radius:50%',
+        'background:rgba(255,255,255,.34)', 'border:2px solid rgba(255,255,255,.6)',
         'box-shadow:0 2px 10px rgba(0,0,0,.35)'
     ].join(';');
     stick.appendChild(knob);
     root.appendChild(stick);
 
-    const stickHome = () => {
-        stick.classList.remove('on', 'sprint');
-        stick.style.left = 'calc(26px + env(safe-area-inset-left,0px))';
-        stick.style.top = 'calc(100% - 158px - env(safe-area-inset-bottom,0px))';
-        knob.style.transform = '';
-    };
-    stickHome();
-
     // ---------------------------------------------------------------- buttons
-    const makeButton = (label, size, right, bottom, alpha) => {
+    const makeButton = (label, alpha) => {
         const el = document.createElement('div');
         el.dataset.btn = '1';
         el.dataset.label = label;
         el.textContent = label;
         el.style.cssText = [
-            'position:absolute', `right:calc(${right}px + env(safe-area-inset-right,0px))`,
-            `bottom:calc(${bottom}px + env(safe-area-inset-bottom,0px))`,
-            `width:${size}px`, `height:${size}px`, 'border-radius:50%',
+            'position:absolute', 'border-radius:50%',
             'display:flex', 'align-items:center', 'justify-content:center',
-            `font-size:${Math.round(size / 6.2)}px`, 'font-weight:700', 'letter-spacing:.06em',
+            'font-weight:700', 'letter-spacing:.06em',
             'color:#ffe9d8', `background:radial-gradient(circle at 50% 42%,rgba(255,122,47,${alpha + 0.12}),rgba(255,122,47,${alpha - 0.15}))`,
             'border:2px solid rgba(255,190,150,.5)', 'box-sizing:border-box',
             'text-shadow:0 1px 3px rgba(0,0,0,.6)', 'z-index:3', 'pointer-events:auto', 'touch-action:none'
@@ -111,22 +104,92 @@ export function initTouchControls(mv, wp, app) {
         root.appendChild(el);
         return el;
     };
-    // Kept tight in the bottom-right corner: the right side of the screen is his
-    // look area, so the buttons must not blanket it. A drag that starts on one of
-    // them still turns the camera, but the empty space has to be the default.
-    // Call of Duty Mobile's arrangement, which is what he asked for: FIRE is the
-    // biggest button in the bottom-right corner, AIM sits just above it, JUMP to
-    // its left, and CROUCH/PRONE above JUMP. RELOAD is a step further left, out of
-    // the fire thumb's way. VIEW is not a thumb control in CoD, so it moves up to
-    // the top-right corner beside the HUD.
-    const fire = makeButton('FIRE', 86, 18, 24, 0.3);
-    const aim = makeButton('AIM', 62, 26, 128, 0.26);
-    const jump = makeButton('JUMP', 58, 118, 30, 0.24);
-    const crouch = makeButton('CROUCH', 56, 120, 106, 0.24);
-    const reloadBtn = makeButton('RELOAD', 54, 206, 40, 0.24);
-    const view = makeButton('VIEW', 46, 14, 236, 0.2);
+
+    // Call of Duty Mobile's right-hand cluster, built for a landscape screen:
+    // FIRE is the biggest button in the corner, AIM sits just above it under the
+    // same thumb, JUMP to its left, the stance button above JUMP, and RELOAD a
+    // step further left out of the fire thumb's path. VIEW is not a thumb control
+    // in CoD, so it lives in the top-right corner with the HUD.
+    const fire = makeButton('FIRE', 0.34);
+    const aim = makeButton('AIM', 0.3);
+    const jump = makeButton('JUMP', 0.26);
+    const stanceBtn = makeButton('STANCE', 0.26);
+    const reloadBtn = makeButton('RELOAD', 0.26);
+    const view = makeButton('VIEW', 0.22);
+
+    // one function owns every size and position, so a rotated screen or a
+    // different phone lays out correctly instead of keeping the first size
+    const layout = () => {
+        const w = window.innerWidth, h = window.innerHeight;
+        BASE = Math.round(Math.min(168, Math.max(112, h * 0.34)));
+        KNOB = Math.round(BASE * 0.42);
+        R = Math.round((BASE - KNOB) / 2);
+        stick.style.width = BASE + 'px';
+        stick.style.height = BASE + 'px';
+        stick.style.left = 'calc(' + Math.round(h * 0.09 + 18) + 'px + env(safe-area-inset-left,0px))';
+        stick.style.bottom = 'calc(' + Math.round(h * 0.10) + 'px + env(safe-area-inset-bottom,0px))';
+        knob.style.width = KNOB + 'px';
+        knob.style.height = KNOB + 'px';
+        knob.style.margin = (-KNOB / 2) + 'px 0 0 ' + (-KNOB / 2) + 'px';
+
+        const fireS = Math.round(Math.min(112, Math.max(76, h * 0.235)));
+        const aimS = Math.round(fireS * 0.7);
+        const jumpS = Math.round(fireS * 0.66);
+        const stanceS = Math.round(fireS * 0.64);
+        const reloadS = Math.round(fireS * 0.62);
+        const viewS = Math.round(fireS * 0.52);
+        const pad = Math.round(Math.max(14, h * 0.045));
+        const place = (el, size, right, bottom) => {
+            el.style.width = size + 'px';
+            el.style.height = size + 'px';
+            el.style.fontSize = Math.round(size / 6.4) + 'px';
+            el.style.right = 'calc(' + Math.round(right) + 'px + env(safe-area-inset-right,0px))';
+            el.style.bottom = 'calc(' + Math.round(bottom) + 'px + env(safe-area-inset-bottom,0px))';
+            el.style.left = 'auto';
+            el.style.top = 'auto';
+        };
+        place(fire, fireS, pad, pad);
+        place(aim, aimS, pad + Math.round(fireS * 0.08), pad + fireS * 0.92);
+        place(jump, jumpS, pad + fireS * 0.94, pad + Math.round(fireS * 0.06));
+        place(stanceBtn, stanceS, pad + fireS * 0.94, pad + fireS * 0.94);
+        place(reloadBtn, reloadS, pad + fireS * 1.78, pad + fireS * 0.10);
+        place(view, viewS, pad, h - pad - viewS - Math.round(h * 0.30));
+    };
+
+    const stickHome = () => {
+        stick.classList.remove('on', 'sprint');
+        knob.style.transform = '';
+    };
 
     document.body.appendChild(root);
+
+    // ---------------------------------------------------------------- diag
+    // On his phone the look drag has come back dead more than once while every
+    // desktop check passed, so the layer reports what it actually receives:
+    // the last event, where it landed, which region claimed it, and how far the
+    // yaw moved. ?diag=1 shows it; the settings panel can turn it on too.
+    const diagWanted = () => /[?&]diag=1/.test(location.search) || (() => { try { return localStorage.getItem('dust-diag') === '1'; } catch (e) { return false; } })();
+    const diag = document.createElement('div');
+    diag.id = 'dust-diag-readout';
+    diag.style.cssText = [
+        'position:fixed', 'z-index:150', 'left:calc(8px + env(safe-area-inset-left,0px))',
+        'top:calc(8px + env(safe-area-inset-top,0px))', 'padding:7px 9px', 'border-radius:8px',
+        'background:rgba(6,10,14,.86)', 'border:1px solid rgba(150,180,210,.45)',
+        'color:#d8f0ff', 'font:12px ui-monospace,monospace', 'line-height:1.5',
+        'white-space:pre', 'pointer-events:none', 'display:diagWanted() ? "block" : "none"'
+    ].join(';');
+    document.body.appendChild(diag);
+    const dstat = { ev: '-', at: [0, 0], zone: '-', yaw0: 0, yaw: 0, starts: 0, moves: 0, sens: 0 };
+    const yawNow = () => (typeof mv.yaw === 'number' ? mv.yaw : 0);
+    dstat.yaw0 = yawNow();
+    const drawDiag = () => {
+        dstat.yaw = yawNow();
+        diag.textContent = 'ev ' + dstat.ev + '  @' + dstat.at[0] + ',' + dstat.at[1] +
+            '\nview ' + window.innerWidth + 'x' + window.innerHeight + '  zone ' + dstat.zone +
+            '\nyaw ' + dstat.yaw.toFixed(3) + '  moved ' + (dstat.yaw - dstat.yaw0).toFixed(3) +
+            '\nstart ' + dstat.starts + '  move ' + dstat.moves;
+    };
+    window.DUST_DIAG = dstat;
 
     // ---------------------------------------------------------------- state
     const tMove = { id: null, ox: 0, oy: 0 };
@@ -168,10 +231,12 @@ export function initTouchControls(mv, wp, app) {
     const beginMove = (sx, sy, id) => {
         const g = point(sx, sy);
         tMove.id = id;
-        tMove.ox = g.x; tMove.oy = g.y;
+        // the stick does not jump under the thumb: it is already there, and the
+        // drag is read from where the base sits
+        const r = stick.getBoundingClientRect();
+        tMove.ox = r.left + r.width / 2;
+        tMove.oy = r.top + r.height / 2;
         tMove.sx = sx; tMove.sy = sy;
-        stick.style.left = (sx - BASE / 2) + 'px';
-        stick.style.top = (sy - BASE / 2) + 'px';
         stick.classList.add('on');
         knob.style.transform = '';
     };
@@ -187,45 +252,130 @@ export function initTouchControls(mv, wp, app) {
     // scrolling before any element under the finger sees it, so the game has to
     // claim the gesture first. The whole screen turns the view except the
     // stick's corner and the buttons: one thumb anywhere else is a look drag.
-    const isStickZone = (sx, sy) => sx < window.innerWidth * 0.46 && sy > window.innerHeight * 0.52;
+    // The stick zone is measured against the canvas, not window.innerWidth: in a
+    // WebView the reported window size can disagree with the picture on screen,
+    // and that would hand a right-thumb drag to the stick, which looks exactly
+    // like "the camera will not turn".
+    const viewBox = () => {
+        const c = document.getElementById('c');
+        const r = c ? c.getBoundingClientRect() : null;
+        if (r && r.width > 0 && r.height > 0) return { x: r.left, y: r.top, w: r.width, h: r.height };
+        return { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight };
+    };
+    const isStickZone = (sx, sy) => {
+        const v = viewBox();
+        const r = stick.getBoundingClientRect();
+        const near = sx < Math.max(r.right + 46, v.x + v.w * 0.24);
+        const low = sy > Math.min(r.top - 30, v.y + v.h * 0.46);
+        return near && low;
+    };
     const overButton = (sx, sy) => {
         const el = document.elementFromPoint(sx, sy);
         // the game's own buttons, plus the HUD buttons that are not part of this
         // layer: a tap on those must not be swallowed by the look surface
         return !!(el && el.closest && el.closest('[data-label], #view-toggle, #touch-toggle'));
     };
+    // Every finger currently on the glass. A look drag used to be refused
+    // whenever tLook.id was still set from an earlier gesture whose end event
+    // never arrived (a WebView does this when a finger leaves the element or the
+    // app takes the focus), and from then on the view was dead while the stick
+    // kept working. The id is now reclaimed as soon as no live finger owns it.
+    const live = new Set();
     const onTouchStart = (e) => {
+        if (e.__dust) return; e.__dust = 1;
         let claimed = false;
+        touchSeen = true;
         for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
+            live.add(t.identifier);
+            if (tMove.id !== null && !live.has(tMove.id)) tMove.id = null;
+            if (tLook.id !== null && !live.has(tLook.id)) tLook.id = null;
+            dstat.starts++;
+            dstat.ev = 'touchstart';
+            dstat.at = [Math.round(t.clientX), Math.round(t.clientY)];
             // a finger on one of the buttons belongs to that button: never
             // preventDefault it, or the tap never becomes a click
-            if (overButton(t.clientX, t.clientY)) continue;
+            if (overButton(t.clientX, t.clientY)) { dstat.zone = 'BUTTON'; drawDiag(); continue; }
             claimed = true;
             if (isStickZone(t.clientX, t.clientY)) {
-                if (tMove.id === null) beginMove(t.clientX, t.clientY, t.identifier);
-            } else if (tLook.id === null) {
+                dstat.zone = 'STICK';
+                beginMove(t.clientX, t.clientY, t.identifier);
+            } else {
+                dstat.zone = 'LOOK';
                 beginLook(t.clientX, t.clientY, t.identifier);
             }
+            drawDiag();
         }
         if (claimed) e.preventDefault();
     };
     const onTouchMove = (e) => {
+        if (e.__dust) return; e.__dust = 1;
         let claimed = false;
         for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
+            dstat.moves++;
+            dstat.ev = 'touchmove';
+            dstat.at = [Math.round(t.clientX), Math.round(t.clientY)];
             if (t.identifier === tMove.id) { stickAt(t.clientX, t.clientY); claimed = true; }
             else if (t.identifier === tLook.id) { lookAt(t.clientX, t.clientY); claimed = true; }
         }
-        if (claimed) e.preventDefault();
+        if (claimed) { e.preventDefault(); drawDiag(); }
     };
     const onTouchEnd = (e) => {
-        for (let i = 0; i < e.changedTouches.length; i++) endAll(e.changedTouches[i].identifier);
+        if (e.__dust) return; e.__dust = 1;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+            live.delete(e.changedTouches[i].identifier);
+            endAll(e.changedTouches[i].identifier);
+        }
+        dstat.ev = 'touchend';
+        drawDiag();
     };
-    window.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
-    window.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
-    window.addEventListener('touchend', onTouchEnd, { capture: true });
-    window.addEventListener('touchcancel', onTouchEnd, { capture: true });
+    // Telegram's Android WebView has been known to route a gesture as pointer
+    // events only. Until a real touch event proves otherwise, a touch pointer is
+    // handled here as well, so the look works either way.
+    let touchSeen = false;
+    const onPointerDown = (e) => {
+        if (e.pointerType !== 'touch' || touchSeen) return;
+        live.add(e.pointerId);
+        if (tMove.id !== null && !live.has(tMove.id)) tMove.id = null;
+        if (tLook.id !== null && !live.has(tLook.id)) tLook.id = null;
+        dstat.starts++; dstat.ev = 'pointerdown'; dstat.at = [Math.round(e.clientX), Math.round(e.clientY)];
+        if (overButton(e.clientX, e.clientY)) { dstat.zone = 'BUTTON'; drawDiag(); return; }
+        if (isStickZone(e.clientX, e.clientY)) { dstat.zone = 'STICK'; beginMove(e.clientX, e.clientY, e.pointerId); }
+        else { dstat.zone = 'LOOK'; beginLook(e.clientX, e.clientY, e.pointerId); }
+        drawDiag();
+    };
+    const onPointerMove = (e) => {
+        if (e.pointerType !== 'touch' || touchSeen) return;
+        dstat.moves++; dstat.ev = 'pointermove'; dstat.at = [Math.round(e.clientX), Math.round(e.clientY)];
+        if (e.pointerId === tMove.id) stickAt(e.clientX, e.clientY);
+        else if (e.pointerId === tLook.id) lookAt(e.clientX, e.clientY);
+        drawDiag();
+    };
+    const onPointerUp = (e) => {
+        if (e.pointerType !== 'touch') return;
+        live.delete(e.pointerId);
+        endAll(e.pointerId);
+    };
+    window.addEventListener('pointerdown', onPointerDown, { capture: true });
+    window.addEventListener('pointermove', onPointerMove, { capture: true });
+    window.addEventListener('pointerup', onPointerUp, { capture: true });
+    window.addEventListener('pointercancel', onPointerUp, { capture: true });
+    const attachGesture = (target) => {
+        target.addEventListener('touchstart', onTouchStart, { passive: false, capture: true });
+        target.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+        target.addEventListener('touchend', onTouchEnd, { capture: true });
+        target.addEventListener('touchcancel', onTouchEnd, { capture: true });
+        target.addEventListener('pointerdown', onPointerDown, { capture: true });
+        target.addEventListener('pointermove', onPointerMove, { capture: true });
+        target.addEventListener('pointerup', onPointerUp, { capture: true });
+        target.addEventListener('pointercancel', onPointerUp, { capture: true });
+    };
+    attachGesture(window);
+    // the surface is the element his thumb actually lands on: bind the same
+    // handlers there, because a WebView that swallows window-level touch
+    // listeners still delivers the event to the element
+    attachGesture(surface);
 
     surface.addEventListener('pointerdown', (e) => {
         if (e.pointerType === 'touch') return;
@@ -254,7 +404,7 @@ export function initTouchControls(mv, wp, app) {
             el.style.background = 'rgba(255,138,61,.72)';
             el.style.transform = 'scale(.94)';
             onDown();
-            beginLook(sx, sy, id);
+            if (tLook.id === null) beginLook(sx, sy, id);
         };
         const up = () => {
             if (pid === null) return;
@@ -287,7 +437,14 @@ export function initTouchControls(mv, wp, app) {
     bindButton(jump, () => mv.jump(), null);
     // one button for the stance, the way CoD does it: a tap while sprinting
     // slides, a tap while standing crouches, the next tap goes prone, then back up
-    bindButton(crouch, () => { if (mv.speed > mv.walkSpeed * 1.25) mv.toggleCrouch(); else mv.cycleStance(); }, null);
+    // one button for the stance, the way CoD does it: a tap while sprinting
+    // slides, a tap while standing crouches, the next tap goes prone, then back up
+    bindButton(stanceBtn, () => {
+        const sprinting = mv.sprintAmount !== undefined ? mv.sprintAmount > 0.5 : (mv.speed > (mv.walkSpeed || 4) * 1.25);
+        if (sprinting && mv.slide) mv.slide();
+        else if (mv.cycleStance) mv.cycleStance();
+        else if (mv.toggleCrouch) mv.toggleCrouch();
+    }, null);
     bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
     bindButton(reloadBtn, () => { if (wp.reload) wp.reload(); }, null);
 
@@ -299,7 +456,7 @@ export function initTouchControls(mv, wp, app) {
     let opacity = saved.opacity !== undefined ? saved.opacity : 0.72;
     let moveMode = false;
 
-    const controls = { FIRE: fire, AIM: aim, JUMP: jump, CROUCH: crouch, RELOAD: reloadBtn, VIEW: view, STICK: stick };
+    const controls = { FIRE: fire, AIM: aim, JUMP: jump, STANCE: stanceBtn, RELOAD: reloadBtn, VIEW: view, STICK: stick };
     const applyOpacity = () => {
         Object.values(controls).forEach((el) => {
             el.style.opacity = String(opacity);
@@ -337,6 +494,9 @@ export function initTouchControls(mv, wp, app) {
         <div id="dust-move" style="flex:1;text-align:center;padding:8px 0;border-radius:8px;border:1px solid rgba(150,180,210,.45)">MOVE</div>
         <div id="dust-reset" style="flex:1;text-align:center;padding:8px 0;border-radius:8px;border:1px solid rgba(150,180,210,.45)">RESET</div>
       </div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <div id="dust-diag-btn" style="flex:1;text-align:center;padding:8px 0;border-radius:8px;border:1px solid rgba(150,180,210,.45)">DIAG</div>
+      </div>
       <div style="opacity:.6;margin-top:8px;line-height:1.4">MOVE on, then drag any control where you want it.</div>`;
     root.appendChild(panel);   // inside the layer, so hiding the layer hides it
 
@@ -345,7 +505,7 @@ export function initTouchControls(mv, wp, app) {
     gear.style.cssText = [
         // clear of the HUD buttons: this used to sit exactly on VIEW and ate
         // every tap meant for it
-        'position:fixed', 'z-index:141', 'right:12px', 'bottom:246px', 'padding:6px 10px',
+        'position:fixed', 'z-index:141', 'right:12px', 'top:calc(86px + env(safe-area-inset-top,0px))', 'padding:6px 10px',
         'border-radius:8px', 'font:600 11px ui-monospace,monospace', 'letter-spacing:.1em',
         'color:#cfe0f0', 'background:rgba(14,20,28,.62)', 'border:1px solid rgba(150,180,210,.45)',
         'pointer-events:auto'
@@ -358,6 +518,14 @@ export function initTouchControls(mv, wp, app) {
     const moveBtn = panel.querySelector('#dust-move');
     moveBtn.addEventListener('click', () => { moveMode = !moveMode; moveBtn.style.background = moveMode ? 'rgba(255,138,61,.75)' : ''; moveBtn.style.color = moveMode ? '#0b0f13' : ''; });
     panel.querySelector('#dust-reset').addEventListener('click', () => { try { localStorage.removeItem(SKEY); } catch (e) { } location.reload(); });
+    const diagBtn = panel.querySelector('#dust-diag-btn');
+    const syncDiagBtn = () => { diag.style.display = diagWanted() ? 'block' : 'none'; diagBtn.style.background = diagWanted() ? 'rgba(255,138,61,.75)' : ''; };
+    diagBtn.addEventListener('click', () => {
+        try { localStorage.setItem('dust-diag', diagWanted() ? '0' : '1'); } catch (e) { }
+        syncDiagBtn(); drawDiag();
+    });
+    syncDiagBtn();
+    drawDiag();
 
     // dragging a control in move mode repositions it instead of using it
     const makeDraggable = (el) => {
@@ -383,12 +551,23 @@ export function initTouchControls(mv, wp, app) {
     Object.values(controls).forEach(makeDraggable);
 
 
+    layout();
+    const relayout = () => { if (!saved.pos) layout(); };
+    window.addEventListener('resize', relayout);
+    window.addEventListener('orientationchange', () => setTimeout(relayout, 250));
+
     mv.touchMode = true;
     root.removeLayer = () => {
-        window.removeEventListener('touchstart', onTouchStart, { capture: true });
-        window.removeEventListener('touchmove', onTouchMove, { capture: true });
-        window.removeEventListener('touchend', onTouchEnd, { capture: true });
-        window.removeEventListener('touchcancel', onTouchEnd, { capture: true });
+        [window, surface].forEach((target) => {
+            target.removeEventListener('pointerdown', onPointerDown, { capture: true });
+            target.removeEventListener('pointermove', onPointerMove, { capture: true });
+            target.removeEventListener('pointerup', onPointerUp, { capture: true });
+            target.removeEventListener('pointercancel', onPointerUp, { capture: true });
+            target.removeEventListener('touchstart', onTouchStart, { capture: true });
+            target.removeEventListener('touchmove', onTouchMove, { capture: true });
+            target.removeEventListener('touchend', onTouchEnd, { capture: true });
+            target.removeEventListener('touchcancel', onTouchEnd, { capture: true });
+        });
         root.remove();
         mv.touchMode = false;
         mv.setTouchMove(0, 0, 0);
