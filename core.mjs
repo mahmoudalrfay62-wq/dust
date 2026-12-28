@@ -33,6 +33,7 @@ export class Game extends Script {
         this.targets = [];
         this._nades = [];
         this._nadeCd = 0;
+        this.nadeCount = 2;
         this.score = 0;
         // health starts full and is the only health there is: the HUD used to read
         // a property on the movement script that never existed
@@ -1869,6 +1870,7 @@ export class Game extends Script {
             if (el) el.style.display = 'none';
             this._dead = false;
             this._deathTurn = null;
+            this.nadeCount = 2;                 // two a life, as CoD gives them
             // he comes back facing the way the spawn faces, not the way the man who
             // shot him was standing
             if (this.mv && this._spawnYaw != null) this.mv.yaw = this._spawnYaw;
@@ -1895,6 +1897,8 @@ export class Game extends Script {
     // distance and a blast he can see. Thrown from the JUMP disc on a long press.
     throwGrenade() {
         if (!this.grenadeReady()) return false;
+        if ((this.nadeCount || 0) <= 0) return false;
+        this.nadeCount--;
         const cam = this.wp && this.wp.entity;
         if (!cam) return false;
         this._nadeCd = performance.now() + 700;

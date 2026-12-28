@@ -109,6 +109,7 @@ export function initTouchControls(mv, wp, app) {
         left: '<path d="M29 12L16 24l13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
         right: '<path d="M19 12l13 12-13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
         look: '<path d="M16 24h16M24 16v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/>',
+        nade: '<path d="M24 8.5c-4.6 0-8 3.4-8 7.6 0 3.1 1.9 5.7 4.6 6.9v2.3h6.8V23c2.7-1.2 4.6-3.8 4.6-6.9 0-4.2-3.4-7.6-8-7.6z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M20.6 30.4h6.8M24 8.5V5.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
         stand: '<circle cx="24" cy="12.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M24 17v13M24 30l-5.5 9M24 30l5.5 9M18.5 22h11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
         prone: '<circle cx="13.5" cy="24" r="3.4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M17.5 26.5h15M32.5 26.5l6 4M32.5 26.5l6-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
     };
@@ -147,6 +148,12 @@ export function initTouchControls(mv, wp, app) {
     // Hold-to-turn arrows. He plays inside Telegram's WebView, where the pan
     // gesture can eat a drag before the page ever sees a move, so these rotate
     // the camera with a plain press-and-hold and cannot be swallowed by a pan.
+    const grenade = makeButton('GRENADE', 0.30, 'nade');
+    // the count lives on the disc, the way CoD prints it: 2, 1, then grey
+    const nadeCount = document.createElement('span');
+    nadeCount.style.cssText = 'position:absolute;right:14%;bottom:10%;font:700 10px ui-monospace,monospace;color:#ffd9a3;text-shadow:0 1px 3px rgba(0,0,0,.9);pointer-events:none;';
+    nadeCount.textContent = '2';
+    grenade.appendChild(nadeCount);
     const turnL = makeButton('TURN_L', 0.32, 'left');
     const turnR = makeButton('TURN_R', 0.32, 'right');
 
@@ -220,6 +227,11 @@ export function initTouchControls(mv, wp, app) {
         // and clear of it vertically as well as sideways: at 80-100% the disc was
         // clipping the pill by 2-6 px, so it sits one gap higher
         place(reloadBtn, reloadS, rEdge + fireS * 2.05, pad + fireS * 0.10 + GAP * 2);
+        // the grenade disc takes the row left of RELOAD: the right edge is full at
+        // 130%, so the space comes out of the reload disc's neighbours, not out of
+        // the grenade disc's size
+        const nadeS = Math.round(fireS * 0.50);
+        place(grenade, nadeS, rEdge + fireS * 2.05 + reloadS + GAP, pad + fireS * 0.10 + GAP * 2);
         // the arrows, when he switches them on: two narrow vertical strips at the far
         // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
         // against the edge points right; the one inside it points left. Nothing about
@@ -446,7 +458,7 @@ export function initTouchControls(mv, wp, app) {
         return (sx - cx) * (sx - cx) + (sy - cy) * (sy - cy) <= rad * rad;
     };
     const overButton = (sx, sy) => {
-        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR];
+        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade];
         if (padEl) list.push(padEl);
         if (typeof gear !== 'undefined' && gear) list.push(gear);
         for (let i = 0; i < list.length; i++) if (list[i] && discAt(list[i], sx, sy, 6)) return true;
@@ -610,21 +622,9 @@ export function initTouchControls(mv, wp, app) {
 
     bindButton(fire, () => wp.setFiring(true), () => wp.setFiring(false));
     bindButton(aim, () => { mv.ads = true; }, () => { mv.ads = false; });
-    // JUMP keeps its tap; a long press throws a grenade, so nothing new is on screen
-    let jumpHold = null, jumpNaded = false;
-    bindButton(jump, () => {
-        jumpNaded = false;
-        clearTimeout(jumpHold);
-        jumpHold = setTimeout(() => {
-            jumpNaded = true;
-            const g = window.DUST && window.DUST.game;
-            if (g && g.throwGrenade) g.throwGrenade();
-            try { if (navigator.vibrate) navigator.vibrate(16); } catch (e) { }
-        }, 380);
-    }, () => {
-        clearTimeout(jumpHold);
-        if (!jumpNaded) mv.jump();
-    });
+    // JUMP is a tap and nothing else: a held jump is how he bunny-hops, and it must
+    // never throw something he did not ask for
+    bindButton(jump, () => mv.jump(), null);
     // one button for the stance, the way CoD does it: a tap while sprinting
     // slides, a tap while standing crouches, the next tap goes prone, then back up
     // one button for the stance, the way CoD does it: a tap while sprinting
@@ -638,6 +638,15 @@ export function initTouchControls(mv, wp, app) {
     // one, or a body on the floor. No new element on the screen.
     let stanceShown = '';
     const stanceTick = () => {
+        // the grenade count and its greyed-out state
+        try {
+            const g = window.DUST && window.DUST.game;
+            if (g && typeof g.nadeCount === 'number') {
+                nadeCount.textContent = String(Math.max(0, g.nadeCount));
+                grenade.style.opacity = g.nadeCount > 0 ? '' : '0.32';
+                grenade.style.filter = g.nadeCount > 0 ? '' : 'grayscale(1)';
+            }
+        } catch (e) { }
         const lvl = mv ? mv.stanceLevel : 0;
         const key = lvl === 2 ? 'prone' : (lvl === 1 ? 'crouch' : 'stand');
         if (key === stanceShown) return;
@@ -651,6 +660,11 @@ export function initTouchControls(mv, wp, app) {
         if (sprinting && mv.slide) mv.slide();
         else if (mv.cycleStance) mv.cycleStance();
         else if (mv.toggleCrouch) mv.toggleCrouch();
+    }, null);
+    bindButton(grenade, () => {
+        const g = window.DUST && window.DUST.game;
+        if (g && g.throwGrenade) g.throwGrenade();
+        try { if (navigator.vibrate) navigator.vibrate(14); } catch (e) { }
     }, null);
     bindButton(view, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); }, null);
     // RELOAD keeps its tap, and a long press swaps to the next gun. No new disc.
@@ -915,7 +929,7 @@ export function initTouchControls(mv, wp, app) {
         lookSens = 0.0032 * ((s.sens || 100) / 100);
         if (mv) mv.adsSensMul = (s.adsSens || 125) / 100;
         const dim = Math.max(0.25, Math.min(1, (s.btnOpacity || 72) / 100));
-        const discs = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR];
+        const discs = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade];
         if (padEl) discs.push(padEl);
         if (typeof gear !== 'undefined' && gear) discs.push(gear);
         discs.forEach((d) => { if (d) d.style.opacity = dim; });

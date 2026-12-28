@@ -630,7 +630,13 @@ export class Weapon extends Script {
         const speed = mv ? mv.speed : 0;
         const grounded = mv ? mv.onGround : true;
         this.bobT += dt * (2.0 + speed * 0.75);
-        const bobAmp = (grounded ? Math.min(speed / 7, 1) : 0) * (ads ? 0.0035 : 0.013);
+        // The reference (30 fps phone footage, 540 px wide) moves the weapon a median
+        // of 0.07 px per frame and a 90th percentile of 0.26 px. Ours was ~18 px each
+        // way at 0.32 m from the eye, an order of magnitude too busy. At 0.0013 world
+        // units the same projection gives 1.8 px each way, which is the reference's
+        // territory; the pose switch below is what carries the movement, as it does
+        // in the footage.
+        const bobAmp = (grounded ? Math.min(speed / 7, 1) : 0) * (ads ? 0.0004 : 0.0013);
 
         // how fast the view is turning right now, for the weapon lag
         const yawNow = mv ? mv.yaw : 0, pitchNow = mv ? mv.pitch : 0;
@@ -648,8 +654,9 @@ export class Weapon extends Script {
         const lagMul = ads ? 0.35 : 1;
         const bobX = Math.cos(this.bobT * 2) * bobAmp;
         const bobY = Math.sin(this.bobT * 4) * bobAmp * 0.75;
-        const swayX = Math.sin(this.swayT * 0.85) * (ads ? 0.0015 : 0.0035);
-        const swayY = Math.cos(this.swayT * 0.62) * (ads ? 0.0012 : 0.0026);
+        // idle sway stays, but only just: a completely frozen gun reads as a still
+        const swayX = Math.sin(this.swayT * 0.85) * (ads ? 0.0004 : 0.0009);
+        const swayY = Math.cos(this.swayT * 0.62) * (ads ? 0.0003 : 0.0007);
         const kick = this.kickT * (ads ? 0.35 : 1);
 
         // the weapon comes up with the same 0.18 s as the field of view
