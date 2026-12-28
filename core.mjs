@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { applyDustSky } from './dust-sky.mjs?v=21';
+import { applyDustSky } from './dust-sky.mjs?v=22';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
@@ -104,6 +104,59 @@ export class Game extends Script {
         });
         tex.setSource(canvas);
         return tex;
+    }
+
+    // ------------------------------------------------------ character pose
+    // A bind-pose soldier reads as a statue. These are fixed rotations on the
+    // shoulder and elbow bones: arms down, slight bend, so the silhouette is a
+    // man standing with a rifle rather than a man with his arms out.
+    poseCharacter(entity) {
+        const bones = {};
+        const index = (e) => { bones[e.name] = e; e.children.forEach(index); };
+        index(entity);
+        const bone = (re) => bones[Object.keys(bones).find((n) => re.test(n))];
+        const set = (re, x, y, z) => { const b = bone(re); if (b) b.setLocalEulerAngles(x, y, z); };
+        set(/Bip01_R_UpperArm/, 0, 0, -55);
+        set(/Bip01_R_Forearm/, 0, 0, 25);
+        set(/Bip01_L_UpperArm/, 0, 0, -55);
+        set(/Bip01_L_Forearm/, 0, 0, 25);
+        this.charBones = bones;
+        this.handBone = bone(/Anim_Attachment_RH_012$/);
+    }
+
+    // ------------------------------------------------------- held weapon
+    // Third person needs a rifle in his hands. The Fennec rig is parented to the
+    // right hand attachment bone; the local rotation is solved once so the
+    // barrel points where the soldier faces, whatever the player's yaw.
+    mountHeldWeapon() {
+        if (this.heldWeapon || !this.handBone || !this.viewmodelEntity) return;
+        const bone = this.handBone;
+        const clone = this.viewmodelEntity.clone();
+        clone.name = 'HeldWeapon';
+        clone.setLocalPosition(0, 0, 0);
+        clone.setLocalScale(1, 1, 1);
+        const fix = (e) => {
+            if (e.render) {
+                e.render.layers = [0];
+                e.render.enabled = e.render.meshInstances.some((mi) => mi.material && /weapon/i.test(mi.material.name || ''));
+            }
+            e.children.forEach(fix);
+        };
+        fix(clone);
+        bone.addChild(clone);
+        const Quat = clone.getRotation().constructor;
+        const desired = new Quat();
+        desired.setFromEulerAngles(-8, 180, 0);   // barrel forward, muzzle a touch down
+        const world = new Quat();
+        world.set(0, 0, 0, 1);
+        const chain = [];
+        let e = bone;
+        while (e) { chain.push(e); e = e.parent; }
+        for (let i = chain.length - 1; i >= 0; i--) world.mul(chain[i].getRotation());
+        const local = new Quat(world.x, world.y, world.z, world.w).invert();
+        local.mul(desired);
+        clone.setLocalRotation(local);
+        this.heldWeapon = clone;
     }
 
     // ------------------------------------------------------- viewmodel fit
@@ -751,6 +804,7 @@ export class Game extends Script {
                         });
                     }
                     this.viewmodelEntity = entity;
+                    this.mountHeldWeapon();
                 }
             } else if (kind === 'character') {
                 this.character = entity;
@@ -761,6 +815,10 @@ export class Game extends Script {
                 entity.setLocalEulerAngles(-90, 180, 0);
                 this.player.addChild(entity);
                 entity.enabled = (this.viewMode === 'third');
+                // the rig ships in an A-pose: drop the arms to the sides so the
+                // soldier reads as standing, not as a mannequin on a rack
+                this.poseCharacter(entity);
+                this.mountHeldWeapon();
             } else if (kind === 'prop' && opts) {
                 const p = opts.position || [0, 0, 0];
                 const s = opts.scale || 1;
