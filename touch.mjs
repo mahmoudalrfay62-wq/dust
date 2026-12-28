@@ -185,19 +185,26 @@ export function initTouchControls(mv, wp, app) {
         // landing on the SET gear and opening settings mid-fight
         const GAP = Math.round(Math.max(6, fireS * 0.10));
         place(fire, fireS, pad, bpad);
-        place(aim, aimS, pad + Math.round(fireS * 0.08), bpad + fireS * 0.92 + GAP);
+        // AIM sits a full gap above FIRE, not 0.92 of one: the old offset ate the
+        // gap and left the two thumb buttons 2 px apart at every size
+        place(aim, aimS, pad + Math.round(fireS * 0.08), bpad + fireS + Math.round(GAP * 1.6));
         place(jump, jumpS, pad + fireS * 0.94 + GAP, bpad + Math.round(fireS * 0.06));
         place(stanceBtn, stanceS, bpad + fireS * 0.94, bpad + fireS * 0.94);
         place(slideBtn, stanceS, bpad + fireS * 1.72, bpad + fireS * 0.94);
-        place(reloadBtn, reloadS, pad + fireS * 1.78, pad + fireS * 0.10);
+        // clear of the ammo counter, which sits bottom-centre and clipped the disc
+        place(reloadBtn, reloadS, pad + fireS * 2.05, pad + fireS * 0.10 + GAP);
         // the turn arrows sit above AIM and below VIEW, side by side, so nothing
         // overlaps on a short screen
         const turnS = Math.round(fireS * 0.46);
-        place(turnR, turnS, pad, bpad + fireS * 1.70 + GAP);
-        place(turnL, turnS, pad + turnS + GAP, bpad + fireS * 1.70 + GAP);
+        const mapSize = 76;
+        // the turn arrows must also clear the minimap at 130%, which is the size he
+        // actually runs: cap their height by the map's bottom edge
+        const mapBottomFromBottom = h - pad - mapSize - GAP - turnS;
+        const turnBottom = Math.min(bpad + fireS * 1.70 + GAP, mapBottomFromBottom);
+        place(turnR, turnS, pad, turnBottom);
+        place(turnL, turnS, pad + turnS + GAP, turnBottom);
         // the small icons group under the minimap with a real gap, instead of
         // touching its bottom edge
-        const mapSize = 76;
         // where the right-hand cluster ends, so the small icons can never land on it
         const clusterTop = bpad + fireS * 1.70 + GAP + turnS + GAP;
         let iconsBottom = h - pad - mapSize - 12 - viewS;

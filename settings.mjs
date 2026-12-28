@@ -157,7 +157,11 @@ export function initSettings(game) {
         });
     };
 
-    const open = () => { draft = loadSettings(); drawRail(); drawRows(); el.style.display = 'block'; };
+    const open = (startCat) => {
+        draft = loadSettings();
+        if (startCat && ROWS[startCat]) cat = startCat;
+        drawRail(); drawRows(); el.style.display = 'block';
+    };
     const close = () => { el.style.display = 'none'; };
 
     el.querySelector('#ds-save').addEventListener('click', () => { saveSettings(draft); applySettings(draft, game); close(); });
