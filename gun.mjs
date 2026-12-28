@@ -45,6 +45,12 @@ export class Weapon extends Script {
         this.swayT = 0;
         this.bobT = 0;
         this.kickT = 0;
+        // weapon lag: the gun trails a turn and settles, the way Call of Duty's
+        // viewmodel does, instead of being welded to the camera
+        this.lagYaw = 0;
+        this.lagPitch = 0;
+        this._lastYaw = null;
+        this._lastPitch = null;
         this.blend = 0;
         this.sprintOutT = 0;
         this.reloadStart = 0;
@@ -525,7 +531,19 @@ export class Weapon extends Script {
         const speed = mv ? mv.speed : 0;
         const grounded = mv ? mv.onGround : true;
         this.bobT += dt * (2.0 + speed * 0.75);
-        const bobAmp = (grounded ? Math.min(speed / 7, 1) : 0) * (ads ? 0.0035 : 0.011);
+        const bobAmp = (grounded ? Math.min(speed / 7, 1) : 0) * (ads ? 0.0035 : 0.013);
+
+        // how fast the view is turning right now, for the weapon lag
+        const yawNow = mv ? mv.yaw : 0, pitchNow = mv ? mv.pitch : 0;
+        if (this._lastYaw === null) { this._lastYaw = yawNow; this._lastPitch = pitchNow; }
+        const dyaw = yawNow - this._lastYaw, dpitch = pitchNow - this._lastPitch;
+        this._lastYaw = yawNow; this._lastPitch = pitchNow;
+        const lagK = dt > 0 ? 1 - Math.exp(-10 * dt) : 1;
+        const yawTarget = Math.max(-0.30, Math.min(0.30, dyaw * 1.6));
+        const pitchTarget = Math.max(-0.20, Math.min(0.20, dpitch * 1.4));
+        this.lagYaw += (yawTarget - this.lagYaw) * lagK;
+        this.lagPitch += (pitchTarget - this.lagPitch) * lagK;
+        const lagMul = ads ? 0.35 : 1;
         const bobX = Math.cos(this.bobT * 2) * bobAmp;
         const bobY = Math.sin(this.bobT * 4) * bobAmp * 0.75;
         const swayX = Math.sin(this.swayT * 0.85) * (ads ? 0.0015 : 0.0035);
@@ -536,8 +554,8 @@ export class Weapon extends Script {
         const k = 1 - Math.exp(-(ads ? 18 : this.poseLerp) * dt);
         const p = this.vm.getLocalPosition();
         const r = this.vm.getLocalEulerAngles();
-        const tx = pos.x + bobX + swayX;
-        const ty = pos.y + bobY + swayY - 0.15 * dip;
+        const tx = pos.x + bobX + swayX + this.lagYaw * 0.07 * lagMul;
+        const ty = pos.y + bobY + swayY + this.lagPitch * 0.06 * lagMul - 0.15 * dip;
         const tz = pos.z + kick * 0.045;
         this.vm.setLocalPosition(
             p.x + (tx - p.x) * k,
@@ -545,9 +563,9 @@ export class Weapon extends Script {
             p.z + (tz - p.z) * k
         );
         this.vm.setLocalEulerAngles(
-            r.x + ((rot.x - kick * 0.10) - r.x) * k,
-            r.y + ((rot.y + bobX * 0.6) - r.y) * k,
-            r.z + ((rot.z + bobX * 0.8 + 30 * dip) - r.z) * k
+            r.x + ((rot.x - kick * 0.10 - this.lagPitch * 0.5 * lagMul) - r.x) * k,
+            r.y + ((rot.y + bobX * 0.6 + this.lagYaw * 0.6 * lagMul) - r.y) * k,
+            r.z + ((rot.z + bobX * 0.8 + 30 * dip + this.lagYaw * 0.35 * lagMul) - r.z) * k
         );
     }
 
