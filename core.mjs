@@ -32,6 +32,9 @@ export class Game extends Script {
         this.solids = [];
         this.targets = [];
         this.score = 0;
+        // health starts full and is the only health there is: the HUD used to read
+        // a property on the movement script that never existed
+        this.health = 100;
         this.kills = 0;
         this.lastShotAt = 0;
         this.groundY = 0;
@@ -1837,6 +1840,9 @@ export class Game extends Script {
             if (el) el.style.display = 'none';
             this._dead = false;
             this._deathTurn = null;
+            // he comes back facing the way the spawn faces, not the way the man who
+            // shot him was standing
+            if (this.mv && this._spawnYaw != null) this.mv.yaw = this._spawnYaw;
             this.setCombatHud(true);
             this.health = 100;
             // a full-health player must never still be showing the red damage arc
@@ -2016,15 +2022,42 @@ export class Game extends Script {
         if (cam.camera.calculateProjection) cam.camera.calculateProjection();
     }
 
+    // A HUD that quietly shows a plausible default is worse than no HUD: it lies.
+    // Every HUD read of another object's property goes through hudNum, and a
+    // missing one is recorded and shown in diag instead of passing as real data.
+    hudWarn(what) {
+        try {
+            const list = (window.DUST_HUD_WARNINGS = window.DUST_HUD_WARNINGS || []);
+            const line = what;
+            if (list.indexOf(line) < 0) {
+                list.push(line);
+                if (list.length <= 4) console.warn('hud read missing:', what);
+            }
+            if (this.hud && this.hud.state && /[?&]diag=1/.test(location.search)) {
+                this.hud.state.style.display = '';
+                this.hud.state.textContent = 'HUD? ' + list.slice(0, 3).join(' ');
+            }
+        } catch (e) { }
+    }
+
+    hudNum(obj, key, fallback, where) {
+        const v = obj ? obj[key] : undefined;
+        if (v == null || typeof v !== 'number' || !isFinite(v)) { this.hudWarn(where + '.' + key); return fallback; }
+        return v;
+    }
+
     updateHud() {
         if (!this.hud) return;
         if (this.hud.scoreNum) this.hud.scoreNum.textContent = String(this.score);
         const w = this.wp;
         if (w) {
-            if (this.hud.ammoMag) this.hud.ammoMag.textContent = String(w.ammo);
-            if (this.hud.ammoRes) this.hud.ammoRes.textContent = String(w.magazine);
+            if (this.hud.ammoMag) this.hud.ammoMag.textContent = String(this.hudNum(w, 'ammo', 0, 'ammo'));
+            if (this.hud.ammoRes) this.hud.ammoRes.textContent = String(this.hudNum(w, 'magazine', 0, 'magazine'));
         }
-        const hp = Math.max(0, Math.min(100, Math.round(this.mv && this.mv.health != null ? this.mv.health : 100)));
+        // this used to read this.mv.health, which has never existed on the movement
+        // script, so the bar and the number sat at 100 for every health value. The
+        // real value is this.health, written by takeDamage and die.
+        const hp = Math.max(0, Math.min(100, Math.round(this.hudNum(this, 'health', 100, 'hp'))));
         if (this.hud.hpFill) {
             this.hud.hpFill.style.width = hp + '%';
             this.hud.hpFill.style.background = hp > 60 ? 'linear-gradient(90deg,#57d07a,#8fe6a4)' : (hp > 30 ? 'linear-gradient(90deg,#e8c14a,#f3d97a)' : 'linear-gradient(90deg,#d84a3a,#f07a6a)');
@@ -2047,6 +2080,8 @@ export class Game extends Script {
         const pp = this.player && this.player.getPosition();
         const ground = (this.groundY != null) ? this.groundY : 0;
         if (pp && pp.y < ground - 25 && !this._dead) this.die();
+        // the facing he spawned with, remembered once so a respawn can restore it
+        if (this._spawnYaw == null && this.mv) this._spawnYaw = this.mv.yaw;
         // hit stop: a short near-freeze on every confirmed hit, then straight
         // back to normal time
         const now = performance.now();
