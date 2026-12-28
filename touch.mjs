@@ -282,6 +282,8 @@ export function initTouchControls(mv, wp, app) {
     // ---------------------------------------------------------------- state
     const tMove = { id: null, ox: 0, oy: 0 };
     const tLook = { id: null, lx: 0, ly: 0 };
+    // rate smoother for the look ramp
+    const lookT = { rate: 0, prev: 0 };
 
     const point = (sx, sy) => ({ x: sx, y: sy, w: window.innerWidth, h: window.innerHeight });
 
@@ -312,8 +314,20 @@ export function initTouchControls(mv, wp, app) {
         // so a horizontal drag produced pure pitch and the camera looked dead.
         const dsx = sx - tLook.lx, dsy = sy - tLook.ly;
         tLook.lx = sx; tLook.ly = sy;
-        if (mv.lookPixels) mv.lookPixels(dsx, dsy, lookSens);
-        else mv.lookDelta(dsx, dsy);
+        // CoD Mobile ramps into a turn and stops dead: 133 ms up, 133 ms release,
+        // no glide. Smooth the applied RATE rather than the distance, so a long
+        // drag still turns about the same amount, only with a softer start.
+        {
+            const nowT = performance.now();
+            const dtL = Math.max(0.008, Math.min(0.1, (nowT - (lookT.prev || nowT)) / 1000));
+            lookT.prev = nowT;
+            const dist = Math.hypot(dsx, dsy) || 0;
+            const targetRate = dist / dtL;                 // px per second
+            lookT.rate += (targetRate - lookT.rate) * (1 - Math.exp(-dtL / 0.045));
+            const k = dist > 0 ? Math.min(1.4, (lookT.rate * dtL) / dist) : 1;
+            if (mv.lookPixels) mv.lookPixels(dsx * k, dsy * k, lookSens);
+            else mv.lookDelta(dsx * k, dsy * k);
+        }
     };
 
     const beginMove = (sx, sy, id) => {

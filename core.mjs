@@ -1440,11 +1440,26 @@ export class Game extends Script {
                 const solid = this.wp.voxel.raycast(eye, dv, len);
                 canSee = !(solid > 0 && solid < len - 0.5);
             }
-            if (!canSee) { b.nextFire = now + 350; }
+            // acquisition: how long from first sight to the first shot, and how long
+            // the engagement ran. CoD Mobile is 0.35 s visible-to-kill and a kill
+            // every 2.5-3 s in a busy stretch.
+            if (canSee) {
+                if (!b.seenAt) b.seenAt = now;
+                if (b.acquireAt == null) b.acquireAt = b.seenAt + 250 + Math.random() * 150;
+            } else {
+                if (b.seenAt) {
+                    const len = (b.lastShotAt || b.seenAt) - b.seenAt;
+                    if (b.lastShotAt) window.DUST_ENGAGE = { acquireMs: Math.round((b.firstShotAt || 0) - b.seenAt), engageMs: Math.round(len) };
+                    b.seenAt = 0; b.acquireAt = null; b.firstShotAt = 0; b.lastShotAt = 0;
+                }
+                b.nextFire = now + 250;
+            }
             const engaged = this._engaged || (this.mv && (this.mv.speed > 0.6 || this.mv.state === 'sprint'));
             if (engaged) this._engaged = true;
-            if (canSee && engaged && d < 30 && now > b.nextFire && now > (this._botsQuiet || 0)) {
-                b.nextFire = now + 1100 + Math.random() * 900;
+            if (canSee && d < 30 && now > b.nextFire && now > (b.acquireAt || 0) && now > (this._botsQuiet || 0)) {
+                if (!b.firstShotAt) b.firstShotAt = now;
+                b.lastShotAt = now;
+                b.nextFire = now + 700 + Math.random() * 500;
                 b.flash.enabled = true;
                 setTimeout(() => { b.flash.enabled = false; }, 70);
                 this.botShot(d);

@@ -561,8 +561,11 @@ export class Weapon extends Script {
         const dyaw = yawNow - this._lastYaw, dpitch = pitchNow - this._lastPitch;
         this._lastYaw = yawNow; this._lastPitch = pitchNow;
         const lagK = dt > 0 ? 1 - Math.exp(-10 * dt) : 1;
-        const yawTarget = Math.max(-0.30, Math.min(0.30, dyaw * 1.6));
-        const pitchTarget = Math.max(-0.20, Math.min(0.20, dpitch * 1.4));
+        // CoD Mobile's gun is welded to the camera through a turn: measured off the
+        // phone, 0.19 px median of relative motion. Cap the lag at 0.02 rad and let
+        // the small multipliers below keep it under a couple of pixels.
+        const yawTarget = Math.max(-0.02, Math.min(0.02, dyaw * 0.5));
+        const pitchTarget = Math.max(-0.015, Math.min(0.015, dpitch * 0.5));
         this.lagYaw += (yawTarget - this.lagYaw) * lagK;
         this.lagPitch += (pitchTarget - this.lagPitch) * lagK;
         const lagMul = ads ? 0.35 : 1;
@@ -576,8 +579,8 @@ export class Weapon extends Script {
         const k = 1 - Math.exp(-(ads ? 18 : this.poseLerp) * dt);
         const p = this.vm.getLocalPosition();
         const r = this.vm.getLocalEulerAngles();
-        const tx = pos.x + bobX + swayX + this.lagYaw * 0.07 * lagMul;
-        const ty = pos.y + bobY + swayY + this.lagPitch * 0.06 * lagMul - 0.15 * dip;
+        const tx = pos.x + bobX + swayX + this.lagYaw * 0.02 * lagMul;
+        const ty = pos.y + bobY + swayY + this.lagPitch * 0.02 * lagMul - 0.15 * dip;
         const tz = pos.z + kick * 0.045;
         this.vm.setLocalPosition(
             p.x + (tx - p.x) * k,
@@ -585,9 +588,9 @@ export class Weapon extends Script {
             p.z + (tz - p.z) * k
         );
         this.vm.setLocalEulerAngles(
-            r.x + ((rot.x - kick * 0.10 - this.lagPitch * 0.5 * lagMul) - r.x) * k,
-            r.y + ((rot.y + bobX * 0.6 + this.lagYaw * 0.6 * lagMul) - r.y) * k,
-            r.z + ((rot.z + bobX * 0.8 + 30 * dip + this.lagYaw * 0.35 * lagMul) - r.z) * k
+            r.x + ((rot.x - kick * 0.10 - this.lagPitch * 0.18 * lagMul) - r.x) * k,
+            r.y + ((rot.y + bobX * 0.6 + this.lagYaw * 0.22 * lagMul) - r.y) * k,
+            r.z + ((rot.z + bobX * 0.8 + 30 * dip + this.lagYaw * 0.12 * lagMul) - r.z) * k
         );
     }
 
