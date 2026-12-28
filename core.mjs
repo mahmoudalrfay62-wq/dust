@@ -477,6 +477,14 @@ export class Game extends Script {
             layers: [vmLayer.id]
         });
         vmCamera.camera.toneMapping = TONEMAP_ACES;
+        const vmKey = new Entity('ViewModelKey');
+        vmKey.addComponent('light', { type: 'directional', color: new Color(1, 0.98, 0.94), intensity: 1.1, castShadows: false, layers: [vmLayer.id] });
+        vmKey.setEulerAngles(35, 25, 0);
+        vmCamera.addChild(vmKey);
+        const vmFill = new Entity('ViewModelFill');
+        vmFill.addComponent('light', { type: 'directional', color: new Color(0.7, 0.78, 0.9), intensity: 0.6, castShadows: false, layers: [vmLayer.id] });
+        vmFill.setEulerAngles(-20, 200, 0);
+        vmCamera.addChild(vmFill);
         vmCamera.setLocalPosition(0, 1.68, 0);
         player.addChild(vmCamera);
         this.vmCamera = vmCamera;
@@ -488,7 +496,7 @@ export class Game extends Script {
         // along +X, so a quarter turn puts the muzzle down -Z, then the group is
         // nudged low and right the way a first-person weapon sits
         vmGroup.setLocalEulerAngles(0, 90, 0);
-        vmGroup.setLocalPosition(0.19, -0.17, -0.50);
+        vmGroup.setLocalPosition(0.15, -0.13, -0.46);
         vmGroup.setLocalScale(0.018, 0.018, 0.018);
         vmCamera.addChild(vmGroup);
         this.vmGroup = vmGroup;
@@ -626,7 +634,9 @@ export class Game extends Script {
                 this.character = entity;
                 entity.setLocalPosition(0, 0, 0);        // feet on the floor
                 entity.setLocalScale(0.0254, 0.0254, 0.0254);
-                entity.setLocalEulerAngles(0, 180, 0);
+                // the Velikan rig is Z-up: its tallest axis is Z, so without the
+                // X rotation the soldier lies flat on the floor in third person
+                entity.setLocalEulerAngles(90, 180, 0);
                 this.player.addChild(entity);
                 entity.enabled = (this.viewMode === 'third');
             } else if (kind === 'prop' && opts) {
