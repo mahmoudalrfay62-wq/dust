@@ -168,6 +168,7 @@ export function initTouchControls(mv, wp, app) {
         // their own, much larger glyph
         turnL.style.fontSize = Math.round(turnS / 2.6) + 'px';
         turnR.style.fontSize = Math.round(turnS / 2.6) + 'px';
+        if (padEl) place(padEl, Math.round(fireS * 1.05), pad + fireS * 1.95, pad + fireS * 0.55);
     };
 
     const stickHome = () => {
@@ -488,6 +489,67 @@ export function initTouchControls(mv, wp, app) {
     bindButton(turnL, () => startTurn(-1), stopTurn);
     bindButton(turnR, () => startTurn(1), stopTurn);
 
+    // ------------------------------------------------------------- look pad
+    // The last resort, and the one that cannot be swallowed: a pad that turns at
+    // a rate set by where the thumb presses. One touchstart is enough, so a
+    // WebView that eats every move event still turns the camera. Off unless the
+    // link carries ?pad=1.
+    const PAD_ON = /[?&]pad=1/.test(location.search);
+    let padEl = null, padTimer = 0, padVec = { x: 0, y: 0 }, padPrev = 0;
+    const padCurve = (v) => (Math.abs(v) < 0.16 ? 0 : (v - Math.sign(v) * 0.16) / 0.84);
+    const padStep = () => {
+        const now = performance.now();
+        const dt = Math.min(0.25, (now - padPrev) / 1000) || 0.016;
+        padPrev = now;
+        const k = 2.6;
+        mv.yaw -= padCurve(padVec.x) * k * dt;
+        if (typeof mv.pitch === 'number') mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - padCurve(padVec.y) * k * 0.55 * dt));
+        dstat.turn = (dstat.turn || 0) + padCurve(padVec.x) * k * dt;
+    };
+    const padAt = (sx, sy) => {
+        const r = padEl.getBoundingClientRect();
+        const rad = r.width / 2 || 1;
+        padVec = {
+            x: Math.max(-1, Math.min(1, (sx - (r.left + rad)) / rad)),
+            y: Math.max(-1, Math.min(1, (sy - (r.top + rad)) / rad))
+        };
+        padPrev = performance.now();
+        if (!padTimer) padTimer = setInterval(padStep, 16);
+        dstat.ev = 'pad ' + padVec.x.toFixed(2);
+        drawDiag();
+    };
+    const padStop = () => { padVec = { x: 0, y: 0 }; if (padTimer) { clearInterval(padTimer); padTimer = 0; } };
+    if (PAD_ON) {
+        padEl = makeButton('LOOK', 0.34);
+        padEl.style.borderStyle = 'dashed';
+        padEl.style.borderColor = 'rgba(255,255,255,.55)';
+        padEl.style.fontSize = '11px';
+        let padId = null;
+        padEl.addEventListener('touchstart', (e) => {
+            const t = e.changedTouches[0];
+            padId = t.identifier;
+            padAt(t.clientX, t.clientY);
+            e.preventDefault(); e.stopPropagation();
+        }, { passive: false });
+        padEl.addEventListener('touchmove', (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                const t = e.changedTouches[i];
+                if (t.identifier === padId) { padAt(t.clientX, t.clientY); e.preventDefault(); }
+            }
+            e.stopPropagation();
+        }, { passive: false });
+        const padEnd = (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === padId) { padId = null; padStop(); }
+            e.stopPropagation();
+        };
+        padEl.addEventListener('touchend', padEnd, { passive: false });
+        padEl.addEventListener('touchcancel', padEnd, { passive: false });
+        padEl.addEventListener('pointerdown', (e) => { if (e.pointerType === 'touch') return; padAt(e.clientX, e.clientY); e.preventDefault(); e.stopPropagation(); });
+        padEl.addEventListener('pointermove', (e) => { if (e.pointerType !== 'touch' && padTimer) padAt(e.clientX, e.clientY); });
+        padEl.addEventListener('pointerup', (e) => { if (e.pointerType !== 'touch') padStop(); });
+        padEl.addEventListener('pointercancel', (e) => { if (e.pointerType !== 'touch') padStop(); });
+    }
+
     // ---------------------------------------------------------------- settings
     // He can move every control and set how solid they are. The layout is kept
     // in localStorage so it survives a reload.
@@ -616,7 +678,7 @@ export function initTouchControls(mv, wp, app) {
         document.removeEventListener('touchstart', blockStart, { capture: true });
         document.removeEventListener('touchmove', blockMove, { capture: true });
         document.removeEventListener('gesturestart', blockMove);
-        stopTurn();
+        stopTurn(); padStop();
         [window, surface].forEach((target) => {
             target.removeEventListener('pointerdown', onPointerDown, { capture: true });
             target.removeEventListener('pointermove', onPointerMove, { capture: true });
