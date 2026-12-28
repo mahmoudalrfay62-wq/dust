@@ -324,7 +324,7 @@ export class Game extends Script {
         const e = new Entity('ContactShadow');
         // a flat box, not a plane: the plane primitive draws nothing here
         e.addComponent('render', { type: 'box', material: mat, castShadows: false, receiveShadows: false });
-        e.setLocalScale(size, 0.01, size);
+        e.setLocalScale(size, 0.02, size);
         this.world.addChild(e);
         return { e, mat };
     }
@@ -341,7 +341,9 @@ export class Game extends Script {
         const place = (slot, ent, size) => {
             if (!ent) { slot.e.enabled = false; return; }
             const p = ent.getPosition();
-            const y = (this.groundY != null ? Math.max(this.groundY, p.y) : p.y) + 0.02;
+            // 0.10 clear of the collision floor, not 0.02: the snow mesh sits a
+            // little above the floor, so the old offset buried every shadow in it
+            const y = (this.groundY != null ? Math.max(this.groundY, p.y) : p.y) + 0.10;
             slot.e.setPosition(p.x, y, p.z);
             slot.e.setLocalScale(size, 0.01, size);
             let a = 0.35;
@@ -1648,7 +1650,10 @@ export class Game extends Script {
     // red at the edges, stronger as health drops, plus an arc pointing at the
     // direction the hit came from for about a second
     takeDamage(amount, dirDeg) {
-        this.health = Math.max(0, (this.health == null ? 100 : this.health) - amount);
+        const before = (this.health == null ? 100 : this.health);
+        this.health = Math.max(0, before - amount);
+        const lost = before - this.health;
+        if (lost <= 0) return;   // nothing was taken: no flash, no arc
         const k = 1 - this.health / 100;
         // a short flash per hit, edge only: holding a red wash over the middle of
         // the frame while health is low costs the player the picture
@@ -1688,6 +1693,9 @@ export class Game extends Script {
             if (el) el.style.display = 'none';
             this._dead = false;
             this.health = 100;
+            // a full-health player must never still be showing the red damage arc
+            if (this.hud && this.hud.arc) { clearTimeout(this._arcT); this.hud.arc.style.opacity = '0'; }
+            if (this.hud && this.hud.dmg) { clearTimeout(this._dmgT); this.hud.dmg.style.opacity = '0'; }
             const s = this.spawn;
             // the spawn's own height, never his current one: dying off the map
             // used to put him back in mid-air, still falling
@@ -1927,7 +1935,14 @@ export class Game extends Script {
                 this.hud.health.textContent = Math.round(hp) + ' HP';
                 this.hud.health.style.color = hp > 60 ? '#9fe6a0' : (hp > 30 ? '#ffd479' : '#ff8a7a');
             }
-            if (this.hud.hint) this.hud.hint.style.opacity = document.pointerLockElement ? '0' : '0.9';
+            if (this.hud.hint) {
+                // touch mode has no pointer lock at all, so the old rule kept the
+                // desktop legend on screen for every phone player. It also goes
+                // once he has moved, whether he is on a mouse or not.
+                const touch = (navigator.maxTouchPoints || 0) > 0 || 'ontouchstart' in window || window.matchMedia('(pointer: coarse)').matches;
+                if (mv && mv.speed > 0.5) this._hintDone = true;
+                this.hud.hint.style.opacity = (touch || this._hintDone) ? '0' : (document.pointerLockElement ? '0' : '0.9');
+            }
         }
         for (let i = 0; i < this.targets.length; i++) {
             const t = this.targets[i];
