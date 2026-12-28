@@ -86,6 +86,10 @@ export class PlayerMovement extends Script {
         this.onGround = true;
         this.speed = 0;
         this.crouchLatch = false;
+        this.touchMode = false;
+        this.touchMoveX = 0;
+        this.touchMoveY = 0;
+        this.touchSprint = false;
         this.time = 0;
 
         const dom = this.app.graphicsDevice.canvas;
@@ -124,6 +128,20 @@ export class PlayerMovement extends Script {
     }
 
     setCamera(entity) { this.camera = entity; }
+
+    // touch input: x = strafe (-1..1), y = forward (1 = forward), mag = stick deflection
+    setTouchMove(x, y, mag) {
+        this.touchMoveX = Math.abs(x) < 0.14 ? 0 : x;
+        this.touchMoveY = Math.abs(y) < 0.14 ? 0 : y;
+        this.touchSprint = (mag || 0) > 0.84;
+    }
+
+    // touch look: pixels dragged, converted with the same sensitivity as the mouse
+    lookDelta(dx, dy) {
+        const scale = (this.ads ? this.mouseSensitivity * this.adsSensitivityScale : this.mouseSensitivity) * 2.4;
+        this.yaw -= dx * scale;
+        this.pitch = math.clamp(this.pitch - dy * scale, -1.45, 1.45);
+    }
 
     setColliders(list) { this.colliders = list; }
 
@@ -176,7 +194,7 @@ export class PlayerMovement extends Script {
     update(dt) {
         dt = Math.min(dt, 0.05);
         this.time += dt;
-        const sprint = !!(this.keys[K.SHIFT]);
+        const sprint = !!(this.keys[K.SHIFT]) || this.touchSprint;
         this.sprintHeld = sprint;
 
         // wish direction in yaw space
@@ -185,6 +203,10 @@ export class PlayerMovement extends Script {
         if (this.keys[K.S]) fz += 1;
         if (this.keys[K.A]) fx -= 1;
         if (this.keys[K.D]) fx += 1;
+        if (this.touchMode && (this.touchMoveX !== 0 || this.touchMoveY !== 0)) {
+            fx = this.touchMoveX;
+            fz = -this.touchMoveY;
+        }
         const wl = Math.hypot(fx, fz);
         const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
         if (wl > 0) {
