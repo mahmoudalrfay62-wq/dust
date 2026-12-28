@@ -1,4 +1,4 @@
-import { Script, Vec3, Color, Entity, StandardMaterial, BLEND_ADDITIVE } from 'playcanvas';
+import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
 
 // First person weapon: procedural viewmodel (no external assets), hip / tac-stance /
 // sprint / ADS poses, snappy recoil, muzzle flash, tracers, hitscan shooting with
@@ -341,6 +341,10 @@ export class Weapon extends Script {
         }
         const hit = new Vec3(origin.x + dir.x * bestT, origin.y + dir.y * bestT, origin.z + dir.z * bestT);
         this.spawnTracer(hit);
+        // the world answers: snow, stone and steel all throw a small white puff
+        if (!bestTarget) {
+            this._puff('impact', hit, { pool: 8, from: 0.09, to: 0.25, alpha: 0.6, life: 0.25, rise: 0.12 });
+        }
         if (bestTarget) {
             this.hits++;
             bestTarget.hp -= this.damage;
@@ -357,7 +361,86 @@ export class Weapon extends Script {
         this.flash.setLocalScale(s, s, s);
         this.flash.setLocalEulerAngles(0, 0, Math.random() * 360);
         this.kickT = 1;
+        this._puff('smoke', this.flash.getPosition(), { pool: 6, from: 0.10, to: 0.35, alpha: 0.25, life: 0.35, rise: 0.43 });
         if (this.onShot) this.onShot(this.ammo);
+    }
+
+    // --------------------------------------------------------------- puffs
+    // A bullet that leaves no mark reads as a broken gun. These are two pooled
+    // billboards, same pattern as the tracers: a small array with a life timer.
+    _puffTex() {
+        if (this._puffTexture) return this._puffTexture;
+        const c = document.createElement('canvas');
+        c.width = 64; c.height = 64;
+        const g = c.getContext('2d');
+        const grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
+        grad.addColorStop(0, 'rgba(255,255,255,0.95)');
+        grad.addColorStop(0.45, 'rgba(255,255,255,0.5)');
+        grad.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 64, 64);
+        const tex = new Texture(this.app.graphicsDevice, {
+            width: 64, height: 64, format: PIXELFORMAT_RGBA8, mipmaps: false,
+            addressU: ADDRESS_CLAMP_TO_EDGE, addressV: ADDRESS_CLAMP_TO_EDGE, name: 'puff'
+        });
+        tex.setSource(c);
+        this._puffTexture = tex;
+        return tex;
+    }
+
+    _puff(kind, pos, o) {
+        if (!this.puffs) this.puffs = [];
+        let q = this.puffs.find((p) => !p.alive && p.kind === kind);
+        if (!q) {
+            if (this.puffs.filter((p) => p.kind === kind).length >= o.pool) return;
+            const mat = new StandardMaterial();
+            mat.useLighting = false;
+            // near-white, a shade warm and grey: pure white on snow reads as nothing
+            const tint = kind === 'smoke' ? new Color(0.88, 0.88, 0.9) : new Color(0.94, 0.92, 0.88);
+            mat.diffuse = tint;
+            mat.emissive = tint;
+            mat.diffuseMap = this._puffTex();
+            mat.opacityMap = this._puffTex();
+            mat.blendType = BLEND_NORMAL;
+            mat.depthWrite = false;
+            mat.cull = CULLFACE_NONE;
+            // blend type and the opacity map are shader defines: without update()
+            // the quad compiles opaque-but-invisible and nothing shows on screen
+            mat.update();
+            const e = new Entity('Puff');
+            // a flat box, not a plane: the plane primitive renders nothing in this
+            // build, and a box only 1 cm deep reads the same as a quad
+            e.addComponent('render', { type: 'box', material: mat, castShadows: false, receiveShadows: false });
+            this.app.root.addChild(e);
+            q = { e, mat, kind, alive: false, t: 0, life: 1, from: 0.1, to: 0.25, alpha: 0.6, rise: 0, pos: new Vec3() };
+            this.puffs.push(q);
+        }
+        q.pos.copy(pos);
+        q.e.setPosition(q.pos);
+        q.e.setEulerAngles(this.entity.getEulerAngles());
+        q.e.setLocalScale(o.from, o.from, o.from * 0.06);
+        q.mat.opacity = o.alpha;
+        q.t = o.life; q.life = o.life;
+        q.from = o.from; q.to = o.to; q.alpha = o.alpha; q.rise = o.rise;
+        q.e.enabled = true;
+        q.alive = true;
+    }
+
+    updatePuffs(dt) {
+        if (!this.puffs) return;
+        const rot = this.entity.getEulerAngles();
+        for (const q of this.puffs) {
+            if (!q.alive) continue;
+            q.t -= dt;
+            if (q.t <= 0) { q.alive = false; q.e.enabled = false; continue; }
+            const k = 1 - q.t / q.life;
+            const s = q.from + (q.to - q.from) * k;
+            q.e.setLocalScale(s, s, s * 0.06);
+            q.pos.y += q.rise * dt;
+            q.e.setPosition(q.pos);
+            q.e.setEulerAngles(rot);
+            q.mat.opacity = q.alpha * (1 - k);
+        }
     }
 
     spawnTracer(endPoint) {
@@ -402,6 +485,7 @@ export class Weapon extends Script {
             if (this.flashT <= 0) { this.flash.enabled = false; this.flashLight.light.intensity = 0; }
             else this.flashLight.light.intensity = 2.2 * (this.flashT / this.flashLife);
         }
+        this.updatePuffs(dt);
         // tracer decay
         for (let i = 0; i < this.tracers.length; i++) {
             const tr = this.tracers[i];

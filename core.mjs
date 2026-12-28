@@ -239,6 +239,73 @@ export class Game extends Script {
         setTimeout(tick, 120);
     }
 
+    // ----------------------------------------------------- reload magazine
+    // The Victor rig ships the magazine as its own mesh (material
+    // weapon_vm_sm_victor_mag), so the reload can drop it out of the well and
+    // bring a fresh one back up instead of only dipping the rifle.
+    setupMagazine() {
+        if (this._magMesh || !this.viewmodelEntity) return;
+        let mag = null, bullets = null, body = null;
+        const walk = (n) => {
+            if (n.render && n.render.meshInstances && n.render.meshInstances.length) {
+                for (const mi of n.render.meshInstances) {
+                    const nm = (mi.material && mi.material.name) || '';
+                    if (!mag && /victor_mag$/i.test(nm)) mag = n;
+                    if (!bullets && /victor_bullet$/i.test(nm)) bullets = n;
+                    if (!body && /victor_body$/i.test(nm)) body = mi;
+                }
+            }
+            n.children.forEach(walk);
+        };
+        walk(this.viewmodelEntity);
+        if (!mag || !mag.render || !mag.render.meshInstances.length) return;
+        const mi = mag.render.meshInstances[0];
+        this._magMesh = mag;
+        this._magBullets = bullets;
+        this._magBase = mag.getLocalPosition().clone();
+        // "out of the well" is measured, not assumed: the direction from the
+        // receiver's centre to the magazine's, in world space, then carried into
+        // the magazine parent's own space so the offset holds at any scale
+        const magC = (mi.aabb && mi.aabb.center) ? mi.aabb.center : null;
+        const bodyC = (body && body.aabb && body.aabb.center) ? body.aabb.center : null;
+        const dir = new Vec3();
+        if (magC && bodyC) dir.set(magC.x - bodyC.x, magC.y - bodyC.y, magC.z - bodyC.z);
+        if (dir.lengthSq() < 1e-9) dir.set(0, -1, 0);
+        dir.normalize();
+        const he = (mi.aabb && mi.aabb.halfExtents) ? Math.max(mi.aabb.halfExtents.x, mi.aabb.halfExtents.y, mi.aabb.halfExtents.z) : 0.1;
+        const dist = Math.max(0.20, he * 2.6);
+        const inv = mag.parent.getWorldTransform().clone().invert();
+        const drop = new Vec3();
+        inv.transformVector(dir.mulScalar(dist), drop);
+        this._magDrop = drop;
+        this._magT = 0;
+    }
+
+    updateMagazine(dt) {
+        if (!this._magMesh || !this.wp) return;
+        const setK = (k, visible) => {
+            const p = this._magBase, d = this._magDrop;
+            this._magMesh.setLocalPosition(p.x + d.x * k, p.y + d.y * k, p.z + d.z * k);
+            this._magMesh.enabled = visible;
+            if (this._magBullets) this._magBullets.enabled = visible;
+        };
+        if (!this.wp.reloading) {
+            if (this._magT) { setK(0, true); this._magT = 0; }
+            return;
+        }
+        this._magT = 1;
+        const rt = Math.min(1, Math.max(0, (performance.now() - (this.wp.reloadStart || 0)) / 1100));
+        // 0.10-0.36 out, gone 0.36-0.50, 0.50-0.84 back up and seated, then hold
+        let k;
+        if (rt < 0.10) k = 0;
+        else if (rt < 0.36) k = (rt - 0.10) / 0.26;
+        else if (rt < 0.50) k = 1;
+        else if (rt < 0.84) k = 1 - (rt - 0.50) / 0.34;
+        else k = 0;
+        const ease = k * k * (3 - 2 * k);
+        setK(ease, !(rt >= 0.35 && rt < 0.51));
+    }
+
     // ----------------------------------------------------------------- sky
     // A gradient sky is the largest area of the screen and costs no assets: a
     // sphere parented to the camera, radius under the far clip, lit by nothing.
@@ -886,6 +953,7 @@ export class Game extends Script {
                     }
                     this.viewmodelEntity = entity;
                     this.mountHeldWeapon();
+                    this.setupMagazine();
                 }
             } else if (kind === 'character') {
                 this.character = entity;
@@ -1559,6 +1627,7 @@ export class Game extends Script {
         }
         this.updateBots(dt);
         this.updatePlayerWalk(dt);
+        this.updateMagazine(dt);
         this._hudTick += dt;
         if (this._hudTick > 0.08) {
             this._hudTick = 0;
