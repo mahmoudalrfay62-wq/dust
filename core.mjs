@@ -409,10 +409,10 @@ export class Game extends Script {
 
     // yield to the browser so the page can paint between slices of the spawn scan
     _yieldFrame() {
-        return new Promise((resolve) => {
-            if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
-            else setTimeout(resolve, 0);
-        });
+        // setTimeout, not requestAnimationFrame: a frame on a slow renderer costs
+        // most of a second, and the scan yields dozens of times, which turned a
+        // 13 s build into a 48 s one. This still lets the browser paint.
+        return new Promise((resolve) => setTimeout(resolve, 0));
     }
 
     async applyVoxelWorld(vw, t0) {
@@ -777,7 +777,7 @@ export class Game extends Script {
         this.wp = camera.script.create(Weapon);
         this.wp.setMovement(this.mv);
         this.wp.setWorld(this.targets, this.solids);
-        this.wp.onShot = () => { this.lastShotAt = performance.now(); this.updateHud(); };
+        this.wp.onShot = () => { this.lastShotAt = performance.now(); this._engaged = true; this.updateHud(); };
         // the reload timer used to refill the mag in silence, so the counter sat
         // on 0/30 until the next shot
         this.wp.onReloaded = () => this.updateHud();
@@ -1162,7 +1162,9 @@ export class Game extends Script {
                 canSee = !(solid > 0 && solid < len - 0.5);
             }
             if (!canSee) { b.nextFire = now + 350; }
-            if (canSee && d < 30 && now > b.nextFire && now > (this._botsQuiet || 0)) {
+            const engaged = this._engaged || (this.mv && (this.mv.speed > 0.6 || this.mv.state === 'sprint'));
+            if (engaged) this._engaged = true;
+            if (canSee && engaged && d < 30 && now > b.nextFire && now > (this._botsQuiet || 0)) {
                 b.nextFire = now + 1100 + Math.random() * 900;
                 b.flash.enabled = true;
                 setTimeout(() => { b.flash.enabled = false; }, 70);
