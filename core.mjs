@@ -930,8 +930,11 @@ export class Game extends Script {
                 if (e.render) {
                     for (const mi of e.render.meshInstances) {
                         const a = mi.aabb;
+                        // a fresh clone's AABBs are all zero until it has been
+                        // through a render, and a zero radius must never count as
+                        // "small": that hid every bot on every frame
                         const d = a && a.halfExtents ? Math.hypot(a.halfExtents.x, a.halfExtents.y, a.halfExtents.z) : 1;
-                        if (d < 0.30) mi.visible = false;
+                        if (d > 0 && d < 0.30) mi.visible = false;
                     }
                 }
                 e.children.forEach(trim);
