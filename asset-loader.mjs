@@ -19,9 +19,9 @@
 
 export const ASSET_SLOTS = {
     // the map replaces the blockout arena entirely; scale 1 assumes metres
-    map: { url: './assets/coverfire_map.glb?v=75', scale: 1, vox: './assets/map.vox?v=75' },
-    viewmodel: { url: './assets/fennec.glb?v=75' },
-    character: { url: './assets/velikan.glb?v=75', scale: 1 },
+    map: { url: './assets/coverfire_map.glb?v=76', scale: 1, vox: './assets/map.vox?v=76' },
+    viewmodel: { url: './assets/fennec.glb?v=76' },
+    character: { url: './assets/velikan.glb?v=76', scale: 1 },
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],

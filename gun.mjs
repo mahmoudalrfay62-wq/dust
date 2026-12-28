@@ -281,8 +281,13 @@ export class Weapon extends Script {
         this.playShot();
 
         const mv = this.movement;
-        const origin = this._camPos(new Vec3());
-        const dir = this._camDir();
+        // The shot leaves along the camera's own forward, not the controller's
+        // yaw and pitch. In third person the camera sits behind and above him and
+        // is pitched down a few degrees, so the old ray went where the crosshair
+        // did not: half a metre off at six metres.
+        const camEnt = this.entity;
+        const origin = camEnt.getPosition().clone();
+        const dir = camEnt.forward.clone();
         const spread = mv && mv.ads ? this.adsSpread : this.spread;
         dir.x += (Math.random() - 0.5) * spread * 2;
         dir.y += (Math.random() - 0.5) * spread * 2;

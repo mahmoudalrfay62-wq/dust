@@ -956,22 +956,10 @@ export class Game extends Script {
             holder.addChild(body);
             this.poseCharacter(body);
             this.handBone = keepBone;
-            // a bot is only ever seen at range: drop its smallest detail meshes,
-            // which is where most of its draw calls live
-            const trim = (e) => {
-                if (e.render) {
-                    for (const mi of e.render.meshInstances) {
-                        const a = mi.aabb;
-                        // a fresh clone's AABBs are all zero until it has been
-                        // through a render, and a zero radius must never count as
-                        // "small": that hid every bot on every frame
-                        const d = a && a.halfExtents ? Math.hypot(a.halfExtents.x, a.halfExtents.y, a.halfExtents.z) : 1;
-                        if (d > 0 && d < 0.30) mi.visible = false;
-                    }
-                }
-                e.children.forEach(trim);
-            };
-            trim(body);
+            // The mesh trim is gone. It hid whole bots once and then took their
+            // heads off, and it was only saving draw calls we no longer need:
+            // three bots on screen cost about 300 calls, which is fine. A bot is
+            // now the whole soldier, nothing missing.
             const fm = new StandardMaterial();
             fm.diffuse = new Color(0, 0, 0);
             fm.emissive = new Color(1, 0.82, 0.42);

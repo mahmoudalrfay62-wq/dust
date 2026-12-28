@@ -10,11 +10,9 @@
   #c { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
   /* portrait phone: the whole game is turned on its side inside the upright
      screen, so it fills edge to edge without asking him to rotate anything */
-  body.dust-rotated #stage { width: 100%; height: 100%; transform: none; }
-  body.dust-rotated #c {
-    position: absolute; left: 0; top: 0; width: 100vh; height: 100vw;
-    transform-origin: top left; transform: translateX(100vw) rotate(90deg);
-  }
+  /* No rotation anywhere. The canvas is the screen's real size in either
+     orientation, so client space IS canvas space and every touch axis is the
+     axis the player's thumb expects. The old build worked this way too. */
   #boot {
     position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
     background: radial-gradient(circle at 50% 35%, #24303c 0%, #0b0f13 70%); color: #e7eef7; z-index: 100;
@@ -85,10 +83,10 @@
 </script>
 <script type="module">
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v=75';
-import { PlayerMovement } from './player-movement.mjs?v=75';
-import { Weapon } from './gun.mjs?v=75';
-import { isTouchDevice } from './touch.mjs?v=75';
+import { Game } from './core.mjs?v=76';
+import { PlayerMovement } from './player-movement.mjs?v=76';
+import { Weapon } from './gun.mjs?v=76';
+import { isTouchDevice } from './touch.mjs?v=76';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -163,9 +161,10 @@ const syncTouchBtn = () => {
 // The game is laid out for landscape. On a phone held upright we turn the whole
 // stage a quarter turn so it fills the screen instead of asking him to rotate.
 const syncOrientation = () => {
-  const portrait = touch && window.innerHeight > window.innerWidth;
-  const want = portrait ? 'add' : 'remove';
-  document.body.classList[want]('dust-rotated');
+  // nothing is rotated any more: the canvas simply fills the real viewport, so
+  // the world stays upright on a phone held upright and the touch axes are the
+  // screen's own axes
+  document.body.classList.remove('dust-rotated');
   try { app.resizeCanvas(); } catch (e) { }
 };
 window.addEventListener('resize', syncOrientation);
