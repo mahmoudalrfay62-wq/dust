@@ -6,6 +6,13 @@ import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
+// One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
+// phase, so this is 1.50 m of ground per step at any speed: the reference strip
+// shows 1.3 to 1.6 m steps at four steps a second. The player used 2.5 and the bots
+// used 4.4, which put the bots' legs at 11.8 steps a second - three times the
+// reference - and that is the scurry he complained about.
+const WALK_RAD_PER_M = 2.1;
+
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
 //
@@ -1639,7 +1646,7 @@ export class Game extends Script {
             // stride cadence from the reference: a 0.5 s cycle at about 5 m/s, which
             // is four steps a second. 2.5 rad per metre gives 0.51 s at 4.95 m/s;
             // the old 1.6 gave 0.79 s, a full third slower than the footage.
-            w.phase += speed * dt * 2.5;
+            w.phase += speed * dt * WALK_RAD_PER_M;
             const s = Math.sin(w.phase);
             // the planted foot lands under the body, not out in front of it: the
             // thigh swing is biased backwards so the forward reach is shorter than
@@ -1684,7 +1691,7 @@ export class Game extends Script {
             b.holder.setPosition(p0.x, baseY + Math.sin(t * 1.1) * 0.008, p0.z);
             return;
         }
-        w.phase += moved * 4.4;
+        w.phase += moved * WALK_RAD_PER_M;
         const s = Math.sin(w.phase);
         // measured on this rig: the thigh swings about its local Y and the knee
         // bends about its local Z. X is the twist axis and does nothing visible.

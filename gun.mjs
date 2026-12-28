@@ -440,7 +440,8 @@ export class Weapon extends Script {
         let bestT = shot.t, bestTarget = shot.tg;
         const hit = new Vec3(origin.x + dir.x * bestT, origin.y + dir.y * bestT, origin.z + dir.z * bestT);
         this.spawnTracer(hit);
-        // the world answers: snow, stone and steel all throw a small white puff
+        // the world answers. Textured now, from the CC0 pack: a dust puff on stone and
+        // snow, a spark burst on steel, a hole that stays where the round landed.
         if (!bestTarget) {
             // loud enough to read on a phone: the main puff, plus a small fast one
             // that shoots up out of the hit point and is gone in a blink

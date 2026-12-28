@@ -17,7 +17,7 @@ export class PlayerMovement extends Script {
     // speed through a slide than the old numbers did
     walkSpeed = 5.0;
     /** @attribute */
-    sprintSpeed = 8.4;
+    sprintSpeed = 6.5;
     /** @attribute */
     slideBurstSpeed = 10.6;
     /** @attribute */
