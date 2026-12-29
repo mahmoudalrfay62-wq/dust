@@ -4307,6 +4307,30 @@ export class Game extends Script {
         // for the whole handshake, and a paused match must not freeze the connection
         this._netUpdate(dt);
         if (this.paused) return;
+        // WARM THE BOT SHADERS BEHIND THE LOADING SCREEN.
+        // A material's shader program is compiled and linked the first time its mesh is
+        // drawn, and that link blocks the main thread until the driver is done. Profiled
+        // in a match: getProgramParameter accounted for 5.2 s of a 25 s window, in blocks
+        // of 4.0-4.2 s, and with the bots switched off the same window had 1.1 s of
+        // blocking instead of 5.6 s. v306 moved spawnBots() from map load into startMatch,
+        // which moved that compile out of the loading screen and into the fight.
+        // So the bots are spawned and drawn once here, while the loading card still covers
+        // the canvas, and hidden again before the front end appears.
+        if (!this._botsWarmed && this.mapReady && this.character && this.wp && this._botsWanted !== false) {
+            this._botsWarmed = true;
+            try {
+                if (!this._bots) this.spawnBots();
+                for (const b of (this._bots || [])) { if (b.entity) b.entity.enabled = true; }
+                this._warmBotsUntil = performance.now() + 1200;
+                console.log('bot warmup: drawing them once behind the loading screen');
+            } catch (e) { console.warn('bot warmup skipped', e && e.message); }
+        }
+        if (this._warmBotsUntil && performance.now() > this._warmBotsUntil) {
+            this._warmBotsUntil = 0;
+            const live = !!this._matchStarted && this.mode !== 'practice';
+            for (const b of (this._bots || [])) { try { if (b.entity) b.entity.enabled = live; } catch (e) { } }
+            console.log('bot warmup done, bots ' + (live ? 'live' : 'hidden'));
+        }
         // the death turn: ease the yaw toward the killer for a third of a second.
         // This writes yaw only; the camera euler path is untouched.
         if (this._dead && this._deadUntil && performance.now() >= this._deadUntil) {
