@@ -1819,6 +1819,25 @@ export class Game extends Script {
         };
         this.toggleView = () => this.setView(this.viewMode === 'first' ? 'third' : 'first');
 
+        // ?camfreeze=1 holds the third-person rig where the query string puts it, so a
+        // still can be taken from the side or the front instead of from behind his back.
+        // Dev only: without the flag nothing here runs and what he sees is untouched.
+        // cyaw = degrees around him, cdist = metres back, cheight = metres up.
+        if (/[?&]camfreeze=1/.test(location.search)) {
+            const q = new URLSearchParams(location.search);
+            const cyaw = +(q.get('cyaw') || 90), cdist = +(q.get('cdist') || 2.9), chgt = +(q.get('cheight') || 0.05);
+            const hold = () => {
+                try {
+                    if (this.camRig) {
+                        this.camRig.setLocalPosition(0.55, chgt, cdist);
+                        this.camRig.setLocalEulerAngles(-6, cyaw, 0);
+                    }
+                } catch (e) { }
+                requestAnimationFrame(hold);
+            };
+            requestAnimationFrame(hold);
+        }
+
         camera.addComponent('script');
         this.wp = camera.script.create(Weapon);
         // hit feedback sits beside the weapon: one pool, built once, used by every shot
@@ -2070,6 +2089,10 @@ export class Game extends Script {
                 // he drops where he stood instead of blinking out: the body tips
                 // over and settles, then disappears
                 bot.dying = 0;
+                // the corpse keeps its hand, so a rifle parented there stands straight
+                // up out of a body lying prone. Hide the weapon with him and bring it
+                // back when he does.
+                try { if (bot.gun) bot.gun.enabled = false; if (bot.chestWeapon) bot.chestWeapon.enabled = false; } catch (e) { }
                 // remember which way he was facing, so the body goes over backwards
                 // away from the shot instead of always folding the same way
                 try { bot.deathYaw = holder.getEulerAngles().y; } catch (e) { bot.deathYaw = 0; }
@@ -2144,6 +2167,7 @@ export class Game extends Script {
             t.box.min.set(x - 0.45, p.y + 0.15, z - 0.45);
             t.box.max.set(x + 0.45, p.y + 1.85, z + 0.45);
             b.holder.enabled = true;
+            try { if (b.gun) b.gun.enabled = true; if (b.chestWeapon) b.chestWeapon.enabled = true; } catch (e) { }
         }
     }
 
