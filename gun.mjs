@@ -554,6 +554,7 @@ export class Weapon extends Script {
             this.tpFlash.enabled = true;
             if (this.tpLight) { this.tpLight.setPosition(mz.x, mz.y, mz.z); this.tpLight.light.intensity = 2.2; }
         } else {
+            this._seatMuzzleFx();
             this.flash.enabled = true;
             this.flashLight.light.intensity = 2.2;
             this.flash.setLocalScale(s, s, s);
@@ -664,6 +665,48 @@ export class Weapon extends Script {
         return this._trMats;
     }
 
+    // THE RIG'S OWN MUZZLE BONE. core.mjs already treats tag_flash_0153 as the muzzle
+    // when it fits the viewmodel, so the node exists - the fire path simply never asked
+    // it for a position and used the Viewmodel node instead, which sits at the hand.
+    // That is why the flash and the tracer came out below his hand.
+    _muzzleNode() {
+        if (this._mzNode) return this._mzNode;
+        let found = null;
+        const walk = (n) => {
+            if (found || !n) return;
+            if (n.name === 'tag_flash_0153') { found = n; return; }
+            const c = n.children;
+            if (c) for (let i = 0; i < c.length; i++) walk(c[i]);
+        };
+        try {
+            const g = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
+            if (g && g.vmGroup) walk(g.vmGroup);
+            if (!found) walk(this.vm);
+        } catch (e) { }
+        if (found) this._mzNode = found;
+        return found;
+    }
+
+    // put the flash and its light ON the muzzle bone, once, the first time it is visible.
+    // They stay children of the viewmodel node so their orientation is unchanged (the
+    // node is camera-aligned and the quad faces the eye there); only the POSITION is
+    // taken from the muzzle bone, converted into the node's own space. Parenting them
+    // to the bone instead turned the quad edge-on and the flash vanished.
+    _seatMuzzleFx() {
+        const mz = this._muzzleNode();
+        if (!mz) return null;
+        try {
+            const V = this.vm.getPosition().constructor;
+            const inv = this.vm.getWorldTransform().clone().invert();
+            const p = mz.getPosition();
+            const v = new V(p.x, p.y, p.z);
+            inv.transformPoint(v, v);
+            if (this.flash) this.flash.setLocalPosition(v.x, v.y, v.z);
+            if (this.flashLight) this.flashLight.setLocalPosition(v.x, v.y, v.z);
+        } catch (e) { }
+        return mz;
+    }
+
     // where the gun actually is, in either view mode
     _muzzlePoint() {
         const g0 = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
@@ -677,6 +720,8 @@ export class Weapon extends Script {
                 return new Vec3(p.x + d.x / dl * 0.62, p.y + d.y / dl * 0.62, p.z + d.z / dl * 0.62);
             }
         }
+        const mz = this._muzzleNode();
+        if (mz) { const p = mz.getPosition(); return new Vec3(p.x, p.y, p.z); }
         return this.vm.getPosition();
     }
 
