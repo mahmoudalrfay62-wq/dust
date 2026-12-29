@@ -76,6 +76,7 @@ const RAIL = [
     ['preferences', 'PREFERENCES'],
     ['basic', 'BASIC'],
     ['controls', 'CONTROLS'],
+    ['layout', 'LAYOUT'],
     ['audio', 'AUDIO AND GRAPHICS']
 ];
 
@@ -141,7 +142,60 @@ export function initSettings(game) {
         });
     };
 
+    // LAYOUT is not a list of values: it is the editor for the controls themselves.
+    // It lives here so there is one place for everything, which is the whole reason
+    // the old floating panel kept getting lost.
+    const drawLayout = () => {
+        rows.innerHTML = '';
+        const L = window.DUST_LAYOUT;
+        const mk = (tag, css, text) => { const e = document.createElement(tag); e.style.cssText = css; if (text) e.textContent = text; return e; };
+        if (!L) { rows.appendChild(mk('div', 'color:#9fb6c9;font-size:11px', 'the touch layer is not mounted yet — start a match and come back')); return; }
+        const rowA = mk('div', 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)');
+        rowA.appendChild(mk('label', 'font-size:11px;color:#cfdeea;letter-spacing:.04em', 'Button transparency'));
+        const inp = document.createElement('input');
+        inp.type = 'range'; inp.min = 20; inp.max = 100; inp.step = 5; inp.value = L.opacity();
+        inp.style.width = '150px'; inp.style.accentColor = '#ff8a3d';
+        inp.addEventListener('input', () => L.setOpacity(inp.value));
+        rowA.appendChild(inp);
+        rows.appendChild(rowA);
+        const rowB = mk('div', 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)');
+        rowB.appendChild(mk('label', 'font-size:11px;color:#cfdeea;letter-spacing:.04em', 'Move controls'));
+        const sw = mk('div', 'width:34px;height:18px;border-radius:9px;position:relative;cursor:pointer;background:' + (L.move() ? 'rgba(255,138,61,.85)' : 'rgba(255,255,255,.16)'));
+        sw.innerHTML = '<i style="position:absolute;top:2px;left:' + (L.move() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:' + (L.move() ? '#fff' : '#cfdeea') + '"></i>';
+        sw.addEventListener('click', () => {
+            const on = !L.move();
+            L.setMove(on);
+            sw.style.background = on ? 'rgba(255,138,61,.85)' : 'rgba(255,255,255,.16)';
+            sw.firstChild.style.left = on ? '18px' : '2px';
+            sw.firstChild.style.background = on ? '#fff' : '#cfdeea';
+            hint.textContent = on ? 'Move is ON: close this panel and drag any control where you want it.' : 'Move is off: the controls do what they look like again.';
+        });
+        rowB.appendChild(sw);
+        rows.appendChild(rowB);
+        const rowC = mk('div', 'display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)');
+        rowC.appendChild(mk('label', 'font-size:11px;color:#cfdeea;letter-spacing:.04em', 'Touch diagnostics'));
+        const sw2 = mk('div', 'width:34px;height:18px;border-radius:9px;position:relative;cursor:pointer;background:' + (L.diag() ? 'rgba(255,138,61,.85)' : 'rgba(255,255,255,.16)'));
+        sw2.innerHTML = '<i style="position:absolute;top:2px;left:' + (L.diag() ? '18px' : '2px') + ';width:14px;height:14px;border-radius:50%;background:' + (L.diag() ? '#fff' : '#cfdeea') + '"></i>';
+        sw2.addEventListener('click', () => {
+            const on = !L.diag();
+            L.setDiag(on);
+            sw2.style.background = on ? 'rgba(255,138,61,.85)' : 'rgba(255,255,255,.16)';
+            sw2.firstChild.style.left = on ? '18px' : '2px';
+            sw2.firstChild.style.background = on ? '#fff' : '#cfdeea';
+        });
+        rowC.appendChild(sw2);
+        rows.appendChild(rowC);
+        const rowD = mk('div', 'display:flex;gap:8px;padding:12px 0');
+        const btn = mk('div', 'padding:8px 16px;border-radius:4px;border:1px solid rgba(200,216,232,.2);background:rgba(255,255,255,.06);color:#e7eef7;font:700 11px ui-monospace,monospace;letter-spacing:.14em;cursor:pointer', 'RESET LAYOUT');
+        btn.addEventListener('click', () => L.reset());
+        rowD.appendChild(btn);
+        rows.appendChild(rowD);
+        const hint = mk('div', 'color:#8fa6ba;font-size:11px;line-height:1.5', 'Move on, then close this panel and drag any control where you want it. RESET puts every control back where it started.');
+        rows.appendChild(hint);
+    };
+
     const drawRows = () => {
+        if (cat === 'layout') { drawLayout(); return; }
         rows.innerHTML = '';
         (ROWS[cat] || []).forEach((r) => {
             const row = document.createElement('div');

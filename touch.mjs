@@ -873,6 +873,18 @@ export function initTouchControls(mv, wp, app) {
         panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
     }, { passive: false });
 
+    // the settings screen drives the same layout state through this: one place for
+    // everything, and the old floating panel is only a fallback now
+    window.DUST_LAYOUT = {
+        opacity: () => Math.round(opacity * 100),
+        setOpacity: (v) => { opacity = Math.max(0.2, Math.min(1, Number(v) / 100)); applyOpacity(); saveLayout(); },
+        move: () => !!moveMode,
+        setMove: (on) => { moveMode = !!on; moveBtn.style.background = moveMode ? 'rgba(255,138,61,.75)' : ''; moveBtn.style.color = moveMode ? '#0b0f13' : ''; },
+        reset: () => { try { localStorage.removeItem(SKEY); } catch (e) { } location.reload(); },
+        diag: () => diagWanted(),
+        setDiag: (on) => { try { localStorage.setItem('dust-diag', on ? '1' : '0'); } catch (e) { } syncDiagBtn(); drawDiag(); }
+    };
+
     panel.querySelector('#dust-opacity').addEventListener('input', (e) => { opacity = Number(e.target.value) / 100; applyOpacity(); saveLayout(); });
     const moveBtn = panel.querySelector('#dust-move');
     moveBtn.addEventListener('click', () => { moveMode = !moveMode; moveBtn.style.background = moveMode ? 'rgba(255,138,61,.75)' : ''; moveBtn.style.color = moveMode ? '#0b0f13' : ''; });

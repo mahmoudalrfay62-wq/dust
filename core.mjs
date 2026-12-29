@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=210';
+import { Fx } from './fx.mjs?v=212';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2349,44 +2349,39 @@ export class Game extends Script {
         r.t = 0;
     }
 
-    // A shot fired on this phone. The guest only reports it; the host resolves it
-    // and owns both health values, so the two clients cannot disagree about a kill.
+    // A shot fired on this phone. Damage is decided by the ordinary target path:
+    // the remote body is in wp.targets, so a shot that hits it calls _netRemoteHit.
+    // This message is cosmetic only - the other phone plays the report and shows
+    // the tracer. It carries no damage and nobody resolves it as a hit.
     _netShotFired(o, d) {
-        if (!this._netOn) return;
-        const dmg = (this.wp && this.wp.damage) || 30;
-        if (!this._netIsHost) {
-            this._netSay('shot', { o: [+o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2)], d: [+d.x.toFixed(3), +d.y.toFixed(3), +d.z.toFixed(3)], dmg });
-            return;
-        }
-        // host: does that ray hit the other phone's body?
-        const r = this._remote;
-        if (!r) return;
-        const t = this._rayBody(o, d, r.to);
-        if (t == null) return;
-        this._guestHp = Math.max(0, (this._guestHp == null ? 100 : this._guestHp) - dmg);
-        this._netSay('hp', { who: 'guest', hp: this._guestHp });
+        if (!this._netOn || this._netIsHost) return;
+        this._netSay('shot', { o: [+o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2)], d: [+d.x.toFixed(3), +d.y.toFixed(3), +d.z.toFixed(3)] });
     }
 
-    // a ray against a body standing at p: a 0.9 m wide, 1.85 m tall box
-    _rayBody(o, d, p) {
-        const half = 0.45, top = 1.85;
-        let tmin = 0, tmax = 200;
-        const lo = [p.x - half, p.y, p.z - half], hi = [p.x + half, p.y + top, p.z + half];
-        const oo = [o.x, o.y, o.z], dd = [d.x, d.y, d.z];
-        for (let i = 0; i < 3; i++) {
-            if (Math.abs(dd[i]) < 1e-6) { if (oo[i] < lo[i] || oo[i] > hi[i]) return null; continue; }
-            let t1 = (lo[i] - oo[i]) / dd[i], t2 = (hi[i] - oo[i]) / dd[i];
-            if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
-            tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
-            if (tmin > tmax) return null;
-        }
-        return tmin;
-    }
-
-    // the guest reports that it hit us. The host applies it to itself and tells the
-    // guest what happened; the guest never damages anything on its own.
+    // The guest reports that it hit us. The host checks the claim before it costs
+    // anyone health: the point has to be inside our own body, inside the weapon's
+    // range, not a repeated shot id, and not faster than the gun can fire.
     _netHit(m) {
-        if (!this._netIsHost || !m) return;
+        if (!this._netIsHost || !m || !m.at) return;
+        const now = performance.now();
+        // 1. a shot id may only be used once
+        this._netSeen = this._netSeen || new Set();
+        if (m.id != null) {
+            if (this._netSeen.has(m.id)) return;
+            this._netSeen.add(m.id);
+            if (this._netSeen.size > 96) { const first = this._netSeen.values().next().value; this._netSeen.delete(first); }
+        }
+        // 2. no faster than a trigger can physically pull: 40 ms floor
+        if (now - (this._netLastHit || 0) < 40) return;
+        // 3. the point has to be inside the body the host knows it has
+        const p = this.player.getPosition();
+        const x = m.at[0], y = m.at[1], z = m.at[2];
+        const inside = x > p.x - 0.6 && x < p.x + 0.6 && z > p.z - 0.6 && z < p.z + 0.6 && y > p.y - 0.2 && y < p.y + 2.0;
+        if (!inside) return;
+        // 4. and inside the range of the gun that claims it
+        const dist = Math.hypot(x - p.x, y - (p.y + 1.0), z - p.z);
+        if (dist > (m.range || 120)) return;
+        this._netLastHit = now;
         this.takeDamage(m.dmg || 30, null);
         this._netSay('hp', { who: 'host', hp: this.health });
         if (this.health <= 0) this._netSay('death', { who: 'host' });
@@ -2415,18 +2410,24 @@ export class Game extends Script {
         if (this._voiceEl) this._voiceEl.muted = this._peerMuted;
     }
 
-    // a hit on the other phone's body: the shooter reports it and nothing else.
-    // The host decides what it means for health, kills and respawn.
+    // A hit on the other phone's body. The shooter's own raycast found it, through
+    // the same path every bullet uses. The host decides what it is worth.
     _netRemoteHit(dmg, at) {
         if (!this._netOn) return;
         if (this._netIsHost) {
-            // host shooting the guest: it owns that health, so apply it here
+            // the host hit the guest: it owns that health, so it applies it here
             this._guestHp = Math.max(0, (this._guestHp == null ? 100 : this._guestHp) - dmg);
             this._netSay('hp', { who: 'guest', hp: this._guestHp });
             if (this._guestHp <= 0) this._netSay('death', { who: 'guest' });
             return;
         }
-        this._netSay('hit', { dmg: Math.round(dmg), at: [+at.x.toFixed(2), +at.y.toFixed(2), +at.z.toFixed(2)] });
+        this._netShotId = (this._netShotId || 0) + 1;
+        this._netSay('hit', {
+            id: this._netShotId,
+            dmg: Math.round(dmg),
+            at: [+at.x.toFixed(2), +at.y.toFixed(2), +at.z.toFixed(2)],
+            range: (this.wp && this.wp.range) || 120
+        });
     }
 
     _netHp(m) {
@@ -2440,18 +2441,9 @@ export class Game extends Script {
     }
 
     _netRemoteShot(m) {
-        // the other phone fired: the report, and if this phone is the host, the hit
-        // is resolved here against our own body
+        // the other phone fired: the report and the tracer, nothing else. Damage is
+        // decided by their own raycast and reported as a hit, which the host checks.
         try { if (this.sfx) this.sfx.burst({ dur: 0.16, gain: 0.4, f0: 2400, f1: 420, pow: 3.2 }); } catch (e) { }
-        if (!this._netIsHost || !m.o || !m.d) return;
-        const o = { x: m.o[0], y: m.o[1], z: m.o[2] };
-        const d = { x: m.d[0], y: m.d[1], z: m.d[2] };
-        const p = this.player.getPosition();
-        const t = this._rayBody(o, d, p);
-        if (t == null) return;
-        this.takeDamage(m.dmg || 30, null);
-        // the guest needs to see the host's health too, or the two screens disagree
-        this._netSay('hp', { who: 'host', hp: this.health });
     }
 
     _netUpdate(dt) {

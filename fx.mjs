@@ -1,5 +1,5 @@
 import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL, PRIMITIVE_TRIANGLES, BoundingBox } from 'playcanvas';
-import { FX_B64 } from './fx-assets.mjs?v=210';
+import { FX_B64 } from './fx-assets.mjs?v=212';
 
 // Hit feedback: puffs on surfaces, a puff on a body, and holes that stay.
 //
