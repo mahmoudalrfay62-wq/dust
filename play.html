@@ -312,11 +312,11 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v324';
+import { initOnline } from './online.mjs?v325';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v324';
-import { PlayerMovement } from './player-movement.mjs?v324';
-import { Weapon } from './gun.mjs?v324';
+import { Game } from './core.mjs?v325';
+import { PlayerMovement } from './player-movement.mjs?v325';
+import { Weapon } from './gun.mjs?v325';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -362,7 +362,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 322;
+const BUILD = 325;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {

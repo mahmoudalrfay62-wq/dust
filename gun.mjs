@@ -744,6 +744,62 @@ export class Weapon extends Script {
         if (this._boltT >= b.end) { this._boltT = 0; b.bone.setLocalRotation(b.rest); }
     }
 
+    // ------------------------------------------------------------- the arms
+    // HE SAID THE HANDS FEEL LIKE A PICTURE STUCK ONTO THE WEAPON. They were: the forearms
+    // are skinned to the same skeleton as the receiver, so with nothing writing them they
+    // travel as one rigid block with it. The rig has shoulder, elbow and wrist bones for
+    // both arms, and the elbows are a pure Z hinge (left -72.69, right -97.90, x and y zero),
+    // so a few degrees on that hinge is a forearm that moves without breaking the grip.
+    // This writes nothing while a reload clip plays: that clip animates 45 arm bones and two
+    // systems on the same joints is the fault that cost us the elbow flips.
+    _armRig() {
+        // a failure is not permanent: the first call can happen before the match has built the
+        // viewmodel, and caching that null forever is how the arms stayed rigid with a rig that
+        // was sitting right there. Retry once a second until the bones exist.
+        if (this._arms) return this._arms;
+        if (this._armsTried && performance.now() < this._armsRetryAt) return null;
+        this._armsTried = true;
+        this._armsRetryAt = performance.now() + 1000;
+        const found = {};
+        const want = {
+            leShoulder: 'j_shoulder_le_029', leElbow: 'j_elbow_le_031',
+            riShoulder: 'j_shoulder_ri_080', riElbow: 'j_elbow_ri_082'
+        };
+        const walk = (n) => {
+            if (!n) return;
+            for (const k in want) if (!found[k] && n.name === want[k]) found[k] = n;
+            const c = n.children;
+            if (c) for (let i = 0; i < c.length; i++) walk(c[i]);
+        };
+        const g = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
+        if (g && g.vmGroup) walk(g.vmGroup);
+        if (!found.leElbow) walk(this.vm);
+        for (const k in want) if (!found[k]) { console.log('ARMS: ' + want[k] + ' not found yet, will retry'); return null; }
+        const rest = {};
+        for (const k in found) { const e = found[k].getLocalEulerAngles(); rest[k] = { x: e.x, y: e.y, z: e.z }; }
+        this._arms = { bones: found, rest, lag: 0 };
+        console.log('ARMS: rig ready, elbows le ' + rest.leElbow.z.toFixed(2) + ' ri ' + rest.riElbow.z.toFixed(2));
+        return this._arms;
+    }
+
+    _driveArms(dt, bobMove, kick) {
+        const a = this._armRig();
+        if (!a) return;
+        // the clip owns these bones while it plays; touching them here is what made the elbow flip
+        if (this.reloading) return;
+        const phase = Math.sin(this.bobT) * 2.2 * bobMove;   // degrees, the bob the weapon carries
+        const target = phase + kick * 3.0;                    // plus a compression on every shot
+        // SLOWER THAN THE WEAPON, WHICH IS THE WHOLE POINT: at 11 per second against the bob's
+        // 7.18 rad/s the hands trail the receiver by about 33 degrees of phase, roughly 0.08 s,
+        // and they catch up instead of being welded to it
+        a.lag += (target - a.lag) * (dt > 0 ? 1 - Math.exp(-11 * dt) : 1);
+        const b = a.bones, r = a.rest;
+        b.leElbow.setLocalEulerAngles(r.leElbow.x, r.leElbow.y, r.leElbow.z - a.lag);
+        b.riElbow.setLocalEulerAngles(r.riElbow.x, r.riElbow.y, r.riElbow.z + a.lag);
+        b.leShoulder.setLocalEulerAngles(r.leShoulder.x, r.leShoulder.y, r.leShoulder.z + a.lag * 0.35);
+        b.riShoulder.setLocalEulerAngles(r.riShoulder.x, r.riShoulder.y, r.riShoulder.z - a.lag * 0.35);
+    }
+
     _muzzleNode() {
         if (this._mzNode) return this._mzNode;
         let found = null;
@@ -983,6 +1039,7 @@ export class Weapon extends Script {
         const swayX = Math.sin(this.swayT * 0.85) * (ads ? 0.0004 : 0.0009);
         const swayY = Math.cos(this.swayT * 0.62) * (ads ? 0.0003 : 0.0007);
         const kick = this.kickT * (ads ? 0.35 : 1);
+        try { this._driveArms(dt, bobMove, kick); } catch (e) { }
         // STRAFE ROLL. Walking sideways should roll the weapon, not just slide it. Same
         // sign convention as the camera's own strafe tilt so the weapon leans with the
         // body instead of against it, and it settles rather than snapping when the stick
