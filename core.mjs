@@ -2230,7 +2230,10 @@ export class Game extends Script {
             // no net progress for 3 s means the sticky side is the wrong one, or a corner
             // has it pinned: try the other side regardless of which one it is holding
             if (b._lastGap == null || d < b._lastGap - 0.15) { b._lastGap = d; b._stuckAt = now; }
-            else if (now - (b._stuckAt || now) > 3000) {
+            else if (now - (b._stuckAt || now) > 3000 && botBlocked(hp.x + (dx / d) * 0.8, hp.z + (dz / d) * 0.8)) {
+                // ONLY when the straight line to him is actually solid. Without this the
+                // timer fired on any slow tick and backed a bot out of open ground, which
+                // read as every bot slowly retreating.
                 // ESCALATE, do not flip. Reversing the slide just retraced the arc it had
                 // already walked, which turned a slow orbit into a standing vibration.
                 // Instead: find the freest direction away from the player and back out
