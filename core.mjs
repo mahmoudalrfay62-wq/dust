@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=193';
+import { Fx } from './fx.mjs?v=197';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2205,6 +2205,124 @@ export class Game extends Script {
         this._respawn = respawnNow;
     }
 
+    // ---------------------------------------------------------------- online
+    // Peer to peer. The host is authoritative: it owns the bots and every health
+    // value, the guest sends its own transform and its shots and renders whatever
+    // the host tells it. State goes out at 18 Hz and is interpolated on arrival.
+    netEvent(state, reason, peer) {
+        this._netPeer = peer || '';
+        this._netState = state;
+        if (state === 'connected') this._netStart();
+        else if (state === 'failed' || state === 'idle') this._netStop();
+    }
+
+    _netStart() {
+        const net = window.DUST_NET;
+        if (!net || this._netOn) return;
+        this._netOn = true;
+        this._netIsHost = net.role === 'host';
+        // nothing arrives unless the transport is told where to put it
+        net.onData = (m) => { try { this._netData(m); } catch (e) { } };
+        // a first online match is a duel: bots are off while online, because two
+        // clients running their own bots would disagree about everything
+        if (this._bots) for (const b of this._bots) { b.holder.enabled = false; }
+        this._botsOnlineOff = true;
+        this._netTick = 0;
+        this._netRtt = null;
+        this._netPingAt = 0;
+        this._makeRemote();
+        this._netSay('hello', { name: net._name || '' });
+        this._netPingAt = performance.now();
+        this._netSay('ping', { ts: this._netPingAt });
+    }
+
+    _netStop() {
+        this._netOn = false;
+        try { if (window.DUST_NET) window.DUST_NET.onData = null; } catch (e) { }
+        if (this._remote) { this._remote.entity.enabled = false; }
+    }
+
+    _netSay(t, obj) {
+        const net = window.DUST_NET;
+        if (!net || !this._netOn) return;
+        net.send(Object.assign({ t }, obj || {}));
+    }
+
+    _netData(m) {
+        if (!m || !m.t) return;
+        if (m.t === 'ping') { this._netSay('pong', { ts: m.ts }); return; }
+        if (m.t === 'pong') { this._netRtt = Math.round(performance.now() - m.ts); return; }
+        if (m.t === 'hello') { this._netPeer = m.name || this._netPeer; return; }
+        if (m.t === 'p') { this._netRemoteState(m); return; }
+        if (m.t === 'shot') { this._netRemoteShot(m); return; }
+    }
+
+    // the other phone's body, driven by what it sends
+    _makeRemote() {
+        if (this._remote) { this._remote.entity.enabled = true; return this._remote; }
+        if (!this.character) return null;
+        let clone = null;
+        try { clone = this.character.clone(); } catch (e) { clone = null; }
+        if (!clone) return null;
+        clone.name = 'RemotePlayer';
+        clone.enabled = true;
+        this.world.addChild(clone);
+        this._remote = {
+            entity: clone,
+            from: { x: 0, y: 0, z: 0, yaw: 0 },
+            to: { x: 0, y: 0, z: 0, yaw: 0 },
+            t: 1, speed: 0, lastX: 0, lastZ: 0, phase: 0
+        };
+        return this._remote;
+    }
+
+    _netRemoteState(m) {
+        this._netRecv = (this._netRecv || 0) + 1;
+        const r = this._remote || this._makeRemote();
+        if (!r) return;
+        r.from.x = r.to.x; r.from.y = r.to.y; r.from.z = r.to.z; r.from.yaw = r.to.yaw;
+        r.to.x = m.x; r.to.y = m.y; r.to.z = m.z; r.to.yaw = m.yaw;
+        r.t = 0;
+    }
+
+    _netRemoteShot(m) {
+        // a muzzle flash and a report from the other phone's gun, no damage here:
+        // the host owns damage
+        try { if (this.sfx) this.sfx.burst({ dur: 0.16, gain: 0.4, f0: 2400, f1: 420, pow: 3.2 }); } catch (e) { }
+    }
+
+    _netUpdate(dt) {
+        if (!this._netOn) return;
+        const net = window.DUST_NET;
+        if (!net) return;
+        // what this phone sends: its own body, at 18 Hz
+        this._netTick = (this._netTick || 0) + dt;
+        if (this._netTick >= 1 / 18) {
+            this._netTick = 0;
+            const p = this.player.getPosition();
+            this._netSay('p', { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +(this.mv ? this.mv.yaw : 0).toFixed(3) });
+        }
+        // round trip, once a second, for the panel
+        const now = performance.now();
+        if (now - (this._netPingAt || 0) > 1000) { this._netPingAt = now; this._netSay('ping', { ts: now }); }
+        // and the other phone's body, interpolated rather than snapped
+        const r = this._remote;
+        if (r && r.entity && r.entity.enabled) {
+            if (r.t < 1) r.t = Math.min(1, r.t + dt / 0.09);
+            const k = r.t * r.t * (3 - 2 * r.t);   // smoothstep
+            const x = r.from.x + (r.to.x - r.from.x) * k;
+            const y = r.from.y + (r.to.y - r.from.y) * k;
+            const z = r.from.z + (r.to.z - r.from.z) * k;
+            const yaw = r.from.yaw + (r.to.yaw - r.from.yaw) * k;
+            const dx = x - r.lastX, dz = z - r.lastZ;
+            r.speed = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
+            r.lastX = x; r.lastZ = z;
+            this._netApplied = (this._netApplied || 0) + 1;
+            r.entity.setPosition(x, y, z);
+            r.entity.setEulerAngles(0, yaw * 180 / Math.PI, 0);
+        }
+    }
+
     // ------------------------------------------------------------- grenades
     // One type: a frag with an arc, a 2.5 s fuse, damage that falls off with
     // distance and a blast he can see. Thrown from the JUMP disc on a long press.
@@ -2539,6 +2657,9 @@ export class Game extends Script {
         // is open must not unpause behind it: one wanted-pause for both
         const wantPause = portraitNow || !!this._menuOpen;
         if (wantPause !== this.paused) this.setPaused(wantPause);
+        // the network runs even while the match is paused: the ONLINE panel is open
+        // for the whole handshake, and a paused match must not freeze the connection
+        this._netUpdate(dt);
         if (this.paused) return;
         // the death turn: ease the yaw toward the killer for a third of a second.
         // This writes yaw only; the camera euler path is untouched.

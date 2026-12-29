@@ -1,4 +1,4 @@
-import { Net } from './net.mjs?v=193';
+import { Net } from './net.mjs?v=197';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -69,6 +69,7 @@ export function initOnline(game) {
         </div>
         <div class="row mic"><button class="btn" id="on-mic">MIC OFF</button><span class="hint" id="on-mic-why"></span></div>
         <div class="state" id="on-state">not connected</div>
+        <div class="state" id="on-link-info">—</div>
         <div class="hint">Both phones need this page open at the same time. The invite link carries everything; nothing is sent to a server.</div>
         <div class="row"><button class="btn" id="on-retry">RETRY</button><button class="btn" id="on-close">CLOSE</button></div>
       </div>`;
@@ -84,6 +85,8 @@ export function initOnline(game) {
         s.className = 'state' + (kind ? ' ' + kind : '');
     };
     net.onState = (state, reason, peer) => {
+        // the game needs the same event: it is what starts the state sync
+        try { if (game && game.netEvent) game.netEvent(state, reason, peer); } catch (e) { }
         if (state === 'connected') setState('connected to ' + (peer || 'the other phone'), 'ok');
         else if (state === 'connecting') setState('connecting — ' + (reason || ''), '');
         else if (state === 'failed') setState('failed — ' + (reason || 'unknown') + '. Press RETRY.', 'bad');
@@ -145,6 +148,17 @@ export function initOnline(game) {
             } catch (e) { why.textContent = e.message || 'the microphone was refused'; }
         });
     }
+
+    // who is host, and the round trip, because those are the two things anyone
+    // asks about when a match feels wrong
+    setInterval(() => {
+        const info = $('on-link-info');
+        if (!info) return;
+        if (net.state !== 'connected') { info.textContent = '—'; return; }
+        const rtt = (game && game._netRtt != null) ? (game._netRtt + ' ms round trip') : 'measuring…';
+        const role = net.role === 'host' ? 'you are HOST (this phone owns the bots and the health)' : 'you are GUEST (the host owns the bots and the health)';
+        info.textContent = role + ' · ' + rtt;
+    }, 500);
 
     $('on-retry').addEventListener('click', () => { net.close(); setState('not connected', ''); });
     const close = () => { el.style.display = 'none'; if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
