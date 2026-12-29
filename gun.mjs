@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v=243';
+import { Sfx } from './sfx.mjs?v=244';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -614,34 +614,59 @@ export class Weapon extends Script {
         }
     }
 
+    // A tracer is three segments, not one box: bright, warm off-white and thick at
+    // the muzzle end, then two shorter pieces that thin and fade toward the impact.
+    // One solid box read as a uniform white stick with a hard cut at both ends.
+    _tracerMats() {
+        if (this._trMats) return this._trMats;
+        this._trMats = [[0.95, 0.015, 2.0], [0.8, 0.013, 1.85], [0.6, 0.011, 1.7], [0.4, 0.009, 1.5], [0.2, 0.007, 1.3]].map(([a, w, e]) => {
+            const m = new StandardMaterial();
+            m.diffuse = new Color(0, 0, 0);
+            m.emissive = new Color(1, 0.92, 0.78);   // warm off-white, not pure white
+            m.emissiveIntensity = e;
+            m.useLighting = false;
+            m.blendType = BLEND_ADDITIVE;
+            m.depthWrite = false;
+            m.opacity = a;
+            m.update();
+            return { m, w };
+        });
+        return this._trMats;
+    }
+
     spawnTracer(endPoint) {
         let tr = this.tracers.find((t) => !t.alive);
         if (!tr) {
             if (this.tracers.length >= 12) return;
-            const mat = new StandardMaterial();
-            mat.diffuse = new Color(0, 0, 0);
-            mat.emissive = new Color(1, 0.85, 0.5);
-            mat.emissiveIntensity = 1.6;
-            mat.useLighting = false;
-            mat.blendType = BLEND_ADDITIVE;
-            mat.depthWrite = false;
-            const e = new Entity('Tracer');
-            e.addComponent('render', { type: 'box', material: mat, castShadows: false });
-            this.app.root.addChild(e);
-            tr = { e, alive: false, t: 0 };
+            const mats = this._tracerMats();
+            const parts = mats.map((mm, i) => {
+                const e = new Entity('Tracer' + i);
+                e.addComponent('render', { type: 'box', material: mm.m, castShadows: false });
+                this.app.root.addChild(e);
+                return e;
+            });
+            tr = { parts, mats, alive: false, t: 0 };
             this.tracers.push(tr);
         }
         const muzzle = this.vm.getPosition();
         const dir = new Vec3(endPoint.x - muzzle.x, endPoint.y - muzzle.y, endPoint.z - muzzle.z);
         const len = dir.length() || 0.001;
-        tr.e.setPosition(muzzle.x + dir.x * 0.5, muzzle.y + dir.y * 0.5, muzzle.z + dir.z * 0.5);
-        tr.e.setEulerAngles(
-            Math.atan2(-dir.y, Math.hypot(dir.x, dir.z)) * 180 / Math.PI,
-            Math.atan2(-dir.x, -dir.z) * 180 / Math.PI,
-            0
-        );
-        tr.e.setLocalScale(0.012, 0.012, len);
-        tr.e.enabled = true;
+        const yaw = Math.atan2(-dir.y, Math.hypot(dir.x, dir.z)) * 180 / Math.PI;
+        const pitch = Math.atan2(-dir.x, -dir.z) * 180 / Math.PI;
+        // five lengths down the same line, each overlapping the next by 4% so the
+        // taper steps read as a gradient rather than as notches
+        const spans = [[0.0, 0.26], [0.22, 0.47], [0.43, 0.68], [0.64, 0.85], [0.81, 1.0]];
+        for (let i = 0; i < tr.parts.length; i++) {
+            const e = tr.parts[i];
+            const [a, b] = spans[i];
+            const segLen = len * (b - a);
+            const mid = len * (a + b) * 0.5;
+            e.setPosition(muzzle.x + dir.x / len * mid, muzzle.y + dir.y / len * mid, muzzle.z + dir.z / len * mid);
+            e.setEulerAngles(yaw, pitch, 0);
+            const w = tr.mats[i].w;
+            e.setLocalScale(w, w, segLen);
+            e.enabled = true;
+        }
         tr.alive = true;
         tr.t = this.tracerLife;
     }
@@ -672,7 +697,7 @@ export class Weapon extends Script {
             const tr = this.tracers[i];
             if (!tr.alive) continue;
             tr.t -= dt;
-            if (tr.t <= 0) { tr.alive = false; tr.e.enabled = false; }
+            if (tr.t <= 0) { tr.alive = false; for (const e of tr.parts) e.enabled = false; }
         }
 
         const mv = this.movement;
