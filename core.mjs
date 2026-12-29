@@ -2486,6 +2486,10 @@ export class Game extends Script {
         this._exited = false;
         // the pause card's own gate reads this: no match, no pause card
         this._matchStarted = true;
+        // A NEW MATCH STARTS AT FULL HEALTH. Health was only reset on respawn, so
+        // starting a fresh round carried the last round's damage in (74 seen).
+        this.health = 100;
+        try { this.updateHud(); } catch (e) { }
         this.paused = false;
         this._menuOpen = false;
         if (this._bots && this._bots.length) {

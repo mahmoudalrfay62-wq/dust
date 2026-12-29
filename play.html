@@ -314,9 +314,9 @@
 import { initSettings } from './settings.mjs?v277';
 import { initOnline } from './online.mjs?v277';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v313';
-import { PlayerMovement } from './player-movement.mjs?v313';
-import { Weapon } from './gun.mjs?v313';
+import { Game } from './core.mjs?v314';
+import { PlayerMovement } from './player-movement.mjs?v314';
+import { Weapon } from './gun.mjs?v314';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -457,11 +457,19 @@ const goFullscreen = async () => {
 
 document.addEventListener('click', (e) => {
   if (e.target && e.target.closest && e.target.closest('#view-toggle, #touch-toggle')) return;
+  // ANYTHING PRESSED INSIDE A PANEL BELONGS TO THAT PANEL. The ONLINE and SETTINGS
+  // overlays are not inside #boot, so their buttons fell through to this listener:
+  // COPY LINK and CLOSE in the online panel started a match, closed the menu and
+  // unpaused the game. A tap on a submenu must never reach the menu behind it.
+  if (e.target && e.target.closest && e.target.closest('#dust-online, #dust-settings, #pause')) return;
   // the front end's own buttons are destinations, not a "tap to play": clicking
   // LOADOUT or SETTINGS used to start the match on top of them
-  if (e.target && e.target.closest && e.target.closest('#boot .item') && !e.target.closest('#m-play')) return;
-  startMatch(chosenMode);
-  hide();
+  // PLAY HAS ITS OWN HANDLER (stop(mPlay)) and this listener was starting the match a
+  // second time on the same tap: one press logged "match start dm" twice. PLAY is
+  // skipped here for the start, and this listener keeps only the pointer lock.
+  const onPlay = !!(e.target && e.target.closest && e.target.closest('#m-play'));
+  if (e.target && e.target.closest && e.target.closest('#boot .item') && !onPlay) return;
+  if (!onPlay) { startMatch(chosenMode); hide(); }
   goFullscreen();
   if (!touch && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
     // rejected locks are expected without a real user gesture; swallow them so
@@ -474,6 +482,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('touchend', (e) => {
   const t = e.target;
   if (t && t.closest && t.closest('#boot .item')) return;
+  if (t && t.closest && t.closest('#dust-online, #dust-settings, #pause')) return;
   startMatch(chosenMode);
   hide(); goFullscreen();
 }, true);
@@ -564,6 +573,10 @@ if (mLoadout) {
 }
 // ONLINE is live now: it opens the host/join panel
 const mOnline = document.getElementById('m-online');
+// HIDDEN UNTIL THE PANEL WORKS. Of its seven controls only MUTE THEM and CLOSE did
+// anything: CREATE INVITE produced no room code, so the two-device feature could not
+// even be started. A row that ignores him is worse than a row that is not there.
+if (mOnline) mOnline.style.display = 'none';
 if (mOnline) {
   mOnline.removeAttribute('aria-disabled');
   const soon = mOnline.querySelector('.soon');
@@ -622,8 +635,19 @@ const syncMenu = () => {
 };
 const stop = (el, fn) => {
   if (!el) return;
-  el.addEventListener('click', (e) => { e.stopPropagation(); fn(); syncMenu(); });
-  el.addEventListener('touchend', (e) => { e.stopPropagation(); e.preventDefault(); fn(); syncMenu(); }, { passive: false });
+  // ONE GESTURE, ONE ACTION. A real tap fires touchend and then a synthesized click,
+  // and both were wired, so every PLAY tap started the match twice: the game's own log
+  // showed "match start dm" two to four times around one press.
+  let last = 0;
+  const go = (e) => {
+    if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
+    const now = performance.now();
+    if (now - last < 500) return;
+    last = now;
+    fn(); syncMenu();
+  };
+  el.addEventListener('click', go);
+  el.addEventListener('touchend', go, { passive: false });
 };
 // ---------------------------------------------------------------- front end flow
 // LOADING -> MAIN SCREEN (mode select) -> MATCH -> PAUSE -> back to the main screen.
@@ -678,7 +702,9 @@ if (menuBtn && menuBtn.parentElement && menuBtn.parentElement !== document.body)
   try { document.body.appendChild(menuBtn); } catch (e) { }
 }
 if (menuBtn) {
-  const tap = (e) => { e.stopPropagation(); e.preventDefault(); openPause(true); };
+  // MENU TOGGLES. It only ever opened, so tapping it with the card up left it up,
+  // which is not what a thumb expects from a button that says MENU.
+  const tap = (e) => { e.stopPropagation(); e.preventDefault(); openPause(!(pauseEl && pauseEl.classList.contains('on'))); };
   menuBtn.addEventListener('click', tap);
   menuBtn.addEventListener('touchend', tap, { passive: false });
 }
@@ -695,6 +721,11 @@ if (pExit) {
     if (b2) { b2.classList.remove('hidden'); b2.style.display = ''; }
     try { document.body.classList.remove('paused'); document.body.classList.add('frontend'); } catch (err) { }
     if (loadingEl) loadingEl.classList.add('gone');
+    // AND STOP RENDERING THE WORLD. The front end sets autoRender = false when the page
+    // loads and PLAY sets it true; nothing set it back, so after EXIT the main screen
+    // kept drawing the whole 3D scene behind the card at 0.5 fps on a software renderer
+    // and it never recovered. That is the "it stays a slideshow after exit" report.
+    try { app.autoRender = false; app.renderNextFrame = true; } catch (err) { }
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (err) { }
   };
   pExit.addEventListener('click', x);
