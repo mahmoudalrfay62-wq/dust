@@ -140,8 +140,23 @@ export function buildReloadPoses(arm, rest, magWorld, magDropWorld) {
 }
 
 // u in 0..1 over the reload; returns the blended local rotations to write
+// WHICH BEAT TABLE. Tactical by default, the charging-handle table when the weapon
+// was empty. The caller in core.mjs is not passing the flag because core.mjs (250 KB)
+// cannot be pushed through the GitHub web editor - its editor times out - and the
+// upload page renames a second upload of the same file to "core (2).mjs". So the flag
+// is read here, from the weapon the game already exposes, and the 4th argument stays
+// available for when core.mjs can be edited normally again.
+function beatsFor(beats) {
+    if (beats) return beats;
+    try {
+        const wp = window.DUST && window.DUST.game && window.DUST.game.wp;
+        if (wp && wp.reloadEmpty) return BEATS_EMPTY;
+    } catch (e) { }
+    return BEATS_TACTICAL;
+}
+
 export function poseAt(poses, u, Q, beats) {
-    const BEATS = beats || BEATS_TACTICAL;
+    const BEATS = beatsFor(beats);
     const x = Math.max(0, Math.min(1, u));
     let i = 0;
     while (i < BEATS.length - 2 && x > BEATS[i + 1].at) i++;
