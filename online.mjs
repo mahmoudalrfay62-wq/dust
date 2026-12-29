@@ -1,0 +1,171 @@
+import { Net } from './net.mjs?v=193';
+
+// The ONLINE panel: host or join, manual signalling, and a state line the player
+// can act on. Built to the same shape as the settings panel so it does not look
+// like a second program bolted onto the first.
+
+const CSS = `
+  #dust-online { position: fixed; inset: 0; z-index: 170; display: none; background: rgba(6,9,13,.94); color: #dfe9f3;
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 14px 16px; box-sizing: border-box; }
+  #dust-online .head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  #dust-online .head b { font-size: 13px; letter-spacing: .22em; color: #f2f7fc; }
+  #dust-online .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  #dust-online .tab { padding: 7px 16px; border: 1px solid rgba(200,216,232,.18); border-radius: 4px; cursor: pointer;
+    letter-spacing: .16em; color: #9fb6c9; background: rgba(255,255,255,.03); }
+  #dust-online .tab.on { color: #fff; border-color: #ff8a3d; background: rgba(255,138,61,.14); }
+  #dust-online .body { max-width: 640px; }
+  #dust-online label { display: block; font-size: 10px; letter-spacing: .16em; color: #8fa6ba; margin: 10px 0 4px; }
+  #dust-online input, #dust-online textarea { width: 100%; box-sizing: border-box; background: rgba(255,255,255,.06);
+    border: 1px solid rgba(200,216,232,.16); border-radius: 4px; color: #eaf3fa; padding: 8px 9px;
+    font: 12px/1.4 ui-monospace, monospace; }
+  #dust-online textarea { height: 74px; resize: none; word-break: break-all; }
+  #dust-online .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  #dust-online .btn { padding: 8px 18px; border-radius: 4px; font: 700 11px ui-monospace, monospace; letter-spacing: .16em;
+    border: 1px solid rgba(200,216,232,.2); background: rgba(255,255,255,.06); color: #e7eef7; cursor: pointer; }
+  #dust-online .btn.primary { background: #ff8a3d; color: #16100b; border-color: #ff8a3d; }
+  #dust-online .btn[disabled] { opacity: .45; cursor: default; }
+  #dust-online .state { margin-top: 14px; padding: 9px 11px; border-radius: 4px; border: 1px solid rgba(200,216,232,.14);
+    background: rgba(255,255,255,.04); font-size: 12px; }
+  #dust-online .state.ok { border-color: rgba(87,208,122,.55); color: #b8f0c8; }
+  #dust-online .state.bad { border-color: rgba(255,120,90,.6); color: #ffc3b4; }
+  #dust-online .hint { color: #8fa6ba; font-size: 11px; margin-top: 8px; }
+  #dust-online .mic { margin-top: 12px; }
+`;
+
+export function initOnline(game) {
+    const style = document.createElement('style');
+    style.textContent = CSS;
+    document.head.appendChild(style);
+
+    const el = document.createElement('div');
+    el.id = 'dust-online';
+    el.innerHTML = `
+      <div class="head"><b>ONLINE</b><span style="font-size:9px;letter-spacing:.18em;color:#7f97ab">PEER TO PEER · NO SERVERS</span></div>
+      <div class="tabs">
+        <div class="tab on" id="on-host-tab">HOST</div>
+        <div class="tab" id="on-join-tab">JOIN</div>
+      </div>
+      <div class="body">
+        <div id="on-host">
+          <label>YOUR NAME</label>
+          <input id="on-host-name" value="player 1" maxlength="16">
+          <div class="row"><button class="btn primary" id="on-make">CREATE INVITE</button></div>
+          <label>SEND THIS LINK TO YOUR FRIEND</label>
+          <textarea id="on-link" readonly placeholder="the invite appears here"></textarea>
+          <div class="row"><button class="btn" id="on-copy-link">COPY LINK</button></div>
+          <label>PASTE THE REPLY CODE THEY SEND BACK</label>
+          <textarea id="on-reply" placeholder="reply code"></textarea>
+          <div class="row"><button class="btn primary" id="on-accept">CONNECT</button></div>
+        </div>
+        <div id="on-join" style="display:none">
+          <label>YOUR NAME</label>
+          <input id="on-join-name" value="player 2" maxlength="16">
+          <label>PASTE THE INVITE LINK THEY SENT YOU</label>
+          <textarea id="on-invite" placeholder="invite link"></textarea>
+          <div class="row"><button class="btn primary" id="on-join-go">JOIN</button></div>
+          <label>NOW SEND THIS CODE BACK TO THEM</label>
+          <textarea id="on-answer" readonly placeholder="the reply code appears here"></textarea>
+          <div class="row"><button class="btn" id="on-copy-answer">COPY CODE</button></div>
+        </div>
+        <div class="row mic"><button class="btn" id="on-mic">MIC OFF</button><span class="hint" id="on-mic-why"></span></div>
+        <div class="state" id="on-state">not connected</div>
+        <div class="hint">Both phones need this page open at the same time. The invite link carries everything; nothing is sent to a server.</div>
+        <div class="row"><button class="btn" id="on-retry">RETRY</button><button class="btn" id="on-close">CLOSE</button></div>
+      </div>`;
+    document.body.appendChild(el);
+
+    const $ = (id) => el.querySelector('#' + id);
+    const net = new Net();
+    window.DUST_NET = net;
+
+    const setState = (text, kind) => {
+        const s = $('on-state');
+        s.textContent = text;
+        s.className = 'state' + (kind ? ' ' + kind : '');
+    };
+    net.onState = (state, reason, peer) => {
+        if (state === 'connected') setState('connected to ' + (peer || 'the other phone'), 'ok');
+        else if (state === 'connecting') setState('connecting — ' + (reason || ''), '');
+        else if (state === 'failed') setState('failed — ' + (reason || 'unknown') + '. Press RETRY.', 'bad');
+        else setState('not connected', '');
+    };
+
+    const show = (host) => {
+        $('on-host').style.display = host ? '' : 'none';
+        $('on-join').style.display = host ? 'none' : '';
+        $('on-host-tab').className = 'tab' + (host ? ' on' : '');
+        $('on-join-tab').className = 'tab' + (host ? '' : ' on');
+    };
+    $('on-host-tab').addEventListener('click', () => show(true));
+    $('on-join-tab').addEventListener('click', () => show(false));
+
+    $('on-make').addEventListener('click', async () => {
+        setState('gathering the invite…');
+        try {
+            const link = await net.host($('on-host-name').value.trim() || 'player 1');
+            $('on-link').value = link;
+            setState('invite ready — send the link, then paste their reply code below');
+        } catch (e) { setState('failed — ' + (e.message || 'could not make an invite') + '. Press RETRY.', 'bad'); }
+    });
+    $('on-accept').addEventListener('click', async () => {
+        try { await net.acceptAnswer($('on-reply').value); setState('connecting…'); }
+        catch (e) { setState('failed — ' + (e.message || 'bad reply code') + '. Press RETRY.', 'bad'); }
+    });
+    $('on-join-go').addEventListener('click', async () => {
+        setState('answering the invite…');
+        try {
+            const code = await net.join($('on-invite').value, $('on-join-name').value.trim() || 'player 2');
+            $('on-answer').value = code;
+            setState('reply ready — send that code back to the host');
+        } catch (e) { setState('failed — ' + (e.message || 'could not read that invite') + '. Press RETRY.', 'bad'); }
+    });
+    const copy = async (id, btn) => {
+        const v = $(id).value;
+        if (!v) return;
+        try { await navigator.clipboard.writeText(v); btn.textContent = 'COPIED'; }
+        catch (e) { $(id).select(); btn.textContent = 'SELECTED — COPY IT'; }
+        setTimeout(() => { btn.textContent = btn.id === 'on-copy-link' ? 'COPY LINK' : 'COPY CODE'; }, 1600);
+    };
+    $('on-copy-link').addEventListener('click', (e) => copy('on-link', e.currentTarget));
+    $('on-copy-answer').addEventListener('click', (e) => copy('on-answer', e.currentTarget));
+
+    // the mic says why it is off rather than disappearing
+    const micBtn = $('on-mic');
+    const why = $('on-mic-why');
+    if (!Net.micAvailable()) {
+        micBtn.disabled = true;
+        why.textContent = 'this browser will not give a web page the microphone — the game plays fine without voice';
+    } else {
+        micBtn.addEventListener('click', async () => {
+            try {
+                const on = !net.micOn;
+                await net.mic(on);
+                micBtn.textContent = on ? 'MIC ON' : 'MIC OFF';
+                why.textContent = on ? 'your mic is going to the other phone' : '';
+            } catch (e) { why.textContent = e.message || 'the microphone was refused'; }
+        });
+    }
+
+    $('on-retry').addEventListener('click', () => { net.close(); setState('not connected', ''); });
+    const close = () => { el.style.display = 'none'; if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
+    $('on-close').addEventListener('click', close);
+    const open = () => {
+        el.style.display = 'block';
+        if (game) game._menuOpen = true;
+        if (game && game.setPaused) { try { game.setPaused(true); } catch (e) { } }
+    };
+    window.DUST_ONLINE = { open, close, net };
+
+    // an invite link opens straight into the join tab with the link already in place
+    try {
+        const h = location.hash || '';
+        if (h.indexOf('#dustjoin=') === 0) {
+            show(false);
+            $('on-invite').value = location.href;
+            open();
+            setState('invite loaded — press JOIN, then send the code back');
+        }
+    } catch (e) { }
+
+    return { open, close, net };
+}

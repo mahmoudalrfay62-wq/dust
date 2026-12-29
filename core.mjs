@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=192';
+import { Fx } from './fx.mjs?v=193';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2122,6 +2122,9 @@ export class Game extends Script {
         // the weapon goes with him, the ammo with it; score, minimap and the
         // killfeed stay up, which is what CoD does
         this.setCombatHud(false);
+        // out of the sight the moment he dies, not at the respawn: the death fall
+        // plays with the FOV zoomed and the sight up otherwise, for the whole fall
+        if (this.mv) this.mv.ads = false;
         // the red arc is at full when it kills him, and it stays there while the
         // panel is up instead of fading out under it
         if (this.hud && this.hud.arc) {
