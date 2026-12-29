@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=226';
+import { Fx } from './fx.mjs?v=228';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -297,8 +297,8 @@ export class Game extends Script {
             const bones = {}; const index = (e) => { bones[e.name] = e; e.children.forEach(index); }; index(this.character);
             const chestKey = Object.keys(bones).find((n) => /Bip01_Spine2|Bip01_Spine1/.test(n));
             if (chestKey) this.chestWeapon = this.makeChestWeapon(this.character, bones[chestKey]);
-            // one rifle on the body, not two: the chest one replaces the hand one
-            if (this.chestWeapon && this.heldWeapon) this.heldWeapon.enabled = false;
+            // the hand rifle stays: the chest mount does not render on the body yet, so
+            // hiding the hand one left the bodies with no visible rifle at all
         } catch (e) { }
     }
 
@@ -357,7 +357,7 @@ export class Game extends Script {
         // and sit it across the chest: a little forward of the spine bone, nothing more
         const chestW = chestBone.getPosition();
         const f = bodyEntity.forward;
-        const target = new Vec3(chestW.x + f.x * 0.16, chestW.y - 0.02, chestW.z + f.z * 0.16);
+        const target = new Vec3(chestW.x + f.x * 0.34, chestW.y + 0.02, chestW.z + f.z * 0.34);
         const delta = new Vec3(target.x - chestW.x, target.y - chestW.y, target.z - chestW.z);
         const out = new Vec3();
         invParent.transformVector(delta, out);
@@ -1507,7 +1507,7 @@ export class Game extends Script {
             try {
                 const bb = {}; const idxb = (e) => { bb[e.name] = e; e.children.forEach(idxb); }; idxb(body);
                 const ck = Object.keys(bb).find((n) => /Bip01_Spine2|Bip01_Spine1/.test(n));
-                if (ck) { const cw = this.makeChestWeapon(body, bb[ck]); if (cw && botGun) botGun.enabled = false; }
+                if (ck) this.makeChestWeapon(body, bb[ck]);
             } catch (e) { }
             // The mesh trim is gone. It hid whole bots once and then took their
             // heads off, and it was only saving draw calls we no longer need:
@@ -1998,6 +1998,11 @@ export class Game extends Script {
             set(w.calfL, w.bCL, 'z', cb * KNEEL_CALF_L);
             if (w.footR && w.bFR) set(w.footR, w.bFR, 'y', cb * KNEEL_FOOT_R);
             set(w.armL, w.bAL, 'y', pb * 42); set(w.armR, w.bAR, 'y', -pb * 42);
+            // the hands come toward the chest rifle, so it does not read as a floating
+            // gun: two angles, not a solve, because at the distance he sees another
+            // player approximately-right hands read as right
+            if (w.armR) { const a = w.armR.getLocalEulerAngles(); w.armR.setLocalEulerAngles(a.x, a.y - 28, a.z + 18); }
+            if (w.armL) { const a = w.armL.getLocalEulerAngles(); w.armL.setLocalEulerAngles(a.x, a.y - 20, a.z + 12); }
             this.character.setLocalPosition(0, Math.sin(t * 1.1) * 0.008 - drop, 0);
         }
     }
