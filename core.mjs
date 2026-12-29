@@ -510,6 +510,16 @@ export class Game extends Script {
     // (0.0254 m each, so 0.06 m left, 0.44 m back, 0.31 m below its origin).
     // Mounting the rig's origin at the bone is what left the rifle floating
     // beside the hand with its muzzle in the floor.
+    // ONE SOURCE FOR THE BUILD NUMBER: the cache tag on this module's own URL.
+    // The label used to be a hardcoded 'v260' and printed that for hours after the
+    // build moved, which is worse than no label because it looks like evidence.
+    get _build() {
+        try {
+            const m = /v=?(\d+)/.exec(String(import.meta.url).split('?')[1] || '');
+            return m ? m[1] : 'dev';
+        } catch (e) { return 'dev'; }
+    }
+
     mountHeldWeapon() {
         if (this.heldWeapon || !this.handBone || !this.viewmodelEntity || !this.character) return;
         this.heldWeapon = this.makeHeldWeapon(this.character, this.handBone);
@@ -3741,7 +3751,11 @@ export class Game extends Script {
                 if (/[?&]diag=1/.test(location.search)) {
                     const el = document.createElement('div');
                     el.id = 'dust-diag';
-                    el.textContent = 'DUST v259';
+                    // the build label must come from the same place the cache tag does,
+                    // or it prints a constant and looks like evidence (it said v259 for hours)
+                    let build = 'dev';
+                    try { const m = /v=?(\d+)/.exec(String(import.meta.url).split('?')[1] || ''); if (m) build = m[1]; } catch (e) { }
+                    el.textContent = 'DUST v' + build;
                     el.style.cssText = 'position:fixed;left:8px;bottom:44px;z-index:9999;color:#fff;font:12px monospace;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:4px';
                     document.body.appendChild(el);
                     setTimeout(() => { try { el.remove(); } catch (e) { } }, 6000);
@@ -3766,7 +3780,7 @@ export class Game extends Script {
             const up = this.mv.camera.up ? this.mv.camera.up : null;
             const upY = up ? up.y.toFixed(3) : '?';
             const dev = this.app.graphicsDevice;
-            el.textContent = 'v260 cam ' + ce.x.toFixed(1) + '/' + ce.y.toFixed(1) + '/' + ce.z.toFixed(1) + ' up.y ' + upY
+            el.textContent = 'v' + this._build + ' cam ' + ce.x.toFixed(1) + '/' + ce.y.toFixed(1) + '/' + ce.z.toFixed(1) + ' up.y ' + upY
                 + ' dev ' + (dev ? dev.width + 'x' + dev.height : '?') + ' win ' + window.innerWidth + 'x' + window.innerHeight
                 + ' rig ' + re2.x.toFixed(1) + '/' + re2.y.toFixed(1) + '/' + re2.z.toFixed(1)
                 + ' pitch ' + (this.mv.pitch * 180 / Math.PI).toFixed(1) + ' tilt ' + (this.mv.tilt * 180 / Math.PI).toFixed(1);
