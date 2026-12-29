@@ -5,7 +5,7 @@ import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
 import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v291';
-import { buildReloadPoses, poseAt } from './reload-anim.mjs?v291';
+import { buildReloadPoses, poseAt } from './reload-anim.mjs?v294';
 import { Fx } from './fx.mjs?v=251';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 import { DeathRagdoll } from './ragdoll-bots.mjs?v=2';

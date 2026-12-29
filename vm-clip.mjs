@@ -43,6 +43,7 @@ export function initClipPlayback(app, skin, opts) {
 
     // resolve once: bone, property, input/output arrays
     const plan = [];
+    const allPlan = [];
     const rest = {};
     let missing = 0, skipped = 0;
     for (const c of curves) {
@@ -62,7 +63,15 @@ export function initClipPlayback(app, skin, opts) {
         // threw the weapon out of frame - measured in a still at u 0.40, the gun sat
         // off the top right corner. So the clip drives the arms, hands, fingers and
         // magazine, and the framing stays ours.
-        if (/^tag_|^j_mainroot|^_rootJoint$|^Object_/.test(nm)) { skipped++; continue; }
+        allPlan.push({ bone: bone, prop: prop, IN: io._data, OUT: oo._data, comps: oo._components || 4, n: io._data.length });
+        // MEASURED: the weapon mesh is weighted to nine bones, all weapon bones, and
+        // it is carried by ValveBiped.Anim_Attachment_RH_0149 (parent of tag_sling_0150,
+        // 17,556 of 20,360 vertices). That name matched no earlier filter, so driving it
+        // rigidly swung the whole receiver - which I had been calling deformation. The
+        // arms hang OFF the weapon root (j_mainroot_010 is a child of tag_origin_04), so
+        // excluding the root chain and the RH attachment pins the gun and leaves the hands
+        // and magazine free to animate.
+        if (/^tag_|^j_mainroot|^_rootJoint$|^Object_|Anim_Attachment|^ValveBiped/.test(nm)) { skipped++; continue; }
         // the RIGHT arm holds the gun: its motion is the weapon's placement, which our
         // aim solve already provides. Driving it swung the gun across the frame.
         if (/_ri_/.test(nm)) { skipped++; continue; }
@@ -70,6 +79,16 @@ export function initClipPlayback(app, skin, opts) {
         if (!rest[nm]) rest[nm] = { bone: bone, q: bone.getLocalRotation().clone(), p: bone.getLocalPosition().clone(), s: bone.getLocalScale().clone(), name: nm };
     }
     if (!plan.length) return null;
+    // absolute playback drives allPlan, which includes bones the additive plan skips
+    // (the root chain, the tags, the right arm). Those were never restored, so one
+    // absolute pass left them stuck at the clip's pose - that is what stopped the
+    // weapon returning to rest at the end of a reload.
+    const restAll = {};
+    for (const c of allPlan) {
+        const nm = c.bone.name;
+        if (restAll[nm]) continue;
+        restAll[nm] = { bone: c.bone, q: c.bone.getLocalRotation().clone(), p: c.bone.getLocalPosition().clone(), s: c.bone.getLocalScale().clone() };
+    }
 
     const sampleCurve = (c, t) => {
         const IN = c.IN, OUT = c.OUT, n = c.n, s = c.comps;
@@ -93,23 +112,38 @@ export function initClipPlayback(app, skin, opts) {
     const base = {};
     const captureBase = () => {
         for (const c of plan) {
-            if (base[c.bone.name]) continue;
+            const cur = base[c.bone.name] || (base[c.bone.name] = {});
             const smp = sampleCurve(c, 0);
             if (c.prop === 'localRotation') {
-                base[c.bone.name] = { q: new Q(c.OUT[smp.q0 * c.comps], c.OUT[smp.q0 * c.comps + 1], c.OUT[smp.q0 * c.comps + 2], c.OUT[smp.q0 * c.comps + 3]) };
+                cur.q = new Q(c.OUT[smp.q0 * c.comps], c.OUT[smp.q0 * c.comps + 1], c.OUT[smp.q0 * c.comps + 2], c.OUT[smp.q0 * c.comps + 3]);
             } else if (c.prop === 'localPosition') {
-                base[c.bone.name] = { p: new V(smp.v[0], smp.v[1], smp.v[2]) };
+                cur.p = new V(smp.v[0], smp.v[1], smp.v[2]);
             }
         }
     };
     captureBase();
 
+    // HEAD AND TAIL EASE, ARM ONLY. The clip was authored against another rig's rest
+    // pose, so its first and last frames do not sit exactly on ours - measured at 0.102 m
+    // and 0.052 m on the wrist. Rather than chase that offset, the arm's output is eased
+    // into and out of our rest pose over a tenth of a second at each end of the gesture
+    // (0.1 s of the 1.5 s gesture, scaled into clip time). The magazine is deliberately
+    // NOT eased: it seats and unseats crisply and it already returns exactly.
+    const isArmBone = (n) => /_le_|_ri_|wrist|hand|finger|thumb|clavicle|shoulder|elbow|forearm|index|middle|ring|pinky/i.test(n);
+    const EASE_FRAC = 0.1 / 1.5;
+    const easeW = (t) => {
+        const u = (t - t0) / Math.max(1e-4, t1 - t0);
+        return Math.max(0, Math.min(1, Math.min(u / EASE_FRAC, (1 - u) / EASE_FRAC)));
+    };
     const applyAt = (t) => {
+        const w = easeW(t);
         for (const c of plan) {
             const smp = sampleCurve(c, t);
             const v = smp.v;
             const b0 = base[c.bone.name];
+            if (!b0) continue;      // no captured base (a bone added after captureBase)
             if (c.prop === 'localRotation') {
+                if (!b0.q) continue;
                 const q0 = new Q(c.OUT[smp.q0 * c.comps], c.OUT[smp.q0 * c.comps + 1], c.OUT[smp.q0 * c.comps + 2], c.OUT[smp.q0 * c.comps + 3]);
                 const q1 = new Q(c.OUT[smp.q1 * c.comps], c.OUT[smp.q1 * c.comps + 1], c.OUT[smp.q1 * c.comps + 2], c.OUT[smp.q1 * c.comps + 3]);
                 // slerp between the two keys: a lerp of quaternions makes the hand swim
@@ -118,16 +152,42 @@ export function initClipPlayback(app, skin, opts) {
                 const out = new Q(); out.mul2(delta, qc);
                 const restQ = rest[c.bone.name] ? rest[c.bone.name].q : c.bone.getLocalRotation();
                 const fin = new Q(); fin.mul2(restQ, out);
-                c.bone.setLocalRotation(fin);
+                if (w < 1 && isArmBone(c.bone.name)) { const e = new Q(); e.slerp(restQ, fin, w); c.bone.setLocalRotation(e); }
+                else c.bone.setLocalRotation(fin);
             } else if (c.prop === 'localPosition') {
+                if (!b0.p) continue;
                 const dx = v[0] - b0.p.x, dy = v[1] - b0.p.y, dz = v[2] - b0.p.z;
                 const rp = rest[c.bone.name] ? rest[c.bone.name].p : c.bone.getLocalPosition();
-                c.bone.setLocalPosition(new V(rp.x + dx, rp.y + dy, rp.z + dz));
+                if (w < 1 && isArmBone(c.bone.name)) c.bone.setLocalPosition(new V(rp.x + dx * w, rp.y + dy * w, rp.z + dz * w));
+                else c.bone.setLocalPosition(new V(rp.x + dx, rp.y + dy, rp.z + dz));
+            }
+        }
+    };
+
+    const applyAbsoluteAt = (t) => {
+        for (const c of allPlan) {
+            const smp = sampleCurve(c, t);
+            const v = smp.v;
+            if (c.prop === 'localRotation') {
+                const q0 = new Q(c.OUT[smp.q0 * c.comps], c.OUT[smp.q0 * c.comps + 1], c.OUT[smp.q0 * c.comps + 2], c.OUT[smp.q0 * c.comps + 3]);
+                const q1 = new Q(c.OUT[smp.q1 * c.comps], c.OUT[smp.q1 * c.comps + 1], c.OUT[smp.q1 * c.comps + 2], c.OUT[smp.q1 * c.comps + 3]);
+                c.bone.setLocalRotation(quatSlerp(Q, q0, q1, smp.a));
+            } else if (c.prop === 'localPosition') {
+                c.bone.setLocalPosition(new V(v[0], v[1], v[2]));
+            } else if (c.prop === 'localScale') {
+                c.bone.setLocalScale(v[0], v[1], v[2]);
             }
         }
     };
 
     const restore = () => {
+        for (const nm in restAll) {
+            const r = restAll[nm];
+            if (!r || !r.bone) continue;
+            r.bone.setLocalRotation(r.q);
+            r.bone.setLocalPosition(r.p);
+            if (r.s) r.bone.setLocalScale(r.s.x, r.s.y, r.s.z);
+        }
         for (const nm in rest) {
             const r = rest[nm];
             if (!r || !r.bone) continue;
@@ -160,9 +220,120 @@ export function initClipPlayback(app, skin, opts) {
         t0 = s[a].t; t1 = s[b].t;
     }
 
+    // THE FIT. Absolute playback puts the weapon where the original asset's camera had
+    // it; our aim solve puts it where our camera wants it. The difference is measured
+    // ONCE at the clip's first frame and held for the clip's duration, as a rotation and
+    // a translation of the viewmodel group - one rigid transform of the whole chain, so
+    // nothing can deform. Both are computed in the GROUP's own space from local
+    // transforms only (no world-transform sync needed), and the translation is
+    // re-expressed against the live aim rotation each frame.
+    //
+    // Rotation matters as much as position: fitting position alone left the whole
+    // weapon turned about 90 deg (muzzle down) through the clip - measured in a six
+    // frame strip - because the clip's own root chain carries a different orientation
+    // from our aim solve.
+    let fit = null;
+    const refName = 'tag_origin_04';
+    const refBone = byName[refName] || byName['j_mainroot_010'] || null;
+    const grp = (opts && opts.vmGroup) || (window.DUST && window.DUST.game && window.DUST.game.vmGroup) || null;
+    const chainTo = (node, group) => {
+        const chain = [];
+        let n = node;
+        while (n && n !== group) { chain.push(n); n = n.parent; }
+        return (n === group) ? chain.reverse() : null;
+    };
+    // position and rotation of a node relative to an ancestor, from local transforms only
+    const relTR = (chain) => {
+        let px = 0, py = 0, pz = 0, s = 1;
+        let q = new Q();
+        for (let i = 0; i < chain.length; i++) {
+            const n = chain[i];
+            const lp = n.getLocalPosition(), lq = n.getLocalRotation(), ls = n.getLocalScale();
+            const v = new V(lp.x * s, lp.y * s, lp.z * s);
+            q.transformVector(v, v);
+            px += v.x; py += v.y; pz += v.z;
+            const nq = new Q(); nq.mul2(q, lq); q = nq;
+            s *= ls.x;
+        }
+        return { p: new V(px, py, pz), q: q };
+    };
+    if (refBone && grp) {
+        const chain = chainTo(refBone, grp);
+        if (chain && chain.length) {
+            const aim = relTR(chain);                 // our aim pose, bones at rest
+            applyAbsoluteAt(t0); const a0 = relTR(chain);
+            applyAbsoluteAt(t1); const a1 = relTR(chain);
+            restore();
+            const dq = new Q(); dq.mul2(aim.q, a0.q.clone().invert());
+            const dq1 = new Q(); dq1.mul2(aim.q, a1.q.clone().invert());
+            const dot = Math.abs(dq.x * dq1.x + dq.y * dq1.y + dq.z * dq1.z + dq.w * dq1.w);
+            const rotDrift = 2 * Math.acos(Math.min(1, dot)) * 180 / Math.PI;
+            const Ad = new V(); dq.transformVector(aim.p.clone(), Ad);
+            const D0 = a0.p.clone().sub(aim.p); const D0d = new V(); dq.transformVector(D0, D0d);
+            const D1 = a1.p.clone().sub(aim.p);
+            const dloc = new V(aim.p.x - Ad.x - D0d.x, aim.p.y - Ad.y - D0d.y, aim.p.z - Ad.z - D0d.z);
+            const drift = D1.clone().sub(D0).length();
+            fit = {
+                ref: refName,
+                dq: dq,
+                dloc: [dloc.x, dloc.y, dloc.z],
+                d0: [dloc.x, dloc.y, dloc.z],
+                d1: [dloc.x, dloc.y, dloc.z],
+                drift: drift,
+                rotDrift: rotDrift,
+                endErr: D1.length(),
+                chainLen: chain.length,
+                aimP: [aim.p.x, aim.p.y, aim.p.z],
+                a0P: [a0.p.x, a0.p.y, a0.p.z],
+                a1P: [a1.p.x, a1.p.y, a1.p.z],
+                dqW: dq.w,
+                t0: t0, t1: t1
+            };
+        }
+    }
+
     state.ready = true;
     state.tried = true;
     return {
+        fit: fit,
+        setOwnership: function (on, vmGroup) {
+            if (!vmGroup) return;
+            if (on) {
+                if (!this._saved) {
+                    const p = vmGroup.getLocalPosition(), q = vmGroup.getLocalRotation(), sc = vmGroup.getLocalScale();
+                    this._saved = { p: p.clone(), q: q.clone(), s: sc.clone() };
+                }
+                const sp = this._saved.p;
+                if (fit && fit.dq) {
+                    const qq = new Q(); qq.mul2(this._saved.q, fit.dq);
+                    vmGroup.setLocalRotation(qq);
+                } else {
+                    vmGroup.setLocalRotation(this._saved.q);
+                }
+                if (fit && fit.dloc) {
+                    // the fitted offset lives in the group's space; put it back into the
+                    // parent's space against the aim rotation of this frame
+                    const P = sp.constructor;
+                    const v = new P(fit.dloc[0], fit.dloc[1], fit.dloc[2]);
+                    const Rw = vmGroup.getRotation().clone();
+                    Rw.transformVector(v, v);
+                    const par = vmGroup.parent;
+                    if (par) { const inv = par.getRotation().clone().invert(); inv.transformVector(v, v); }
+                    vmGroup.setLocalPosition(sp.x + v.x, sp.y + v.y, sp.z + v.z);
+                } else {
+                    vmGroup.setLocalPosition(sp);
+                }
+            } else if (this._saved) {
+                vmGroup.setLocalPosition(this._saved.p);
+                vmGroup.setLocalRotation(this._saved.q);
+                vmGroup.setLocalScale(this._saved.s.x, this._saved.s.y, this._saved.s.z);
+            }
+        },
+        applyAbsolute: function (u) {
+            const span = Math.max(1e-4, t1 - t0);
+            const t = t0 + Math.max(0, Math.min(1, u)) * span;
+            applyAbsoluteAt(t);
+        },
         clip: idx,
         duration: tr.duration,
         curves: plan.length,

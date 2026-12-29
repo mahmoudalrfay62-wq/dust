@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { pickViewmodelSkin } from './viewmodel-ik.mjs?v293';
-import { initClipPlayback } from './vm-clip.mjs?v293';
+import { initClipPlayback } from './vm-clip.mjs?v294';
 
 const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
 
@@ -29,13 +29,13 @@ let CLIP = null;
 let CLIP_TRIED = false;
 function clipFor() {
     if (CLIP || CLIP_TRIED) return CLIP;
-    CLIP_TRIED = true;
     // OFF BY DEFAULT: what he sees is unchanged unless the flag is passed. The clip is
     // still being framed (the gun deforms because the weapon mesh shares the left arm's
     // bones), so it stays behind ?reloadclip=1 until that is solved.
     try {
         const q = new URLSearchParams(location.search);
         if (q.get('reloadclip') !== '1') return null;
+        window.__clipOwn = q.get('clipown') === '1';
     } catch (e) { return null; }
     try {
         const g = window.DUST && window.DUST.game;
@@ -50,9 +50,10 @@ function clipFor() {
         // the same nodes is exactly what made the old reload read as a still picture.
         try { g._magMesh = null; g._cantOn = false; } catch (e) { }
         CLIP = c;
-        try { console.log('RELOAD CLIP ' + JSON.stringify({ clip: c.clip, dur: +c.duration.toFixed(3), curves: c.curves, missing: c.missing, window: c.window.map(v => +v.toFixed(3)), windowLen: +c.windowLen.toFixed(3), scaleTo15: +(c.windowLen / 1.5).toFixed(3) })); } catch (e) { }
+        CLIP_TRIED = true;
+        try { console.log('RELOAD CLIP ' + JSON.stringify({ clip: c.clip, dur: +c.duration.toFixed(3), curves: c.curves, missing: c.missing, window: c.window.map(v => +v.toFixed(3)), windowLen: +c.windowLen.toFixed(3), scaleTo15: +(c.windowLen / 1.5).toFixed(3), fitRef: c.fit && c.fit.ref, fitD0: c.fit && c.fit.d0.map(v => +v.toFixed(6)), fitDrift: c.fit && +c.fit.drift.toFixed(6), fitRotDriftDeg: c.fit && +(c.fit.rotDrift || 0).toFixed(4), fitEndErr: c.fit && +(c.fit.endErr || 0).toFixed(6), chainLen: c.fit && c.fit.chainLen, aimP: c.fit && c.fit.aimP.map(v => +v.toFixed(4)), a0P: c.fit && c.fit.a0P.map(v => +v.toFixed(4)), a1P: c.fit && c.fit.a1P.map(v => +v.toFixed(4)), dqW: c.fit && +c.fit.dqW.toFixed(5) })); } catch (e) { }
         return CLIP;
-    } catch (e) { return null; }
+    } catch (e) { try { console.log('RELOAD CLIP FAIL ' + (e && e.stack ? String(e.stack).slice(0,700) : String(e))); } catch (e2) { } return null; }
 }
 
 function slerpQ(Q, a, b, t) {
@@ -216,7 +217,44 @@ export function poseAt(poses, u, Q, beats) {
     if (clip) {
         const g = window.DUST && window.DUST.game;
         try { if (g) g._cantOn = false; } catch (e) { }
-        clip.playU(u);
+        // CLIP OWNS THE VIEWMODEL: the clip places the weapon absolutely and the aim
+        // offset is zeroed for the duration, handed back at the end. Guarded so a throw
+        // cannot leave a frozen gun: ownership is dropped on the last frame and on any
+        // exception, and a hard timer releases it regardless.
+        try {
+            if (window.__clipOwn && g && g.vmGroup) {
+                if (u < 0.999) {
+                    clip.setOwnership(true, g.vmGroup);
+                    clip.applyAbsolute(u);
+                    if (!window.__clipTimer) {
+                        window.__clipTimer = setTimeout(function () { try { clip.setOwnership(false, g.vmGroup); } catch (e) { } window.__clipTimer = null; }, 4000);
+                    }
+                } else {
+                    clip.setOwnership(false, g.vmGroup);
+                    if (window.__clipTimer) { clearTimeout(window.__clipTimer); window.__clipTimer = null; }
+                }
+            } else {
+                clip.playU(u);
+                // the procedural hand IK lives in core.mjs and runs AFTER poseAt in the
+                // same frame, so it overwrites the clip's arm (measured: the wrist sits
+                // 0.635 m off rest at u=0, where additive playback is identity). Re-apply
+                // the clip on 'prerender', which fires after every update handler and
+                // before the draw, so the clip has the last word on the arm.
+                window.__clipU = u;
+                if (!window.__clipHook) {
+                    window.__clipHook = true;
+                    try {
+                        g.app.on('prerender', function () {
+                            if (window.__clipU == null) return;
+                            try { clip.playU(window.__clipU); } catch (e) { }
+                        });
+                    } catch (e) { }
+                }
+            }
+        } catch (e) {
+            window.__clipU = null;
+            try { if (g && g.vmGroup) clip.setOwnership(false, g.vmGroup); } catch (e2) { }
+        }
         const arm = g && g._reloadArm;
         if (arm) {
             const out = { shoulder: arm.shoulder.getLocalRotation().clone(), elbow: arm.elbow.getLocalRotation().clone() };
