@@ -1,0 +1,573 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<!-- Telegram's WebView caches far longer than a browser does, and a stale page
+     looks exactly like a broken fix. Nothing here is cacheable. -->
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>DUST</title>
+<style>
+  /* A WebView starts its own pan on a drag unless every layer refuses it, and a
+     pan sends touchcancel to the page: the camera then never sees a move. So the
+     refusal is repeated on html, body, the stage and the canvas, not just body. */
+  html, body { margin: 0; height: 100%; width: 100%; background: #0b0f13; overflow: hidden; font-family: ui-sans-serif, system-ui, sans-serif; touch-action: none; overscroll-behavior: none; -webkit-overflow-scrolling: auto; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #stage, #c { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  #stage { position: fixed; top: 0; left: 0; width: 100%; height: 100%; transform-origin: top left; overflow: hidden; background: #0b0f13; }
+  #c { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+  /* the game renders true landscape: the canvas fills the stage with no
+     quarter-turn transform. A phone held upright gets the turn-your-phone
+     gate below instead of a rotated picture. */
+  #rotate {
+    position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px; text-align: center;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v277') center/cover no-repeat;
+    color: #e7eef7; font: 600 13px ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
+  }
+  #rotate::before { content: ''; position: absolute; inset: 0; background: rgba(6,9,13,.74); }
+  #rotate > * { position: relative; }
+  #rotate .phone {
+    width: 64px; height: 104px; border: 2px solid rgba(255,138,61,.9); border-radius: 10px;
+    animation: turn 1.8s ease-in-out infinite;
+  }
+  #rotate b { color: #ff8a3d; font-size: 15px; letter-spacing: .2em; }
+  body.dust-portrait #rotate { display: flex; }
+  /* nothing in the game may be visible or tappable while the turn gate is up:
+     the controls used to stay laid out for landscape and stayed live */
+  body.dust-portrait #dust-touch, body.dust-portrait #fps-hud, body.dust-portrait #dust-settings, body.dust-portrait #dust-diag-readout { display: none !important; }
+  @keyframes turn { 0%,45% { transform: rotate(0deg) } 70%,100% { transform: rotate(-90deg) } }
+  #boot {
+    position: fixed; inset: 0; display: flex; align-items: stretch;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v277') center/cover no-repeat; color: #e7eef7; z-index: 100;
+    transition: opacity .45s ease; padding: calc(16px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));
+  }
+  /* the art is bright in places, so a wash runs from the left (where the stack
+     sits) out to the right, and a floor vignette keeps the lower text legible */
+  #boot::before {
+    content: ''; position: absolute; inset: 0;
+    background:
+      linear-gradient(100deg, rgba(4,7,11,.94) 0%, rgba(4,7,11,.86) 34%, rgba(4,7,11,.42) 62%, rgba(4,7,11,.30) 100%),
+      linear-gradient(0deg, rgba(4,7,11,.72) 0%, rgba(4,7,11,0) 45%);
+  }
+  #boot .menu { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center;
+    gap: clamp(10px, 3vh, 22px); width: min(100%, 460px); }
+  #boot .title { display: flex; align-items: baseline; gap: 10px; }
+  #boot .title .dust {
+    font-size: clamp(40px, 12vw, 66px); letter-spacing: .30em; font-weight: 800; text-indent: .30em; line-height: 1;
+    background: linear-gradient(180deg, #f2f6fa 0%, #cdd8e3 46%, #8c9aa8 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    text-shadow: 0 4px 26px rgba(0,0,0,.55);
+  }
+  #boot .title .tag { font: 700 10px ui-monospace, monospace; letter-spacing: .26em; color: #ff8a3d; text-transform: uppercase; }
+  #boot .stack { display: flex; flex-direction: column; gap: 7px; margin-top: 4px; }
+  #boot .item {
+    -webkit-appearance: none; appearance: none; text-align: left; cursor: pointer;
+    font: 700 13px ui-monospace, monospace; letter-spacing: .16em; text-transform: uppercase;
+    color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
+    border: 1px solid rgba(200,216,232,.16);
+    background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
+                url('./assets/ui/menu-metal.jpg?v277') center/cover no-repeat;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
+    position: relative; overflow: hidden;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  #boot .item::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: transparent; }
+  #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
+    color: #fff; border-color: rgba(255,138,61,.75);
+    background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
+                url('./assets/ui/menu-metal.jpg?v277') center/cover no-repeat;
+  }
+  #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
+  #boot .item.primary {
+    color: #fff; font-size: 15px; padding: 15px 16px;
+    background: linear-gradient(180deg, rgba(255,138,61,.94) 0%, rgba(206,90,22,.96) 100%);
+    border-color: rgba(255,190,150,.65); box-shadow: 0 10px 26px rgba(255,110,40,.28);
+  }
+  #boot .item.primary:hover, #boot .item.primary:focus-visible { background: linear-gradient(180deg, #ff9c58 0%, #e0661a 100%); }
+  #boot .item.primary::before { background: rgba(255,255,255,.55); }
+  /* Landscape: the menu is composed for a wide screen the way a Call of Duty
+     front end is - the title sits top-left over the art, the stack runs up from
+     the bottom-left corner, and the key legend takes the empty bottom-right.
+     Nothing is stretched: the column keeps its width and the art does the work. */
+  @media (min-aspect-ratio: 1/1) {
+    #boot { align-items: stretch; padding: calc(18px + env(safe-area-inset-top,0px)) calc(20px + env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) calc(22px + env(safe-area-inset-left,0px)); }
+    #boot::before {
+      background:
+        linear-gradient(100deg, rgba(4,7,11,.93) 0%, rgba(4,7,11,.80) 30%, rgba(4,7,11,.34) 58%, rgba(4,7,11,.22) 100%),
+        linear-gradient(0deg, rgba(4,7,11,.80) 0%, rgba(4,7,11,0) 52%);
+    }
+    #boot .menu { width: 100%; max-width: none; justify-content: space-between; gap: 0; }
+    #boot .title { gap: 14px; }
+    #boot .title .dust { font-size: clamp(44px, 6.4vw, 76px); letter-spacing: .26em; text-indent: .26em; }
+    #boot .title .tag { font-size: 11px; letter-spacing: .3em; }
+    #boot .stack { width: min(360px, 42vw); gap: 6px; margin-top: 0; }
+    #boot .item { padding: 10px 13px; font-size: 12.5px; }
+    #boot .item.primary { padding: 13px 15px; font-size: 14px; }
+    /* the legend sits under the rail on the left, never under the profile card:
+       it used to be pinned bottom-right, where the profile now lives */
+    #boot .keys { position: static; text-align: left; margin: 8px 0 0 0; max-width: min(360px, 42vw); font-size: 10px; line-height: 1.6; opacity: .8; }
+  }
+  @media (min-aspect-ratio: 1/1) and (max-height: 460px) {
+    #boot .title .dust { font-size: clamp(38px, 5.6vw, 58px); }
+    #boot .item { padding: 8px 12px; font-size: 12px; }
+    #boot .item.primary { padding: 11px 14px; font-size: 13px; }
+  }
+  /* the front end: the rail of destinations on the left, the player's card on the
+     right, the title above both. Same industrial metal as the rest of the HUD. */
+  #boot .body { display: flex; gap: 14px; align-items: flex-end; justify-content: space-between; }
+  #boot .side { display: flex; flex-direction: column; gap: 7px; width: min(240px, 34vw); }
+  #boot .profile {
+    border: 1px solid rgba(200,216,232,.16); border-radius: 8px; padding: 9px 11px;
+    background: linear-gradient(180deg, rgba(22,30,40,.86) 0%, rgba(11,16,22,.9) 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+  }
+  #boot .pname { font: 800 13px ui-monospace, monospace; letter-spacing: .22em; color: #f2f7fc; }
+  #boot .pstats { display: flex; gap: 14px; margin-top: 6px; }
+  #boot .pstats span { font: 600 9px ui-monospace, monospace; letter-spacing: .16em; color: #8fa4b6; text-transform: uppercase; }
+  #boot .pstats b { display: block; font-size: 15px; letter-spacing: .04em; color: #ffb37a; margin-bottom: 1px; }
+  #boot .item .val { float: right; color: #ffb37a; letter-spacing: .12em; }
+  #boot .item .soon { float: right; font-size: 9px; letter-spacing: .16em; color: #7d8fa0; }
+  #boot .item[aria-disabled="true"] { opacity: .55; cursor: default; }
+  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v277') center/cover no-repeat; }
+  #boot .item[aria-disabled="true"]:hover::before { background: transparent; }
+  @media (min-aspect-ratio: 1/1) and (max-height: 460px) {
+    #boot .body { gap: 12px; }
+    #boot .side { width: min(230px, 33vw); }
+    #boot .profile { padding: 7px 9px; }
+    #boot .pstats b { font-size: 13px; }
+  }
+  #boot .keys { font: 11px ui-monospace, monospace; color: #93a6b8; line-height: 1.8; margin-top: 6px; }
+  #boot .keys b { color: #ff8a3d; font-weight: 600; }
+  #boot .go { display: none; }
+  @keyframes pulse { 0%,100% { opacity: .45 } 50% { opacity: 1 } }
+  #boot.hidden { opacity: 0; pointer-events: none; }
+  /* the in-game toggles are redundant while the menu is up: the menu has its own
+     items for them, and they were floating over the art */
+  #boot:not(.hidden) ~ #view-toggle, #boot:not(.hidden) ~ #touch-toggle { opacity: 0; pointer-events: none; }
+  /* on a phone the eye disc is the view control and the gear disc opens settings:
+     the boxed text chips would be the only hard-edged, labelled shapes on screen */
+  body.dust-touch-on #view-toggle, body.dust-touch-on #touch-toggle { display: none; }
+  /* the collision grid is built on the main thread and freezes JS for a moment
+     at LOADING 0%; this dot is a compositor animation, so it keeps moving */
+  #load::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: #ff8a3d; animation: loadPulse 1s ease-in-out infinite; }
+  @keyframes loadPulse { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
+  #err { position: fixed; left: 12px; bottom: 12px; color: #ff6b6b; font: 12px ui-monospace, monospace; z-index: 200; white-space: pre; }
+  #touch-toggle {
+    position: fixed; z-index: 130; right: calc(10px + env(safe-area-inset-right,0px)); top: calc(10px + env(safe-area-inset-top,0px));
+    transform: none;
+    padding: 7px 11px; border-radius: 8px; font: 600 11px ui-monospace, monospace; letter-spacing: .1em;
+    color: #cfe0f0; background: rgba(14,20,28,.62); border: 1px solid rgba(150,180,210,.45); cursor: pointer;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  #touch-toggle.on { color: #0b0f13; background: #ff8a3d; border-color: #ff8a3d; }
+  #view-toggle {
+    position: fixed; z-index: 130; right: calc(10px + env(safe-area-inset-right,0px)); top: calc(48px + env(safe-area-inset-top,0px));
+    padding: 7px 11px; border-radius: 8px; font: 600 11px ui-monospace, monospace; letter-spacing: .1em;
+    color: #cfe0f0; background: rgba(14,20,28,.62); border: 1px solid rgba(150,180,210,.45); cursor: pointer;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  #view-toggle.third { color: #0b0f13; background: #ff8a3d; border-color: #ff8a3d; }
+  #test-hit {
+    position: fixed; z-index: 130; right: calc(10px + env(safe-area-inset-right,0px)); top: calc(86px + env(safe-area-inset-top,0px));
+    padding: 7px 11px; border-radius: 8px; font: 600 11px ui-monospace, monospace; letter-spacing: .1em;
+    color: #cfe0f0; background: rgba(14,20,28,.62); border: 1px solid rgba(150,180,210,.45); cursor: pointer;
+    -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  #load {
+    position: fixed; z-index: 140; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom,0px)); transform: translateX(-50%);
+    font: 600 10px ui-monospace, monospace; letter-spacing: .22em; color: rgba(214,232,246,.85);
+    background: none; border: none; padding: 0;
+    text-shadow: 0 1px 3px rgba(0,0,0,.9); pointer-events: none; transition: opacity .4s;
+  }
+  #load.hide { opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="c"></canvas>
+<div id="boot">
+  <div class="menu">
+    <div class="title"><span class="dust">DUST</span><span class="tag">vertical slice</span></div>
+    <div class="body">
+      <div class="stack">
+        <button class="item primary" id="m-play">Play</button>
+        <button class="item" id="m-loadout"><span>Loadout</span><span class="val" id="m-loadout-val">M4</span></button>
+        <button class="item" id="m-settings"><span>Settings</span></button>
+        <button class="item" id="m-online" aria-disabled="true"><span>Online</span><span class="soon">coming soon</span></button>
+      </div>
+      <div class="side">
+        <div class="profile">
+          <div class="pname" id="p-name">MAHMOUD</div>
+          <div class="pstats">
+            <span><b id="p-kills">0</b>kills</span>
+            <span><b id="p-deaths">0</b>deaths</span>
+            <span><b id="p-best">0</b>best</span>
+          </div>
+        </div>
+        <button class="item" id="m-controls">Controls</button>
+      </div>
+    </div>
+    <div class="keys" id="m-keys">
+      <b>WASD</b> move &nbsp; <b>SHIFT</b> sprint &nbsp; <b>C</b> slide &nbsp; <b>X</b> crouch / prone &nbsp; <b>SPACE</b> jump<br>
+      <b>RMB</b> aim &nbsp; <b>LMB</b> fire &nbsp; <b>R</b> reload &nbsp; <b>V</b> view
+    </div>
+  </div>
+</div>
+<div id="rotate"><div class="phone"></div><b>Turn your phone</b><div>the game plays in landscape</div></div>
+<div id="touch-toggle">TOUCH</div>
+<div id="view-toggle">VIEW 1ST</div>
+
+<div id="load">LOADING</div>
+<div id="err"></div>
+
+<script type="importmap">
+{ "imports": { "playcanvas": "./pc.mjs" } }
+</script>
+<script type="module">
+import { initSettings } from './settings.mjs?v277';
+import { initOnline } from './online.mjs?v277';
+import * as pc from 'playcanvas';
+import { Game } from './core.mjs?v285';
+import { PlayerMovement } from './player-movement.mjs?v282';
+import { Weapon } from './gun.mjs?v277';
+import { isTouchDevice } from './touch.mjs?v277';
+
+const errBox = document.getElementById('err');
+window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
+window.addEventListener('unhandledrejection', (e) => {
+  // a refused pointer lock is normal (touch, no user gesture) and is not a bug
+  const msg = String((e.reason && e.reason.message) || e.reason || '');
+  if (/pointer ?lock/i.test(msg)) { e.preventDefault && e.preventDefault(); return; }
+  errBox.textContent = 'error: ' + msg;
+});
+
+const canvas = document.getElementById('c');
+const app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true, alpha: false } });
+app.setCanvasFillMode(pc.FILLMODE_NONE);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.graphicsDevice.maxPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+
+app.scripts.add(Game);
+app.scripts.add(PlayerMovement);
+app.scripts.add(Weapon);
+
+const root = new pc.Entity('Root');
+app.root.addChild(root);
+root.addComponent('script');
+const game = root.script.create(Game);
+window.DUST = { app, game };
+try { initSettings(game); } catch (e) { console.error('settings', e); }
+// ONLINE: host or join, peer to peer. The panel lives in online.mjs; this only
+// hands it the game so it can pause the match while it is open.
+try { window.DUST_ONLINE = initOnline(game); } catch (e) { console.error('online', e); }
+
+app.start();
+
+// The build is CPU-bound and the map is heavy. While the title card is up the
+// canvas is hidden behind it anyway, so rendering is paused: on a software
+// renderer a single frame costs over a second and the loader's fetch and build
+// callbacks sat behind those frames, which is where the load time went.
+app.autoRender = false;
+app.renderNextFrame = true;
+
+// drop the title card once the first frames are on screen and lock the mouse on click
+const boot = document.getElementById('boot');
+let hidden = false;
+let wantPlay = false;
+const tryHide = () => {
+  if (!wantPlay || hidden) return;
+  // the map's spawn scan takes seconds on a phone: keep the card up until the
+  // world is actually there, instead of dropping him into an empty yard
+  if (window.DUST && window.DUST.game && !window.DUST.game.mapReady) {
+    const el = document.getElementById('load');
+    if (el) el.textContent = 'BUILDING MAP';
+    return;
+  }
+  hidden = true; app.autoRender = true; console.log('tl hide', Math.round(performance.now()), 'frame', window.DUST && window.DUST.game && window.DUST.game.app ? window.DUST.game.app.frame : -1); boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+  // he only starts playing now, so the bots' quiet beat starts now too
+  if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
+  if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
+};
+const hide = () => { if (!wantPlay) console.log('tl tap', Math.round(performance.now())); wantPlay = true; tryHide(); };
+setInterval(() => { if (!hidden) tryHide(); }, 200);
+// safety net: the card must never trap him if the map somehow never reports ready
+setTimeout(() => {
+  if (hidden || !wantPlay) return;
+  hidden = true; app.autoRender = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+  if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
+  if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
+}, 60000);
+const touch = isTouchDevice();
+if (touch) {
+  const keys = boot.querySelector('.keys');
+  if (keys) keys.innerHTML = '<b>LEFT STICK</b> move, push to the rim to sprint<br><b>RIGHT SIDE</b> drag to look<br><b>STANCE</b> slide while sprinting, crouch and prone<br><b>FIRE</b> shoot &nbsp; <b>AIM</b> aim down sights';
+}
+const toggleBtn = document.getElementById('touch-toggle');
+// a phone has no alternative input, so a control that turns the touch layer off
+// is a trap: it is not shown there at all
+if (isTouchDevice()) toggleBtn.style.display = 'none';
+
+const syncTouchBtn = () => {
+  const on = !!(game && game.touch);
+  toggleBtn.classList.toggle('on', on);
+  toggleBtn.textContent = on ? 'TOUCH ON' : 'TOUCH OFF';
+};
+
+// The game renders true landscape now. A phone held upright gets a gate asking
+// him to turn it rather than a picture turned on its side: a rotated canvas put
+// the world, the menu and every button a quarter turn away from his thumb.
+// A single bad reading used to raise the gate and never bring it down: one
+// transient size during the fullscreen and orientation-lock transitions on the
+// first tap put body.dust-portrait on over a live landscape match, paused it and
+// left it there. So the reading has to be real and it has to persist.
+const wantPortrait = () => {
+  const w = window.innerWidth, h = window.innerHeight;
+  if (w < 200 || h < 200) return false;      // mid-transition garbage, not a phone held upright
+  return h - w >= 80;                        // a real ratio: a 3 px dip is not a portrait phone
+};
+const applyOrientation = (on) => {
+  document.body.classList[on ? 'add' : 'remove']('dust-portrait');
+  // the match holds still behind the turn gate: he flips the phone upright to read
+  // a message and must not come back to a death he never saw
+  try { if (game && game.setPaused) game.setPaused(on); } catch (e) { }
+  try { app.resizeCanvas(); } catch (e) { }
+};
+let orientT = null;
+const syncOrientation = () => {
+  const want = wantPortrait();
+  const cur = document.body.classList.contains('dust-portrait');
+  if (want === cur) { if (orientT) { clearTimeout(orientT); orientT = null; } try { const g = window.DUST && window.DUST.game; if (g && g.requestResize) g.requestResize(); else app.resizeCanvas(); } catch (e) { } return; }
+  if (orientT) clearTimeout(orientT);
+  // 280 ms: a transient reading cannot flip the match, a real rotation still feels instant
+  orientT = setTimeout(() => { orientT = null; applyOrientation(wantPortrait()); }, 280);
+};
+window.addEventListener('resize', syncOrientation);
+window.addEventListener('orientationchange', () => setTimeout(syncOrientation, 220));
+if (window.visualViewport) window.visualViewport.addEventListener('resize', syncOrientation);
+// and the gate itself is a button: a tap re-runs the check right away, so he can
+// never be stranded behind it
+const rotateEl = document.getElementById('rotate');
+if (rotateEl) rotateEl.addEventListener('click', () => { if (orientT) { clearTimeout(orientT); orientT = null; } applyOrientation(wantPortrait()); });
+syncOrientation();
+setTimeout(syncOrientation, 300);
+setTimeout(syncTouchBtn, 400);
+
+// one gesture: fullscreen, so the browser chrome stops eating the screen
+let asked = false;
+const goFullscreen = async () => {
+  if (!touch || asked) return;
+  asked = true;
+  try {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+    // fullscreen is the only context where a phone lets the page pick its own
+    // orientation, so ask for landscape right after it
+    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
+  } catch (e) { /* refused, the page still works */ }
+  syncOrientation();
+  setTimeout(syncOrientation, 400);
+};
+
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.closest && e.target.closest('#view-toggle, #touch-toggle')) return;
+  // the front end's own buttons are destinations, not a "tap to play": clicking
+  // LOADOUT or SETTINGS used to start the match on top of them
+  if (e.target && e.target.closest && e.target.closest('#boot .item') && !e.target.closest('#m-play')) return;
+  hide();
+  goFullscreen();
+  if (!touch && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+    // rejected locks are expected without a real user gesture; swallow them so
+    // they never reach the on-screen error line
+    try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* ignore */ }
+  }
+}, true);
+// a tap anywhere used to start the match, which meant tapping LOADOUT or SETTINGS
+// dropped him straight into a game. Only the background or PLAY starts now.
+document.addEventListener('touchend', (e) => {
+  const t = e.target;
+  if (t && t.closest && t.closest('#boot .item')) return;
+  hide(); goFullscreen();
+}, true);
+
+// V switches between the first-person weapon and the character behind him
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'v' || e.key === 'V') { if (game && game.toggleView) game.toggleView(); }
+  // debug: fire at the nearest target without needing pointer lock
+  if (e.key === 'k' || e.key === 'K') { if (game && game.debugFireAtTarget) game.debugFireAtTarget(); }
+});
+
+toggleBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  hide();
+  goFullscreen();
+  if (touch) {
+    // on a phone there is no other input: this button only ever turns the
+    // controls ON. It used to toggle them off, and a stray touch would remount
+    // the layer only for the click to tear it down again, leaving him stuck.
+    if (game && game.enableTouch) game.enableTouch();
+  } else if (game && game.toggleTouch) {
+    game.toggleTouch();
+  }
+  setTimeout(syncTouchBtn, 120);
+}, true);
+const viewBtn = document.getElementById('view-toggle');
+const syncViewBtn = () => {
+  const third = !!(game && game.viewMode === 'third');
+  viewBtn.classList.toggle('third', third);
+  viewBtn.textContent = third ? 'VIEW 3RD' : 'VIEW 1ST';
+};
+// TEST HIT is gone from the screen: it is a debug control, and the K key still
+// runs the same hit path for our own checks
+
+viewBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (game && game.toggleView) game.toggleView();
+  setTimeout(syncViewBtn, 60);
+}, true);
+setInterval(syncViewBtn, 500);
+
+// ---- the front end: loadout, profile and the reserved online slot ----------
+// the gun he starts with, persisted, and actually applied when the match starts
+const LOADOUT_KEY = 'dust-loadout';
+const WEAPON_ORDER = ['M4', 'AX-50', 'G19'];
+const loadoutIndex = () => {
+  try { const v = localStorage.getItem(LOADOUT_KEY); const i = WEAPON_ORDER.indexOf(v); return i >= 0 ? i : 0; } catch (e) { return 0; }
+};
+const setLoadout = (i) => {
+  const idx = ((i % WEAPON_ORDER.length) + WEAPON_ORDER.length) % WEAPON_ORDER.length;
+  try { localStorage.setItem(LOADOUT_KEY, WEAPON_ORDER[idx]); } catch (e) { }
+  const el = document.getElementById('m-loadout-val');
+  if (el) el.textContent = WEAPON_ORDER[idx];
+  if (game && game.wp && game.wp.applyWeapon) { try { game.wp.applyWeapon(idx, true); } catch (e) { } }
+  return idx;
+};
+// his record, pulled from the game and kept across reloads
+const PROFILE_KEY = 'dust-profile';
+const readProfile = () => {
+  try { return Object.assign({ name: 'MAHMOUD', kills: 0, deaths: 0, best: 0 }, JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}')); }
+  catch (e) { return { name: 'MAHMOUD', kills: 0, deaths: 0, best: 0 }; }
+};
+const writeProfile = (p) => { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch (e) { } };
+// Lifetime totals: kills and deaths add up across every session. Best is a record,
+// not a running total, so it keeps its max. The trap is that the menu repaints and
+// this is the only writer, so the session counters are banked once against a
+// baseline that moves forward: a repaint with nothing played adds nothing.
+let _banked = { kills: 0, deaths: 0 };
+const paintProfile = () => {
+  const p = readProfile();
+  const g = window.DUST && window.DUST.game;
+  const sk = g ? (g.kills || 0) : 0, sd = g ? (g.deaths || 0) : 0;
+  const addK = Math.max(0, sk - _banked.kills), addD = Math.max(0, sd - _banked.deaths);
+  _banked.kills = sk; _banked.deaths = sd;
+  const kills = (p.kills || 0) + addK;
+  const deaths = (p.deaths || 0) + addD;
+  const best = Math.max(p.best || 0, g ? (g.bestScore || g.score || 0) : 0);
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
+  set('p-kills', kills); set('p-deaths', deaths); set('p-best', best);
+  const n = document.getElementById('p-name'); if (n) n.textContent = p.name;
+  writeProfile({ name: p.name, kills, deaths, best });
+};
+window.DUST_PROFILE = { paint: paintProfile, read: readProfile };
+const mLoadout = document.getElementById('m-loadout');
+if (mLoadout) {
+  document.getElementById('m-loadout-val').textContent = WEAPON_ORDER[loadoutIndex()];
+  mLoadout.addEventListener('click', (e) => { e.stopPropagation(); setLoadout(loadoutIndex() + 1); });
+}
+// ONLINE is live now: it opens the host/join panel
+const mOnline = document.getElementById('m-online');
+if (mOnline) {
+  mOnline.removeAttribute('aria-disabled');
+  const soon = mOnline.querySelector('.soon');
+  if (soon) soon.remove();
+  mOnline.addEventListener('click', (e) => {
+    e.stopPropagation();
+    try { if (window.DUST_ONLINE) window.DUST_ONLINE.open(); } catch (err) { }
+  });
+}
+paintProfile();
+setInterval(paintProfile, 1500);
+setTimeout(() => { try { setLoadout(loadoutIndex()); } catch (e) { } }, 600);
+
+// settings: the menu item and the gear disc both open the same panel
+const mSettings = document.getElementById('m-settings');
+if (mSettings) mSettings.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (window.DUST_SETTINGS) window.DUST_SETTINGS.open();
+});
+window.DUST_OPEN_SETTINGS = (cat) => { if (window.DUST_SETTINGS) window.DUST_SETTINGS.open(cat); };
+
+// In an in-app browser a tap on a HUD button does not always become a click,
+// and this one has to work on his phone. Fire the action from touchend itself
+// and cancel the synthetic click so it cannot fire twice.
+for (const id of ['view-toggle', 'touch-toggle']) {
+  const el = document.getElementById(id);
+  if (!el) continue;
+  el.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    el.click();
+  }, { passive: false });
+}
+
+// ---------------------------------------------------------------- main menu
+// CoD's front end: one stack, one primary action, everything else secondary.
+// Every item is wired to a control that already exists, so nothing here is a
+// button that does not do something.
+const mPlay = document.getElementById('m-play');
+const mView = document.getElementById('m-view');
+const mTouch = document.getElementById('m-touch');
+const mControls = document.getElementById('m-controls');
+if (mControls) mControls.addEventListener('click', (e) => {
+  e.stopPropagation();
+  e.preventDefault();
+  if (window.DUST_OPEN_SETTINGS) window.DUST_OPEN_SETTINGS('controls');
+});
+const mKeys = document.getElementById('m-keys');
+
+const syncMenu = () => {
+  const g = window.DUST && window.DUST.game;
+  if (mView) mView.textContent = 'View: ' + ((g && g.viewMode === 'third') ? 'Third person' : 'First person');
+  if (mTouch) mTouch.textContent = 'Touch controls: ' + ((g && g.touch) ? 'On' : 'Off');
+  if (mTouch) mTouch.style.display = isTouchDevice() ? 'none' : '';
+  if (mControls) mControls.style.display = isTouchDevice() ? '' : 'none';
+};
+const stop = (el, fn) => {
+  if (!el) return;
+  el.addEventListener('click', (e) => { e.stopPropagation(); fn(); syncMenu(); });
+  el.addEventListener('touchend', (e) => { e.stopPropagation(); e.preventDefault(); fn(); syncMenu(); }, { passive: false });
+};
+stop(mPlay, () => { hide(); goFullscreen(); });
+stop(mView, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); });
+stop(mTouch, () => { const el = document.getElementById('touch-toggle'); if (el) el.click(); });
+// CONTROLS used to be wired to the touch toggle, which on a phone only enabled
+// touch and launched the match. It now opens the settings panel on CONTROLS. Removed.
+setTimeout(syncMenu, 500);
+setTimeout(syncMenu, 1500);
+
+const loadEl = document.getElementById('load');
+const loadTick = setInterval(() => {
+  try {
+    const list = app.assets.list();
+    const total = list.length || 1;
+    const done = list.filter((a) => a.loaded).length;
+    // the map counts too: READY used to appear while the world was still being
+    // built and the card sat there for another ten seconds looking stuck
+    const ready = !!(game && game.character && game.viewmodelEntity && game.mapReady);
+    if (ready) {
+      loadEl.textContent = 'READY';
+      clearInterval(loadTick);
+      setTimeout(() => loadEl.classList.add('hide'), 500);
+      return;
+    }
+    loadEl.textContent = 'LOADING ' + Math.min(99, Math.round((done / total) * 100)) + '%';
+  } catch (err) { /* the loader must never break the page */ }
+}, 250);
+
+// the old card had a '#go' line; the menu's PLAY button replaced it, so this
+// label update is gone with it (it threw once the element was removed)
+// the card waits for his tap: it used to dismiss itself after 12 s, which let
+// him load into a fight without ever having seen the controls
+</script>
+</body>
+</html>
