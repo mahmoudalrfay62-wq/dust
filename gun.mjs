@@ -403,7 +403,16 @@ export class Weapon extends Script {
 
     tryFire() {
         // the weapon is still coming up out of a sprint: no shot yet
-        if (this.sprintOutT > 0) return;
+        // FIRING CANCELS SPRINT, it does not get refused by it. Before this the trigger
+        // did nothing at all while sprinting - he told us plainly that he has to stop to
+        // shoot. Now the sprint drops, the weapon comes up, and if he is still holding the
+        // trigger when it does, the shot goes by itself.
+        if (this.sprintOutT > 0) {
+            const mv0 = this.movement;
+            if (mv0 && mv0.cancelSprint) { try { mv0.cancelSprint(0.30); } catch (e) { } }
+            this._fireHeld = true;
+            return;
+        }
         if (this.swapT > 0) return;                     // the weapon is down
         if (this.cooldown > 0 || this.reloading) return;
         if (this.ammo <= 0) { this.reload(); return; }
@@ -780,6 +789,10 @@ export class Weapon extends Script {
         if (window.DUST && window.DUST.game && window.DUST.game.paused) return;
         this.cooldown = Math.max(0, this.cooldown - dt);
         if (this.bloomOn) this.bloom = Math.max(0, this.bloom - this.bloomRecover * dt);
+        if (this._fireHeld) {
+            if (!this.firing) this._fireHeld = false;
+            else if (this.sprintOutT <= 0) { this._fireHeld = false; this.tryFire(); }
+        }
         if (this.firing) this.tryFire();
 
         // flash decay
@@ -865,8 +878,15 @@ export class Weapon extends Script {
         this.lagYaw += (yawTarget - this.lagYaw) * lagK;
         this.lagPitch += (pitchTarget - this.lagPitch) * lagK;
         const lagMul = ads ? 0.35 : 1;
-        const bobX = Math.cos(this.bobT * 2) * bobAmp;
-        const bobY = Math.sin(this.bobT * 4) * bobAmp * 0.75;
+        // THE WEAPON CARRIES THE BOB, NOT THE VIEW. Measured in the reference: 2.0 deg
+        // vertical at 1.0 Hz and 0.9 deg lateral at 3.3 Hz, in the weapon's own frame -
+        // roughly twice the camera's vertical amplitude. The old bob ran at 4x the base
+        // rate with about 1 mm of travel, which is why it was invisible.
+        const bobMove = (grounded ? Math.min(speed / 6.9, 1) : 0) * (ads ? 0.35 : 1);
+        const bobPitchDeg = Math.sin(this.bobT) * 1.0 * bobMove;          // 2.0 deg peak to peak
+        const bobYawDeg = Math.cos(this.bobT * 3) * 0.45 * bobMove;       // 0.9 deg peak to peak at 3x
+        const bobX = Math.cos(this.bobT * 3) * 0.004 * bobMove;
+        const bobY = Math.sin(this.bobT) * 0.008 * bobMove;               // 1.6 cm peak to peak
         // idle sway stays, but only just: a completely frozen gun reads as a still
         const swayX = Math.sin(this.swayT * 0.85) * (ads ? 0.0004 : 0.0009);
         const swayY = Math.cos(this.swayT * 0.62) * (ads ? 0.0003 : 0.0007);
@@ -891,8 +911,8 @@ export class Weapon extends Script {
             p.z + (tz - p.z) * k
         );
         this.vm.setLocalEulerAngles(
-            r.x + ((rot.x - kick * 0.20 - this.lagPitch * 0.18 * lagMul) - r.x) * k,
-            r.y + ((rot.y + bobX * 0.6 + this.lagYaw * 0.22 * lagMul) - r.y) * k,
+            r.x + ((rot.x + bobPitchDeg - kick * 0.20 - this.lagPitch * 0.18 * lagMul) - r.x) * k,
+            r.y + ((rot.y + bobYawDeg + this.lagYaw * 0.22 * lagMul) - r.y) * k,
             r.z + ((rot.z + bobX * 0.8 + 30 * dip + this.lagYaw * 0.12 * lagMul + (this.kickRoll || 0) * kick) - r.z) * k
         );
     }

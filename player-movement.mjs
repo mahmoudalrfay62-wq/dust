@@ -17,7 +17,7 @@ export class PlayerMovement extends Script {
     // speed through a slide than the old numbers did
     walkSpeed = 5.0;
     /** @attribute */
-    sprintSpeed = 6.5;
+    sprintSpeed = 6.9;                 // measured spec: 6.9 against a 5.0 walk (ratio 1.38)
     /** @attribute */
     slideBurstSpeed = 10.6;
     /** @attribute */
@@ -128,7 +128,15 @@ export class PlayerMovement extends Script {
         this.state = 'idle';
         this.ads = false;
         this.sprintHeld = false;
+        this._noSprintT = 0;                 // firing drops the sprint for this long
         this.tilt = 0;
+        // CAMERA BOB AND THE MOVEMENT SHAKES. Measured from the reference footage:
+        // 0.97 deg peak to peak vertical at 3.53 Hz and 1.6 deg lateral at 1.76 Hz.
+        // Amplitudes here are half those, because they are amplitudes, not peak to peak.
+        this.bobPhase = 0;
+        this.camBobP = 0;
+        this.camBobY = 0;
+        this._shakes = [];
         this.lean = 0;
         this.kick = 0;
         this.kickYaw = 0;
@@ -231,6 +239,16 @@ export class PlayerMovement extends Script {
 
     setColliders(list) { this.colliders = list; }
 
+    // a one-shot camera shake: amp in degrees, dur in ms. PROPOSED values from the
+    // movement spec for jump and landing; measured bob is separate and continuous.
+    shake(amp, dur, ampY) {
+        this._shakes = this._shakes || [];
+        this._shakes.push({ amp: amp, dur: dur || 120, ampY: ampY || 0, t0: performance.now() });
+    }
+
+    // called by the weapon when the trigger is pulled mid-sprint
+    cancelSprint(t) { this._noSprintT = t || 0.30; }
+
     get isSprinting() { return this.sprintHeld && this.state !== 'slide' && this.onGround && this.speed > this.walkSpeed * 1.05; }
     get isSliding() { return this.slideT > 0; }
     get stance() {
@@ -285,6 +303,7 @@ export class PlayerMovement extends Script {
         if (this.slideT > 0) this.endSlide(true);                        // jump cancel
         this.vel.y = this.jumpVelocity;
         this.onGround = false;
+        this.shake(-1.2, 80);            // PROPOSED: take-off kick, 1.2 deg down over 80 ms
         this.state = 'air';
     }
 
@@ -305,7 +324,10 @@ export class PlayerMovement extends Script {
         dt = Math.min(dt, 0.05);
         this.time += dt;
         // you cannot sprint crouched or prone: the stance owns the speed
-        const sprint = (!!(this.keys[K.SHIFT]) || this.touchSprint) && this.stanceLevel === 0;
+        // FIRING CANCELS SPRINT. Pulling the trigger drops the sprint for a moment, so a
+        // player never has to stop moving to shoot - the standard phone-shooter behaviour.
+        if (this._noSprintT > 0) this._noSprintT = Math.max(0, this._noSprintT - (typeof dt === 'number' ? dt : 0.016));
+        const sprint = (!!(this.keys[K.SHIFT]) || this.touchSprint) && this.stanceLevel === 0 && !(this._noSprintT > 0);
         this.sprintHeld = sprint;
 
         // wish direction in yaw space
@@ -400,6 +422,7 @@ export class PlayerMovement extends Script {
             const ground = this.voxel.floorAt(nx, pos.y + 0.6, nz, 4);
             if (this.vel.y <= 0 && isFinite(ground) && ny <= ground + 0.02) {
                 ny = ground;
+                if (!this.onGround && this.vel.y < -2.5) this.shake(-2.4, 150);   // PROPOSED: landing dip
                 this.vel.y = 0;
                 if (!this.onGround) this.state = 'ground';
                 this.onGround = true;
@@ -493,6 +516,32 @@ export class PlayerMovement extends Script {
             }
         }
 
+        // THE CAMERA MOVES WITH THE LEGS. It did not before: the weapon bobbed and the
+        // body bobbed, but nothing wrote a camera bob, which is why movement read as
+        // dead. Two sines, two axes, and the cost is four multiplies a frame - it is
+        // computed here, once, next to the one place the camera is turned.
+        const spd = Math.min(1, (this.speed || 0) / 6.9);
+        const groundedNow = this.onGround ? 1 : 0;
+        const moveAmt = spd * groundedNow;
+        const blendNow = this.sprintBlend || 0;
+        this.bobPhase += (dt > 0 ? dt : 0.016) * Math.PI * 2 * 3.53;
+        const bobScale = moveAmt * (0.35 + 0.65 * blendNow) * (this.ads ? 0.35 : 1);
+        this.camBobP = Math.sin(this.bobPhase) * 0.485 * bobScale;
+        this.camBobY = Math.sin(this.bobPhase * 0.5) * 0.80 * bobScale;
+        // one-shot shakes: jump, landing, crouch, stand. A bump that starts and ends at
+        // zero, so nothing can leave the view tilted when it expires.
+        let shakeP = 0, shakeY = 0;
+        if (this._shakes.length) {
+            const nowS = performance.now();
+            this._shakes = this._shakes.filter((k) => nowS - k.t0 < k.dur);
+            for (const k of this._shakes) {
+                const p = Math.min(1, Math.max(0, (nowS - k.t0) / k.dur));
+                const bump = Math.sin(Math.PI * p);
+                shakeP += k.amp * bump;
+                shakeY += (k.ampY || 0) * bump;
+            }
+        }
+
         if (this.camera) {
             this.camera.setLocalPosition(0, this.eye, 0);
             // setEulerAngles takes DEGREES in this build. We hold pitch, yaw and
@@ -531,7 +580,9 @@ export class PlayerMovement extends Script {
                 console.warn('pitch guard: pitch=' + (pitchOut * R2D).toFixed(2) + ' rigPitch=' + rigPitch.toFixed(2) + ' total=' + totalPitch.toFixed(2));
             }
             if (Math.abs(totalPitch) < 80) this._pitchWarn = false;
-            this.camera.setEulerAngles(totalPitch, (this.yaw + this.kickYaw) * R2D, tiltOut * R2D);
+            this.camera.setEulerAngles(totalPitch + this.camBobP + shakeP,
+                (this.yaw + this.kickYaw) * R2D + this.camBobY + shakeY,
+                tiltOut * R2D);
             const cam = this.camera.camera;
             if (cam) {
                 // the FOV widen rides the same blend, so the picture opens as the speed
