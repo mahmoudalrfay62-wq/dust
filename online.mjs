@@ -116,19 +116,29 @@ export function initOnline(game) {
     $('on-host-tab').addEventListener('click', () => show(true));
     $('on-join-tab').addEventListener('click', () => show(false));
 
+    // NOTHING MAY FAIL SILENTLY. A request that never answers used to leave WORKING…
+    // on the button until it quietly reset itself, with no code, no error and no log:
+    // from the player's seat the invite simply did not happen. Every async control now
+    // has a clock on it and says what happened.
+    const withTimeout = (promise, ms, what) => Promise.race([
+        promise,
+        new Promise((_, rej) => setTimeout(() => rej(new Error('no answer from the relay after ' + Math.round(ms / 1000) + ' s (' + what + ')')), ms))
+    ]);
     $('on-make').addEventListener('click', async (e) => {
         ack(e.currentTarget, 'WORKING…', 'CREATE INVITE');
         setState('gathering the invite…');
         clearTimeout(connectTimer);
         try {
-            const link = await net.host($('on-host-name').value.trim() || 'player 1');
+            const link = await withTimeout(net.host($('on-host-name').value.trim() || 'player 1'), 8000, 'create invite');
+            if (!link) { setState('the relay returned no link — invites are not available yet', 'bad'); return; }
             $('on-link').value = link;
             setState('invite ready — send the link, then paste their reply code below');
         } catch (e) { setState('failed — ' + (e.message || 'could not make an invite') + '. Press RETRY.', 'bad'); }
     });
-    $('on-accept').addEventListener('click', async () => {
+    $('on-accept').addEventListener('click', async (e) => {
+        ack(e.currentTarget, 'CONNECTING…', 'CONNECT');
         armTimeout(12000);
-        try { await net.acceptAnswer($('on-reply').value); setState('connecting…'); }
+        try { await withTimeout(net.acceptAnswer($('on-reply').value), 8000, 'connect'); setState('connecting…'); }
         catch (e) { setState('failed — ' + (e.message || 'bad reply code') + '. Press RETRY.', 'bad'); }
     });
     $('on-join-go').addEventListener('click', async (e) => {
@@ -136,7 +146,8 @@ export function initOnline(game) {
         setState('answering the invite…');
         armTimeout(60000);
         try {
-            const code = await net.join($('on-invite').value, $('on-join-name').value.trim() || 'player 2');
+            const code = await withTimeout(net.join($('on-invite').value, $('on-join-name').value.trim() || 'player 2'), 8000, 'join');
+            if (!code) { setState('the relay returned no reply code — joining is not available yet', 'bad'); return; }
             $('on-answer').value = code;
             setState('reply ready — send that code back to the host');
         } catch (e) { setState('failed — ' + (e.message || 'could not read that invite') + '. Press RETRY.', 'bad'); }
@@ -164,6 +175,8 @@ export function initOnline(game) {
     const why = $('on-mic-why');
     if (!Net.micAvailable()) {
         micBtn.disabled = true;
+        // the label has to say what it is, not sit there reading MIC OFF as if it worked
+        micBtn.textContent = 'MIC NOT AVAILABLE';
         why.textContent = 'this browser will not give a web page the microphone — the game plays fine without voice';
     } else {
         micBtn.addEventListener('click', async () => {
@@ -195,7 +208,12 @@ export function initOnline(game) {
         try { if (game && game.setPeerMuted) game.setPeerMuted(muted); } catch (e) { }
     });
 
-    $('on-retry').addEventListener('click', () => { net.close(); setState('not connected', ''); });
+    $('on-retry').addEventListener('click', (e) => {
+        ack(e.currentTarget, 'CLOSING…', 'RETRY');
+        setState('closing the connection…', '');
+        try { net.close(); } catch (err) { }
+        setState('not connected', '');
+    });
     const close = () => { el.style.display = 'none'; if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
     $('on-close').addEventListener('click', close);
     const open = () => {
