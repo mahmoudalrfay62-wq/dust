@@ -2605,16 +2605,23 @@ export class Game extends Script {
             // in a pure strafe the legs keep 40 percent of the fore-aft swing: a full
             // 34 degree stride while the body slides sideways is the moonwalk read
             const strafeLeg = 1 - 0.6 * Math.abs(this._strafeK || 0);
+            // GAIT: 0 at a walk, 1 at a run. The stick's magnitude now sets the speed, so
+            // the stride and the arm swing have to change with it or a slow walk reads as
+            // the same animation played slower. Amplitudes grow with the gait; the cadence
+            // already comes from speed through WALK_RAD_PER_M.
+            const gait = Math.min(1, Math.max(0, (speed - 2.4) / 2.6));
+            this._gait = gait;
+            const gaitSwing = 0.72 + 0.55 * gait;
             // 34 degrees of thigh swing, not 28: the reference stride is longer
             // front to back, and the planted-foot bias grows with it
-            set(w.thighL, w.bTL, 'y', (s * WALK_THIGH_SWING * amp - bias * amp) * strafeLeg - (cb * 34 + pb * 0));
-            set(w.thighR, w.bTR, 'y', (-s * WALK_THIGH_SWING * amp - bias * amp) * strafeLeg - (cb * 34 + pb * 0));
+            set(w.thighL, w.bTL, 'y', (s * WALK_THIGH_SWING * gaitSwing * amp - bias * amp) * strafeLeg - (cb * 34 + pb * 0));
+            set(w.thighR, w.bTR, 'y', (-s * WALK_THIGH_SWING * gaitSwing * amp - bias * amp) * strafeLeg - (cb * 34 + pb * 0));
             // the trailing heel comes up toward the seat in the reference: a 38 degree
             // knee bend read as a shuffle, so the bend is 95 now
-            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * WALK_KNEE_BEND * amp + (cb * 46 + pb * 8));
-            set(w.calfR, w.bCR, 'z', Math.max(0, s) * WALK_KNEE_BEND * amp + (cb * 46 + pb * 8));
+            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * WALK_KNEE_BEND * (0.75 + 0.35 * gait) * amp + (cb * 46 + pb * 8));
+            set(w.calfR, w.bCR, 'z', Math.max(0, s) * WALK_KNEE_BEND * (0.75 + 0.35 * gait) * amp + (cb * 46 + pb * 8));
             // and the arms swing opposite the legs, which 10 degrees did not show
-            set(w.armL, w.bAL, 'y', -s * WALK_ARM_SWING_L * amp + pb * 42);
+            set(w.armL, w.bAL, 'y', -s * WALK_ARM_SWING_L * (0.7 + 0.6 * gait) * amp + pb * 42);
             set(w.armR, w.bAR, 'y', s * WALK_ARM_SWING_R * amp - pb * 42);
             // body bob from the reference: 7 to 9 percent of body height. 0.126 m on
             // a 1.8 m body is 7 percent; ours was 0.045, about 2.5 percent, a third

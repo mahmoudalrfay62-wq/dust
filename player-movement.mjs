@@ -316,7 +316,15 @@ export class PlayerMovement extends Script {
             const sp = Math.hypot(this.vel.x, this.vel.z);
             if (this.slideT <= 0 || sp < this.slideEndSpeed) this.endSlide(false);
         } else {
-            const target = (sprint && wl > 0 ? this.sprintSpeed : this.walkSpeed) * this.speedMul;
+            // ANALOG SPEED: the stick's own magnitude drives the gait. Pushing it a
+            // little walks, pushing it fully runs, sprint is still the shift button.
+            // Before this the magnitude was normalised away and he moved at exactly
+            // walkSpeed for any deflection, which is why the character read as static.
+            const mag = Math.min(1, wl);
+            this.gaitMag = mag;
+            const walkMin = this.walkSpeed * 0.44;
+            const analog = walkMin + (this.walkSpeed - walkMin) * Math.min(1, Math.max(0, (mag - 0.3) / 0.7));
+            const target = (sprint && wl > 0 ? this.sprintSpeed : (wl > 0 ? analog : this.walkSpeed)) * this.speedMul;
             const wantX = this.wish.x * target, wantZ = this.wish.z * target;
             const rate = this.onGround ? (wl > 0 ? (sprint ? this.sprintAccel : this.groundAccel) : this.groundDecel) : this.airControl;
             const k = 1 - Math.exp(-rate * dt);
