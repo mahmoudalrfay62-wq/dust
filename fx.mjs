@@ -1,5 +1,5 @@
 import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL, PRIMITIVE_TRIANGLES, BoundingBox } from 'playcanvas';
-import { FX_B64 } from './fx-assets.mjs?v=232';
+import { FX_B64 } from './fx-assets.mjs?v=237';
 
 // Hit feedback: puffs on surfaces, a puff on a body, and holes that stay.
 //
@@ -104,18 +104,17 @@ export class Fx {
         return m;
     }
 
-    // a sheet is a 4x1 grid of frames; the decal and the tracer are single images
+    // A sheet is a 4x1 grid of frames; the decal and the tracer are single images.
+    // The whole image goes straight to the GPU and each quad takes UVs into its own
+    // frame. Slicing into a 2D canvas first was what turned every effect into a hard
+    // black square: the alpha did not survive that intermediate canvas, so the shader
+    // sampled alpha 1 across the quad and the sheet's black background came through.
+    // No canvas, no copy, nothing re-encoded.
     _slice(key, img) {
         const n = (key === 'hole' || key === 'tracer') ? 1 : 4;
-        const cw = Math.floor(img.width / n), ch = img.height;
-        const list = [];
-        for (let i = 0; i < n; i++) {
-            const c = document.createElement('canvas');
-            c.width = cw; c.height = ch;
-            c.getContext('2d').drawImage(img, i * cw, 0, cw, ch, 0, 0, cw, ch);
-            list.push(this._tex(c));
-        }
-        this.frames[key] = list;
+        this.frames[key] = [this._tex(img)];
+        this.frameCount = this.frameCount || {};
+        this.frameCount[key] = n;
         this.mats[key] = this._material(key === 'spark' || key === 'tracer');
     }
 
@@ -145,6 +144,7 @@ export class Fx {
             indices.push(v, v + 1, v + 2, v, v + 2, v + 3);
         }
         const mesh = createMesh(dev, positions, { uvs: uvs, indices: indices, normals: normals });
+        const uvArr = uvs;
         // a batch whose vertices are rewritten every frame cannot be frustum-culled
         // against the bounds it was born with (all zeros, at the origin): the whole
         // batch vanished. Give it bounds that always intersect.
@@ -156,7 +156,7 @@ export class Fx {
         const e = new Entity(name);
         e.addComponent('render', { meshInstances: [mi], castShadows: false, receiveShadows: false });
         this.app.root.addChild(e);
-        return { mesh, mi, e, positions, count };
+        return { mesh, mi, e, positions, uvs: uvArr, count };
     }
 
     _ensurePools() {
@@ -202,8 +202,19 @@ export class Fx {
 
     _hide(b, i) { const p = b.positions, o = i * 12; for (let k = 0; k < 12; k++) p[o + k] = 0; }
 
+    // one frame of a 4x1 sheet into one slot's uvs
+    _setUv(b, i, f, n) {
+        if (!b.uvs) return;
+        const u0 = f / n, u1 = (f + 1) / n, o = i * 8;
+        b.uvs[o + 0] = u0; b.uvs[o + 1] = 1;
+        b.uvs[o + 2] = u1; b.uvs[o + 3] = 1;
+        b.uvs[o + 4] = u1; b.uvs[o + 5] = 0;
+        b.uvs[o + 6] = u0; b.uvs[o + 7] = 0;
+    }
+
     _flush(b) {
         b.mesh.setPositions(b.positions);
+        if (b.uvs) b.mesh.setUvs(0, b.uvs, 2);   // channel 0, two components
         b.mesh.update(PRIMITIVE_TRIANGLES);
     }
 
@@ -227,6 +238,8 @@ export class Fx {
         m.setParameter('uColor', [1, 1, 1, 1]);
         m.setParameter('uMap', this.frames[kind][0]);
         m.update();
+        s.frame = 0;
+        this._setUv(b, s.i, 0, this.frameCount[kind] || 1);
     }
 
     // A hole that stays. The pool is the cap: when it is full the oldest is
@@ -274,16 +287,9 @@ export class Fx {
                 p.age += dt;
                 const k = p.age / p.life;
                 if (k >= 1) { p.alive = false; this._hide(b, p.i); dirty = true; continue; }
-                const frames = this.frames[kind];
-                const f = Math.min(frames.length - 1, Math.floor(k * frames.length));
-                if (p.frame !== f) {
-                    p.frame = f;
-                    // one material per kind: advancing it advances every live puff of
-                    // that kind, which at four frames over a third of a second nobody can see
-                    const m = this.mats[kind];
-                    m.setParameter('uMap', frames[f]);
-                    m.update();
-                }
+                const n = this.frameCount[kind] || 1;
+                const f = Math.min(n - 1, Math.floor(k * n));
+                if (p.frame !== f) { p.frame = f; this._setUv(b, p.i, f, n); }
                 const s = p.size * (1 + p.grow * k);
                 const ax = right ? right.x : 1, ay = right ? right.y : 0, az = right ? right.z : 0;
                 const bx = up ? up.x : 0, by = up ? up.y : 1, bz = up ? up.z : 0;
