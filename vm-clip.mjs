@@ -22,6 +22,18 @@
 
 const state = { ready: false, tried: false };
 
+// how much of the clip's own weapon motion to keep: 1 is the full authored swing, 0 pins
+// the gun (which is what he objected to). Measured, not guessed - see the report.
+function vmoveScale() {
+    try {
+        const q = new URLSearchParams(location.search);
+        const v = q.get('vmove');
+        if (v == null) return 1;
+        const n = parseFloat(v);
+        return isFinite(n) ? Math.max(0, Math.min(1, n)) : 1;
+    } catch (e) { return 1; }
+}
+
 function quatSlerp(Q, a, b, t) {
     const q = new Q();
     q.slerp(a, b, t);
@@ -43,6 +55,7 @@ export function initClipPlayback(app, skin, opts) {
 
     // resolve once: bone, property, input/output arrays
     const plan = [];
+    const movePlan = [];          // the weapon's own motion, applied at a measured scale
     const allPlan = [];
     const rest = {};
     let missing = 0, skipped = 0;
@@ -71,7 +84,20 @@ export function initClipPlayback(app, skin, opts) {
         // arms hang OFF the weapon root (j_mainroot_010 is a child of tag_origin_04), so
         // excluding the root chain and the RH attachment pins the gun and leaves the hands
         // and magazine free to animate.
-        if (/^tag_|^j_mainroot|^_rootJoint$|^Object_|Anim_Attachment|^ValveBiped/.test(nm)) { skipped++; continue; }
+        if (/^tag_|^j_mainroot|^_rootJoint$|^Object_|Anim_Attachment|^ValveBiped/.test(nm)) {
+            skipped++;
+            // THE WEAPON'S OWN MOTION. Excluding all of this pinned the gun, and he told us
+            // plainly: "you have fixed the weapon, made it static, so you need to move it
+            // too". The clip carries the motion on two bones - tag_origin_04, which is the
+            // arm root (the arms hang off it), and ValveBiped.Anim_Attachment_RH_0149, which
+            // carries the receiver. Both are driven here at a scale, so the gun can come back
+            // toward the face without leaving the frame.
+            if (nm === 'tag_origin_04' || nm === 'ValveBiped.Anim_Attachment_RH_0149') {
+                movePlan.push({ bone: bone, prop: prop, IN: io._data, OUT: oo._data, comps: oo._components || 4, n: io._data.length, name: nm });
+                if (!rest[nm]) rest[nm] = { bone: bone, q: bone.getLocalRotation().clone(), p: bone.getLocalPosition().clone(), s: bone.getLocalScale().clone(), name: nm };
+            }
+            continue;
+        }
         // the RIGHT arm holds the gun: its motion is the weapon's placement, which our
         // aim solve already provides. Driving it swung the gun across the frame.
         if (/_ri_/.test(nm)) { skipped++; continue; }
@@ -111,7 +137,7 @@ export function initClipPlayback(app, skin, opts) {
     // which keeps our framing and takes only the authored motion.
     const base = {};
     const captureBase = () => {
-        for (const c of plan) {
+        for (const c of plan.concat(movePlan)) {
             const cur = base[c.bone.name] || (base[c.bone.name] = {});
             const smp = sampleCurve(c, 0);
             if (c.prop === 'localRotation') {
@@ -137,9 +163,23 @@ export function initClipPlayback(app, skin, opts) {
     };
     // cant state, declared before applyAt: the window scan calls applyAt before the
     // solver has run, so these must exist (and stay empty) by then
+    let needsRecap = false;
     let CANT = null, CANT_CHAIN = null, CANT_WCHAIN = null, CANT_CCAIN = null, CANT_AIM = null, CANT_PEAK = 0, CANT_BONE = null, CANT_REST = null;
 
     const applyAt = (t) => {
+        // THE REST POSE IS RE-CAPTURED ON THE FIRST FRAME OF A REAL RELOAD. The capture at
+        // init happens before the aim solve has settled the arm, which left the head ease
+        // blending toward a slightly wrong rest and a measured 5.6 cm offset at u=0. The
+        // first applyAt of an actual reload runs with the bones at their true rest.
+        if (needsRecap) {
+            for (const nm in rest) {
+                const r = rest[nm];
+                if (!r || !r.bone) continue;
+                r.q = r.bone.getLocalRotation().clone();
+                r.p = r.bone.getLocalPosition().clone();
+            }
+            needsRecap = false;
+        }
         const w = easeW(t);
         for (const c of plan) {
             const smp = sampleCurve(c, t);
@@ -164,6 +204,32 @@ export function initClipPlayback(app, skin, opts) {
                 const rp = rest[c.bone.name] ? rest[c.bone.name].p : c.bone.getLocalPosition();
                 if (w < 1 && isArmBone(c.bone.name)) c.bone.setLocalPosition(new V(rp.x + dx * w, rp.y + dy * w, rp.z + dz * w));
                 else c.bone.setLocalPosition(new V(rp.x + dx, rp.y + dy, rp.z + dz));
+            }
+        }
+        // THE WEAPON'S OWN MOTION, at the measured scale
+        if (movePlan.length && VMOVE > 0.0001) {
+            for (let i = 0; i < movePlan.length; i++) {
+                const c = movePlan[i];
+                const smp = sampleCurve(c, t);
+                const b0 = base[c.name];
+                const r0 = rest[c.name];
+                if (!b0 || !r0) continue;
+                if (c.prop === 'localRotation') {
+                    if (!b0.q) continue;
+                    const q0 = new Q(c.OUT[smp.q0 * c.comps], c.OUT[smp.q0 * c.comps + 1], c.OUT[smp.q0 * c.comps + 2], c.OUT[smp.q0 * c.comps + 3]);
+                    const q1 = new Q(c.OUT[smp.q1 * c.comps], c.OUT[smp.q1 * c.comps + 1], c.OUT[smp.q1 * c.comps + 2], c.OUT[smp.q1 * c.comps + 3]);
+                    const qc = quatSlerp(Q, q0, q1, smp.a);
+                    const inv0 = new Q(b0.q.x, b0.q.y, b0.q.z, b0.q.w).invert();
+                    const d = new Q(); d.mul2(inv0, qc);
+                    const sc = new Q(); sc.slerp(new Q(), d, VMOVE);
+                    c.bone.setLocalRotation(new Q().mul2(r0.q, sc));
+                } else if (c.prop === 'localPosition') {
+                    if (!b0.p) continue;
+                    c.bone.setLocalPosition(new V(
+                        r0.p.x + (smp.v[0] - b0.p.x) * VMOVE,
+                        r0.p.y + (smp.v[1] - b0.p.y) * VMOVE,
+                        r0.p.z + (smp.v[2] - b0.p.z) * VMOVE));
+                }
             }
         }
         // THE CANT rides the magazine's own travel and is solved PER FRAME, analytically:
@@ -238,6 +304,7 @@ export function initClipPlayback(app, skin, opts) {
     // THE MOVING WINDOW: sample the wrist across the clip and keep only the span
     // where it is actually moving, so a 4 s clip with idle padding at both ends
     // does not get compressed into a hurried gesture.
+    const VMOVE = vmoveScale();
     const wrist = byName['j_wrist_le_037'];
     let t0 = 0, t1 = tr.duration;
     if (wrist) {
@@ -271,8 +338,14 @@ export function initClipPlayback(app, skin, opts) {
     // frame strip - because the clip's own root chain carries a different orientation
     // from our aim solve.
     let fit = null;
-    const refName = 'tag_origin_04';
-    const refBone = byName[refName] || byName['j_mainroot_010'] || null;
+    // THE REFERENCE IS THE BONE THAT CARRIES THE WEAPON, not the weapon root. Measured:
+    // tag_origin_04's transform relative to the group does not change at all under
+    // absolute playback - which is why the fit kept reading zero - because the receiver is
+    // carried by ValveBiped.Anim_Attachment_RH_0149 / tag_sling_0150 (17,556 of the mesh's
+    // 20,360 vertices), and THAT is what the clip moves. Measuring the wrong bone is how a
+    // real motion looked like no motion.
+    const refName = 'tag_sling_0150';
+    const refBone = byName[refName] || byName['ValveBiped.Anim_Attachment_RH_0149'] || byName['tag_origin_04'] || null;
     const grp = (opts && opts.vmGroup) || (window.DUST && window.DUST.game && window.DUST.game.vmGroup) || null;
     const chainTo = (node, group) => {
         const chain = [];
@@ -311,6 +384,15 @@ export function initClipPlayback(app, skin, opts) {
             const D1 = a1.p.clone().sub(aim.p);
             const dloc = new V(aim.p.x - Ad.x - D0d.x, aim.p.y - Ad.y - D0d.y, aim.p.z - Ad.z - D0d.z);
             const drift = D1.clone().sub(D0).length();
+            // WORLD-SPACE placement offset: what the group must move by so the clip's own
+            // weapon placement lands on the aim placement the player already approved.
+            const aimW = refBone.getPosition().clone();
+            applyAbsoluteAt(t0); const absW0 = refBone.getPosition().clone();
+            applyAbsoluteAt(t1); const absW1 = refBone.getPosition().clone();
+            restore();
+            const offW = [aimW.x - absW0.x, aimW.y - absW0.y, aimW.z - absW0.z];
+            const offW1 = [aimW.x - absW1.x, aimW.y - absW1.y, aimW.z - absW1.z];
+            const worldDrift = Math.hypot(offW[0] - offW1[0], offW[1] - offW1[1], offW[2] - offW1[2]);
             fit = {
                 ref: refName,
                 dq: dq,
@@ -325,6 +407,8 @@ export function initClipPlayback(app, skin, opts) {
                 a0P: [a0.p.x, a0.p.y, a0.p.z],
                 a1P: [a1.p.x, a1.p.y, a1.p.z],
                 dqW: dq.w,
+                offW: offW,
+                worldDrift: worldDrift,
                 t0: t0, t1: t1
             };
         }
@@ -342,7 +426,7 @@ export function initClipPlayback(app, skin, opts) {
     const carrier = byName['ValveBiped.Anim_Attachment_RH_0149'] || null;
     const magBone = byName['j_mag1_0167'] || null;
     const wristBone = byName['j_wrist_le_037'] || null;
-    if (grp && carrier && magBone && wristBone) {
+    if (false && grp && carrier && magBone && wristBone) {
         const aimMag = relTR(chainTo(magBone, grp)).p;
         const magChain = chainTo(magBone, grp);
         const wristChain = chainTo(wristBone, grp);
@@ -382,11 +466,13 @@ export function initClipPlayback(app, skin, opts) {
         }
     }
 
+    needsRecap = true;
     state.ready = true;
     state.tried = true;
     return {
         fit: fit,
         cant: cant,
+        vmove: VMOVE,
         setOwnership: function (on, vmGroup) {
             if (!vmGroup) return;
             if (on) {
@@ -401,7 +487,13 @@ export function initClipPlayback(app, skin, opts) {
                 } else {
                     vmGroup.setLocalRotation(this._saved.q);
                 }
-                if (fit && fit.dloc) {
+                if (fit && fit.offW) {
+                    const P = sp.constructor;
+                    const v = new P(fit.offW[0], fit.offW[1], fit.offW[2]);
+                    const par = vmGroup.parent;
+                    if (par) { const inv = par.getRotation().clone().invert(); inv.transformVector(v, v); }
+                    vmGroup.setLocalPosition(sp.x + v.x, sp.y + v.y, sp.z + v.z);
+                } else if (fit && fit.dloc) {
                     // the fitted offset lives in the group's space; put it back into the
                     // parent's space against the aim rotation of this frame
                     const P = sp.constructor;

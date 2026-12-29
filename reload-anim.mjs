@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { pickViewmodelSkin } from './viewmodel-ik.mjs?v293';
-import { initClipPlayback } from './vm-clip.mjs?v296';
+import { initClipPlayback } from './vm-clip.mjs?v297';
 
 const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
 
@@ -57,7 +57,7 @@ function clipFor() {
         try { g._magMesh = null; g._cantOn = false; } catch (e) { }
         CLIP = c;
         CLIP_TRIED = true;
-        try { console.log('RELOAD CLIP ' + JSON.stringify({ clip: c.clip, dur: +c.duration.toFixed(3), curves: c.curves, missing: c.missing, window: c.window.map(v => +v.toFixed(3)), windowLen: +c.windowLen.toFixed(3), scaleTo15: +(c.windowLen / 1.5).toFixed(3), fitRef: c.fit && c.fit.ref, fitD0: c.fit && c.fit.d0.map(v => +v.toFixed(6)), fitDrift: c.fit && +c.fit.drift.toFixed(6), fitRotDriftDeg: c.fit && +(c.fit.rotDrift || 0).toFixed(4), fitEndErr: c.fit && +(c.fit.endErr || 0).toFixed(6), chainLen: c.fit && c.fit.chainLen, aimP: c.fit && c.fit.aimP.map(v => +v.toFixed(4)), a0P: c.fit && c.fit.a0P.map(v => +v.toFixed(4)), a1P: c.fit && c.fit.a1P.map(v => +v.toFixed(4)), dqW: c.fit && +c.fit.dqW.toFixed(5), cantBefore: c.cant && +c.cant.before.toFixed(4), cantAfter: c.cant && +c.cant.after.toFixed(4), cantPeak: c.cant && +c.cant.tPeak.toFixed(3) })); } catch (e) { }
+        try { console.log('RELOAD CLIP ' + JSON.stringify({ clip: c.clip, dur: +c.duration.toFixed(3), curves: c.curves, missing: c.missing, window: c.window.map(v => +v.toFixed(3)), windowLen: +c.windowLen.toFixed(3), scaleTo15: +(c.windowLen / 1.5).toFixed(3), fitRef: c.fit && c.fit.ref, fitD0: c.fit && c.fit.d0.map(v => +v.toFixed(6)), fitDrift: c.fit && +c.fit.drift.toFixed(6), fitRotDriftDeg: c.fit && +(c.fit.rotDrift || 0).toFixed(4), fitEndErr: c.fit && +(c.fit.endErr || 0).toFixed(6), chainLen: c.fit && c.fit.chainLen, aimP: c.fit && c.fit.aimP.map(v => +v.toFixed(4)), a0P: c.fit && c.fit.a0P.map(v => +v.toFixed(4)), a1P: c.fit && c.fit.a1P.map(v => +v.toFixed(4)), dqW: c.fit && +c.fit.dqW.toFixed(5), cantBefore: c.cant && +c.cant.before.toFixed(4), cantAfter: c.cant && +c.cant.after.toFixed(4), cantPeak: c.cant && +c.cant.tPeak.toFixed(3), vmove: c.vmove, offW: c.fit && c.fit.offW.map(function(v){return +v.toFixed(4);}), worldDrift: c.fit && +c.fit.worldDrift.toFixed(4), dur: +c.duration.toFixed(3) })); } catch (e) { }
         return CLIP;
     } catch (e) { try { console.log('RELOAD CLIP FAIL ' + (e && e.stack ? String(e.stack).slice(0,700) : String(e))); } catch (e2) { } return null; }
 }
@@ -274,7 +274,7 @@ export function poseAt(poses, u, Q, beats) {
         // cannot leave a frozen gun: ownership is dropped on the last frame and on any
         // exception, and a hard timer releases it regardless.
         try {
-            if (window.__clipOwn && g && g.vmGroup) {
+            if ((window.__clipOwn || window.__clipAbs !== false) && g && g.vmGroup) {
                 if (u < 0.999) {
                     clip.setOwnership(true, g.vmGroup);
                     clip.applyAbsolute(u);

@@ -287,7 +287,7 @@ export class Weapon extends Script {
         // so it runs longer and plays a longer pose sequence. His instruction: slow
         // enough to read - 1.5 s tactical, 1.95 s empty.
         this.reloadEmpty = this.ammo <= 0;
-        this.reloadT = this.reloadEmpty ? 1.95 : 1.5;
+        this.reloadT = this.reloadEmpty ? 4.55 : 3.5;
         this.reloadStart = performance.now();
         // a deadline rather than a timer: the reload has to freeze with the match
         // while the phone is upright, or it finishes behind the gate
@@ -563,6 +563,7 @@ export class Weapon extends Script {
             this.flash.setLocalEulerAngles(0, 0, roll);
         }
         this.kickT = 1;
+        this.kickRoll = (Math.random() - 0.5) * 0.10;
         this._puff('smoke', mz, { pool: 6, from: 0.10, to: 0.35, alpha: 0.25, life: 0.35, rise: 0.43 });
         if (this.onShot) this.onShot(this.ammo);
     }
@@ -838,7 +839,7 @@ export class Weapon extends Script {
 
         // idle sway, walk bob and a recoil kick on the viewmodel itself
         this.swayT += dt;
-        this.kickT *= Math.exp(-11 * dt);
+        this.kickT *= Math.exp(-9 * dt);
         const speed = mv ? mv.speed : 0;
         const grounded = mv ? mv.onGround : true;
         this.bobT += dt * (2.0 + speed * 0.75);
@@ -876,17 +877,23 @@ export class Weapon extends Script {
         const p = this.vm.getLocalPosition();
         const r = this.vm.getLocalEulerAngles();
         const tx = pos.x + bobX + swayX + this.lagYaw * 0.02 * lagMul;
-        const ty = pos.y + bobY + swayY + this.lagPitch * 0.02 * lagMul - 0.15 * dip - 0.42 * swapDip;
-        const tz = pos.z + kick * 0.045;
+        const tyK = kick * 0.014;
+        const ty = pos.y + bobY + swayY + this.lagPitch * 0.02 * lagMul - 0.15 * dip - 0.42 * swapDip + tyK;
+        // THE FIRE ANIMATION IS THE WEAPON, NOT THE CAMERA. Measured before this change:
+        // one shot moved the viewmodel 0.012 m and pitched it 3.3 deg, and at 640 rpm the
+        // kick decayed to 0.58 between shots - so a burst read as the world sliding up while
+        // the gun stayed welded to the view. The kick is now big enough to see and to settle:
+        // back 0.075, up 0.014, muzzle rise 0.20 rad (11.5 deg), plus a per-shot roll.
+        const tz = pos.z + kick * 0.075;
         this.vm.setLocalPosition(
             p.x + (tx - p.x) * k,
             p.y + (ty - p.y) * k,
             p.z + (tz - p.z) * k
         );
         this.vm.setLocalEulerAngles(
-            r.x + ((rot.x - kick * 0.10 - this.lagPitch * 0.18 * lagMul) - r.x) * k,
+            r.x + ((rot.x - kick * 0.20 - this.lagPitch * 0.18 * lagMul) - r.x) * k,
             r.y + ((rot.y + bobX * 0.6 + this.lagYaw * 0.22 * lagMul) - r.y) * k,
-            r.z + ((rot.z + bobX * 0.8 + 30 * dip + this.lagYaw * 0.12 * lagMul) - r.z) * k
+            r.z + ((rot.z + bobX * 0.8 + 30 * dip + this.lagYaw * 0.12 * lagMul + (this.kickRoll || 0) * kick) - r.z) * k
         );
     }
 

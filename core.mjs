@@ -5,7 +5,7 @@ import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
 import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v291';
-import { buildReloadPoses, poseAt } from './reload-anim.mjs?v296';
+import { buildReloadPoses, poseAt } from './reload-anim.mjs?v297';
 import { Fx } from './fx.mjs?v=251';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 import { DeathRagdoll } from './ragdoll-bots.mjs?v=2';
@@ -1086,7 +1086,7 @@ export class Game extends Script {
         // (-17.87, 3.95, -6.59)) and every solved pose is garbage. They are built on
         // the first frame the rig is live instead - see updateReloadHand().
         this._reloadPoses = null;
-        this._reloadDur = 1.5;                 // his instruction: slow enough to read
+        this._reloadDur = 3.5;                 // his instruction: slow enough to read
         if (this.wp) this.wp.reloadT = this._reloadDur;
     }
 
