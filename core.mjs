@@ -344,30 +344,6 @@ export class Game extends Script {
     }
 
 
-    // The map ships a 146 x 153 m single-sided sheet 4.55 m above the yard.
-    // From below it is back-face culled and invisible; from above (a roof, a
-    // jump, the death camera) it is a white sheet lying over the whole map with
-    // the buildings floating underneath. Nothing needs it, so it goes.
-    killRoofSheet() {
-        let gone = 0;
-        const all = this.app.root.findComponents('render');
-        for (const rc of all) {
-            if (!/^ExteriorFloor/i.test(rc.entity.name)) continue;
-            for (const mi of rc.meshInstances) {
-                const a = mi.aabb;
-                if (!a) continue;
-                // only a huge, almost perfectly flat sheet qualifies
-                if (a.halfExtents.x < 40 || a.halfExtents.z < 40) continue;
-                if (a.halfExtents.y > 1.0) continue;
-                try { rc.entity.enabled = false; rc.entity.destroy(); } catch (e) {}
-                gone++;
-                break;
-            }
-        }
-        console.log('roof sheet removed', gone);
-    }
-
-
     // The sun reports castShadows false, so nothing on the map throws a shadow
     // onto the snow and the open ground has no luminance range at all. Real-time
     // casting would re-render the whole map into a shadow map every frame, which
@@ -1275,7 +1251,6 @@ export class Game extends Script {
         this.placeTargets(spawn, floorY);
         this.setupContactShadows();
         try { this.tuneFloor(); } catch (e) { console.warn('floor tune skipped', e && e.message); }
-        try { this.killRoofSheet(); } catch (e) { console.warn('roof sheet kept', e && e.message); }
         try { this.buildStructureShadows(); } catch (e) { console.warn('structure shadows skipped', e && e.message); }
         if (this.hud && this.hud.state) this.hud.state.textContent = 'map ready';
         this.mapReady = true;
