@@ -73,6 +73,10 @@ const KNEEL_DROP = 0.529;    // metres the body root sinks, derived from the fro
 // south-west so the front faces catch it.
 const SUNSET = { elev: 13, az: 236 };
 
+// A team deathmatch needs a number to reach and a clock to run out.
+const MATCH_SCORE_LIMIT = 30;
+const MATCH_TIME_MS = 5 * 60 * 1000;
+
 export class Game extends Script {
     static scriptName = 'game';
 
@@ -2035,8 +2039,10 @@ export class Game extends Script {
                 t.entity.enabled = false;
                 this.kills++;
                 this.score += 100;
+                this.teamScore.A++;
                 this.updateHud();
                 this.addKill('YOU', 'TARGET');
+                this.checkMatchEnd();
                 setTimeout(() => {
                     t.hp = 100; t.dead = false; t.entity.enabled = true;
                     if (t.entity.render) t.entity.render.material.diffuse = t.baseColor.clone();
@@ -2408,6 +2414,14 @@ export class Game extends Script {
         this.score = 0;
         this.kills = 0;
         this.deaths = 0;
+        // A MATCH HAS A SHAPE: two teams, a score to reach and a clock. Without these the
+        // loop was endless by construction - nothing to win, nothing to lose, no finish.
+        this.teamScore = { A: 0, B: 0 };
+        this._matchOver = false;
+        this._matchEndsAt = performance.now() + MATCH_TIME_MS;
+        try { if (this.hud && this.hud.endCard) this.hud.endCard.style.display = 'none'; } catch (e) { }
+        try { if (this.hud && this.hud.matchLine) this.hud.matchLine.style.display = ''; } catch (e) { }
+        try { this.updateMatchHud(); } catch (e) { }
         // A NEW MATCH STARTS AT FULL HEALTH. Health was only reset on respawn, so
         // starting a fresh round carried the last round's damage in (74 seen).
         this.health = 100;
@@ -2426,6 +2440,46 @@ export class Game extends Script {
         }
         if (this.armBotsQuiet) this.armBotsQuiet();
         try { console.log('match start ' + this.mode); } catch (e) { }
+    }
+
+    // ------------------------------------------------------------------ the match
+    updateMatchHud() {
+        const h = this.hud;
+        if (!h || !h.matchLine || !this.teamScore) return;
+        const left = Math.max(0, (this._matchEndsAt || 0) - performance.now());
+        const m = Math.floor(left / 60000), sec = Math.floor((left % 60000) / 1000);
+        h.matchLine.textContent = this.teamScore.A + ' - ' + this.teamScore.B + '   ' + m + ':' + String(sec).padStart(2, '0');
+        if (h.endScore) h.endScore.textContent = this.teamScore.A + ' - ' + this.teamScore.B;
+    }
+
+    checkMatchEnd() {
+        if (this._matchOver || !this.teamScore) return;
+        const over = this.teamScore.A >= MATCH_SCORE_LIMIT || this.teamScore.B >= MATCH_SCORE_LIMIT;
+        if (over) this.endMatch(this.teamScore.A > this.teamScore.B ? 'VICTORY' : 'DEFEAT');
+    }
+
+    endMatch(title) {
+        if (this._matchOver) return;
+        this._matchOver = true;
+        // THE SIMULATION STOPS. A result screen over a live match is the same lie as a pause
+        // card over one, and this time there is nothing to come back to.
+        try { this.setPaused(true); } catch (e) { }
+        const h = this.hud;
+        if (h && h.endCard) {
+            if (h.endTitle) h.endTitle.textContent = title || 'MATCH OVER';
+            if (h.endScore) h.endScore.textContent = this.teamScore.A + ' - ' + this.teamScore.B;
+            h.endCard.style.display = 'flex';
+            if (h.endBack && !h.endBack._wired) {
+                h.endBack._wired = true;
+                h.endBack.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    // one exit path: the pause card's own EXIT already tears the match down
+                    const exitBtn = document.getElementById('p-exit');
+                    if (exitBtn) exitBtn.click();
+                });
+            }
+        }
+        try { console.log('match over ' + title + ' ' + this.teamScore.A + '-' + this.teamScore.B); } catch (e) { }
     }
 
     exitToMenu() {
@@ -2519,7 +2573,10 @@ export class Game extends Script {
             const walk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR, footR,
                 bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR),
                 bAL: snap(armL), bAR: snap(armR), bFR: snap(footR) };
-            const bot = { holder, body, flash, gun: botGun, chestWeapon: botChestW, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk };
+            // TEAMS. The bots are split between the two sides, and his kills score for his.
+            // They do not fight each other yet - every bot's target is the player - so the
+            // other team's score only moves when he dies. That is the honest state of it.
+            const bot = { holder, body, flash, gun: botGun, chestWeapon: botChestW, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk, team: (i % 2) ? 'B' : 'A' };
             t.onDeath = () => {
                 t.dead = true;
                 // he drops where he stood instead of blinking out: the body tips
@@ -2539,8 +2596,10 @@ export class Game extends Script {
                 if (this.ragdoll) this.ragdoll.die(bot);
                 this.kills++;
                 this.score += 100;
+                this.teamScore.A++;
                 this.updateHud();
                 this.addKill('YOU', bot.name);
+                this.checkMatchEnd();
                 bot.respawnAt = performance.now() + 5000;
             };
             this.wp.targets.push(t);
@@ -3256,6 +3315,7 @@ export class Game extends Script {
               <span style="font-size:19px;font-weight:700;letter-spacing:.02em;line-height:1;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">0</span>
               <span id="hud-score-label" style="font-size:8px;letter-spacing:.22em;color:#c6d8e6;text-shadow:0 1px 3px rgba(0,0,0,.95);">SCORE</span>
             </div>
+            <div id="hud-match" style="font-size:10px;letter-spacing:.14em;color:#c6d8e6;text-shadow:0 1px 3px rgba(0,0,0,.95);">0 - 0 &nbsp; 5:00</div>
             <div id="hud-state" style="display:none;">idle</div>
             <div id="hud-speed" style="display:none;">0.0 m/s</div>
             <div id="hud-health" style="display:none;">100 HP</div>
@@ -3263,6 +3323,11 @@ export class Game extends Script {
           <div id="hud-pop" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);font:700 16px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:#ffd9a3;opacity:0;text-shadow:0 1px 4px rgba(0,0,0,.95);pointer-events:none;transition:opacity 240ms ease-out,transform 240ms ease-out;">+100</div>
           <div id="hud-feed" style="position:absolute;top:calc(44px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));font-size:10.5px;line-height:1.55;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.02em;"></div>
           <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div id="hud-dead-by" style="font-size:15px;letter-spacing:.14em;margin-top:12px;color:#ffb59a;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div><div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
+          <div id="match-end" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(6,10,16,.82);color:#eaf2fa;z-index:60;">
+            <div id="match-end-title" style="font-size:30px;letter-spacing:.2em;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.9);">MATCH OVER</div>
+            <div id="match-end-score" style="font-size:16px;letter-spacing:.16em;margin-top:14px;color:#bcd2e4;">0 - 0</div>
+            <button id="match-end-back" style="margin-top:26px;font:600 15px system-ui,sans-serif;letter-spacing:.14em;padding:12px 26px;border-radius:8px;border:1px solid rgba(150,180,210,.5);background:rgba(20,28,40,.9);color:#eaf2fa;">BACK TO MAIN</button>
+          </div>
           <div id="hud-ammo" style="position:absolute;right:calc(30% + env(safe-area-inset-right,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:baseline;gap:5px;${chip}padding:3px 8px 4px 8px;">
             <span id="hud-ammo-mag" style="font-size:19px;font-weight:700;line-height:1;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">30</span>
             <span style="font-size:11px;color:#c6d8e6;text-shadow:0 1px 3px rgba(0,0,0,.95);">/</span>
@@ -3310,7 +3375,12 @@ export class Game extends Script {
             pop: wrap.querySelector('#hud-pop'),
             dmg: wrap.querySelector('#hud-dmg'),
             arc: wrap.querySelector('#hud-arc'),
-            feed: feed
+            feed: feed,
+            matchLine: wrap.querySelector('#hud-match'),
+            endCard: wrap.querySelector('#match-end'),
+            endTitle: wrap.querySelector('#match-end-title'),
+            endScore: wrap.querySelector('#match-end-score'),
+            endBack: wrap.querySelector('#match-end-back')
         };
         this._hudTick = 0;
         this._killLine = 0;
@@ -3453,6 +3523,8 @@ export class Game extends Script {
         try {
             const by = (this._lastHit && this._lastHit.name) || 'A BOT';
             if (this.addKill) this.addKill(by, 'YOU');
+            if (this.teamScore) this.teamScore.B++;
+            this.checkMatchEnd();
         } catch (e) { }
         this.updateHud();
         const el = this.hud && this.hud.dead;
@@ -4278,6 +4350,14 @@ export class Game extends Script {
         // THE MAIN SCREEN IS NOT A LIVE MATCH: exiting a round has to pause the sim, not
         // just hide the bots. Without _exited here the loop un-paused the match one frame
         // after exitToMenu set paused, and he would be shot at from the front end.
+        // THE CLOCK RUNS ONLY WHILE THE MATCH RUNS: a paused card or a menu must not eat
+        // his time limit, and the same gate below stops the simulation.
+        if (this._matchStarted && !this._matchOver && !this._menuOpen && !this._exited && !portraitNow) {
+            const left = (this._matchEndsAt || 0) - performance.now();
+            if (left <= 0) this.endMatch(this.teamScore && this.teamScore.A >= this.teamScore.B ? 'VICTORY' : 'DEFEAT');
+            this._hudMatchTick = (this._hudMatchTick || 0) + dt;
+            if (this._hudMatchTick > 0.25) { this._hudMatchTick = 0; try { this.updateMatchHud(); } catch (e) { } }
+        }
         const wantPause = portraitNow || !!this._menuOpen || !!this._exited;
         if (wantPause !== this.paused) this.setPaused(wantPause);
         // the network runs even while the match is paused: the ONLINE panel is open
