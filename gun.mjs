@@ -650,7 +650,22 @@ export class Weapon extends Script {
             tr = { parts, mats, alive: false, t: 0 };
             this.tracers.push(tr);
         }
-        const muzzle = this.vm.getPosition();
+        // THE TRACER STARTS AT THE WEAPON, NOT AT THE BODY. In third person the
+        // viewmodel is hidden and its position is the body centre, which is why every
+        // shot read as coming out of his belly. The third-person rifle is held on the
+        // hand, and its muzzle sits 0.62 m along its own +Y (measured from the rig).
+        let muzzle = this.vm.getPosition();
+        const g0 = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
+        if (g0 && g0.viewMode === 'third') {
+            const w = g0.heldWeapon || g0.tpRifle;
+            if (w) {
+                const d0 = new Vec3(0, 1, 0);
+                w.getRotation().transformVector(d0, d0);
+                const dl = d0.length() || 1;
+                const p0 = w.getPosition();
+                muzzle = new Vec3(p0.x + d0.x / dl * 0.62, p0.y + d0.y / dl * 0.62, p0.z + d0.z / dl * 0.62);
+            }
+        }
         const dir = new Vec3(endPoint.x - muzzle.x, endPoint.y - muzzle.y, endPoint.z - muzzle.z);
         const len = dir.length() || 0.001;
         const yaw = Math.atan2(-dir.y, Math.hypot(dir.x, dir.z)) * 180 / Math.PI;

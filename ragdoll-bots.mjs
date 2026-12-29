@@ -38,15 +38,15 @@ const BODY_TABLE = [
     { key: 'spine1', bone: 'spine1', to: 'spine2', parent: 'hips', radius: 0.115, mass: 8, limits: { axis: [0, 1, 0], cone: 0.4, twistMin: -0.3, twistMax: 0.3 } },
     { key: 'chest', bone: 'spine2', to: 'neck', parent: 'spine1', radius: 0.145, mass: 14, limits: { axis: [0, 1, 0], cone: 0.35, twistMin: -0.25, twistMax: 0.25 } },
     { key: 'head', bone: 'head', to: null, parent: 'chest', radius: 0.105, mass: 5, limits: { axis: [0, 1, 0], cone: 0.6, twistMin: -0.5, twistMax: 0.5 } },
-    { key: 'rUpperArm', bone: 'rShoulder', to: 'rElbow', parent: 'chest', radius: 0.055, mass: 2.2, limits: { axis: 'bone', cone: 1.1, twistMin: -0.7, twistMax: 0.7 } },
-    { key: 'rForearm', hinge: true, bone: 'rElbow', to: 'rWrist', parent: 'rUpperArm', radius: 0.047, mass: 1.4, limits: { axis: 'hinge', cone: 0.22, twistMin: -0.08, twistMax: 1.55 } },
-    { key: 'lUpperArm', bone: 'lShoulder', to: 'lElbow', parent: 'chest', radius: 0.055, mass: 2.2, limits: { axis: 'bone', cone: 1.1, twistMin: -0.7, twistMax: 0.7 } },
-    { key: 'lForearm', hinge: true, bone: 'lElbow', to: 'lWrist', parent: 'lUpperArm', radius: 0.047, mass: 1.4, limits: { axis: 'hinge', cone: 0.22, twistMin: -0.08, twistMax: 1.55 } },
+    { key: 'rUpperArm', bone: 'rShoulder', to: 'rElbow', parent: 'chest', radius: 0.055, mass: 2.2, limits: { axis: 'bone', cone: 1.7, twistMin: -0.9, twistMax: 0.9 } },
+    { key: 'rForearm', hinge: true, bone: 'rElbow', to: 'rWrist', parent: 'rUpperArm', radius: 0.047, mass: 1.4, limits: { axis: 'hinge', cone: 0.22, twistMin: -0.08, twistMax: 2.3 } },
+    { key: 'lUpperArm', bone: 'lShoulder', to: 'lElbow', parent: 'chest', radius: 0.055, mass: 2.2, limits: { axis: 'bone', cone: 1.7, twistMin: -0.9, twistMax: 0.9 } },
+    { key: 'lForearm', hinge: true, bone: 'lElbow', to: 'lWrist', parent: 'lUpperArm', radius: 0.047, mass: 1.4, limits: { axis: 'hinge', cone: 0.22, twistMin: -0.08, twistMax: 2.3 } },
     { key: 'rThigh', bone: 'rHip', to: 'rKnee', parent: 'hips', radius: 0.085, mass: 6, limits: { axis: 'bone', cone: 1.3, twistMin: -0.7, twistMax: 0.7 } },
-    { key: 'rShin', hinge: true, bone: 'rKnee', to: 'rAnkle', parent: 'rThigh', radius: 0.062, mass: 3.2, limits: { axis: [1, 0, 0], cone: 0.2, twistMin: -0.1, twistMax: 1.5 } },
+    { key: 'rShin', hinge: true, bone: 'rKnee', to: 'rAnkle', parent: 'rThigh', radius: 0.062, mass: 3.2, limits: { axis: [1, 0, 0], cone: 0.2, twistMin: -0.1, twistMax: 2.4 } },
     { key: 'rFoot', bone: 'rAnkle', to: 'rToe', parent: 'rShin', radius: 0.055, mass: 1.1, limits: { axis: 'bone', cone: 0.5, twistMin: -0.4, twistMax: 0.4 } },
     { key: 'lThigh', bone: 'lHip', to: 'lKnee', parent: 'hips', radius: 0.085, mass: 6, limits: { axis: 'bone', cone: 1.3, twistMin: -0.7, twistMax: 0.7 } },
-    { key: 'lShin', hinge: true, bone: 'lKnee', to: 'lAnkle', parent: 'lThigh', radius: 0.062, mass: 3.2, limits: { axis: [1, 0, 0], cone: 0.2, twistMin: -0.1, twistMax: 1.5 } },
+    { key: 'lShin', hinge: true, bone: 'lKnee', to: 'lAnkle', parent: 'lThigh', radius: 0.062, mass: 3.2, limits: { axis: [1, 0, 0], cone: 0.2, twistMin: -0.1, twistMax: 2.4 } },
     { key: 'lFoot', bone: 'lAnkle', to: 'lToe', parent: 'lShin', radius: 0.055, mass: 1.1, limits: { axis: 'bone', cone: 0.5, twistMin: -0.4, twistMax: 0.4 } }
 ];
 
