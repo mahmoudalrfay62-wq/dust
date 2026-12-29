@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=220';
+import { Fx } from './fx.mjs?v=221';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -1475,7 +1475,9 @@ export class Game extends Script {
     // window: he is re-orienting, not respawning, and the bots did not move.
     _rearmBotsQuiet(ms) {
         if (!this._bots || !this._bots.length) return;
-        this._botsQuiet = performance.now() + (ms || 1500);
+        // never shorten a window that is already running: closing SET inside the
+        // first three seconds of a match must not cut the opening quiet to 1.5 s
+        this._botsQuiet = Math.max(this._botsQuiet || 0, performance.now() + (ms || 1500));
         for (const b of this._bots) b.nextFire = Math.max(b.nextFire || 0, this._botsQuiet + 150 + Math.random() * 500);
     }
 

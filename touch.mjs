@@ -477,8 +477,16 @@ export function initTouchControls(mv, wp, app) {
     // app takes the focus), and from then on the view was dead while the stick
     // kept working. The id is now reclaimed as soon as no live finger owns it.
     const live = new Set();
+    // While a full-screen panel is up (settings, ONLINE, the boot menu) the game is
+    // paused and there is no camera to drag. This handler runs on window in the
+    // capture phase, so it used to claim a touch over a settings switch as a LOOK
+    // drag and preventDefault it, which killed the click before the panel ever saw
+    // it. One condition on the game's own menu flag, so it cannot drift from the
+    // panel's markup the way an allowlist would.
+    const menuUp = () => !!(window.DUST && window.DUST.game && window.DUST.game._menuOpen);
     const onTouchStart = (e) => {
         if (e.__dust) return; e.__dust = 1;
+        if (menuUp()) return;
         let claimed = false;
         for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
@@ -505,6 +513,7 @@ export function initTouchControls(mv, wp, app) {
     };
     const onTouchMove = (e) => {
         if (e.__dust) return; e.__dust = 1;
+        if (menuUp()) return;
         let claimed = false;
         for (let i = 0; i < e.changedTouches.length; i++) {
             const t = e.changedTouches[i];
