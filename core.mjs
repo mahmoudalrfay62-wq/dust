@@ -449,7 +449,13 @@ export class Game extends Script {
     // A bind-pose soldier reads as a statue. These are fixed rotations on the
     // shoulder and elbow bones: arms down, slight bend, so the silhouette is a
     // man standing with a rifle rather than a man with his arms out.
-    poseCharacter(entity) {
+    // `isPlayer` decides which bones become the game's reference set. poseCharacter is
+    // called for the player AND for every bot, and it used to overwrite this.charBones
+    // each time - so after the bots were built, charBones pointed at the LAST BOT, and
+    // every consumer of it (the walk cycle, the spine counter-yaw, the weapon mount)
+    // was posing a bot. That is the mechanism behind "the value is right and the render
+    // ignores it". The player's bones now live in this.playerBones and never move.
+    poseCharacter(entity, isPlayer) {
         const bones = {};
         const index = (e) => { bones[e.name] = e; e.children.forEach(index); };
         index(entity);
@@ -488,7 +494,11 @@ export class Game extends Script {
             set(/Bip01_L_UpperArm/, 0, 0, -58);
             set(/Bip01_L_Forearm/, 22, 0, 0);
         }
-        this.charBones = bones;
+        if (isPlayer) {
+            this.charBones = bones;
+            this.playerBones = bones;
+            this.playerModel = entity;
+        }
         this.handBone = bone(/Anim_Attachment_RH_012$/);
     }
 
@@ -542,11 +552,31 @@ export class Game extends Script {
         // is why moving the clone did nothing visible on the body. Dropping the
         // skin binding makes it a static mesh that sits where the node says.
         let unskinned = 0;
+        // A skinned mesh instance ignores its node transform and follows the skeleton,
+        // so the chest mount draws on the hand no matter where its node sits. Clearing
+        // `skinInstance` on the instance did not take - the render still reported one on
+        // all 11 - so the instances are REBUILT instead: a fresh MeshInstance built from
+        // the same mesh and material, bound to this node, with no skin at all.
         const unskin = (e) => {
             if (e.render) {
-                for (const mi of e.render.meshInstances) {
-                    if (mi.skinInstance) { mi.skinInstance = null; unskinned++; }
+                const mis = e.render.meshInstances || [];
+                if (mis.length) {
+                    const fresh = [];
+                    for (let i = 0; i < mis.length; i++) {
+                        const mi = mis[i];
+                        if (mi.skinInstance) { try { mi.skinInstance = null; } catch (err) { } }
+                        if (mi.mesh && mi.material) {
+                            const nm = new MeshInstance(mi.mesh, mi.material, e);
+                            nm.castShadow = mi.castShadow;
+                            nm.receiveShadow = mi.receiveShadow;
+                            nm.visible = mi.visible;
+                            fresh.push(nm);
+                            unskinned++;
+                        } else { fresh.push(mi); }
+                    }
+                    e.render.meshInstances = fresh;
                 }
+                e.render.enabled = true;
             }
             e.children.forEach(unskin);
         };
@@ -1903,7 +1933,7 @@ export class Game extends Script {
                 entity.enabled = (this.viewMode === 'third');
                 // the rig ships in an A-pose: drop the arms to the sides so the
                 // soldier reads as standing, not as a mannequin on a rack
-                this.poseCharacter(entity);
+                this.poseCharacter(entity, true);
                 this.setupPlayerWalk();
                 this.mountHeldWeapon();
                 // bots are the default: he opens one link and lands in a fight.
@@ -2494,7 +2524,7 @@ export class Game extends Script {
     // person his soldier used to slide across the snow with rigid legs, which is
     // exactly what he complained about in the enemies.
     setupPlayerWalk() {
-        const bones = this.charBones;
+        const bones = this.playerBones || this.charBones;
         if (!bones) return;
         const bone = (re) => { const k = Object.keys(bones).find((n) => re.test(n)); return k ? bones[k] : null; };
         const snap = (e) => { if (!e) return null; const a = e.getLocalEulerAngles(); return { x: a.x, y: a.y, z: a.z }; };
@@ -2576,12 +2606,13 @@ export class Game extends Script {
         // is Z-up); the base euler is captured once so nothing accumulates.
         if (Math.abs(kStrafe) > 1e-4) {
             if (!this._spineBase) {
-                const s1 = this.charBones && Object.keys(this.charBones).find((n) => /Bip01_Spine1/.test(n));
-                const s2 = this.charBones && Object.keys(this.charBones).find((n) => /Bip01_Spine2/.test(n));
+                const pb = this.playerBones || {};
+                const s1 = Object.keys(pb).find((n) => /Bip01_Spine1/.test(n));
+                const s2 = Object.keys(pb).find((n) => /Bip01_Spine2/.test(n));
                 this._spineBase = {
-                    b1: s1 ? this.charBones[s1] : null, b2: s2 ? this.charBones[s2] : null,
-                    e1: s1 ? this.charBones[s1].getLocalEulerAngles() : null,
-                    e2: s2 ? this.charBones[s2].getLocalEulerAngles() : null
+                    b1: s1 ? pb[s1] : null, b2: s2 ? pb[s2] : null,
+                    e1: s1 ? pb[s1].getLocalEulerAngles() : null,
+                    e2: s2 ? pb[s2].getLocalEulerAngles() : null
                 };
             }
             const sb = this._spineBase;
