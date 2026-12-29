@@ -2171,6 +2171,14 @@ export class Game extends Script {
             const d = Math.hypot(dx, dz) || 1;
             const hold = b.holdDist || 11;
             let moved = 0;
+            // no net progress for 3 s means the sticky side is the wrong one, or a corner
+            // has it pinned: try the other side regardless of which one it is holding
+            if (b._lastGap == null || d < b._lastGap - 0.15) { b._lastGap = d; b._stuckAt = now; }
+            else if (now - (b._stuckAt || now) > 3000) {
+                b.slideSide = -(b.slideSide === -1 ? -1 : 1);
+                b._stuckAt = now;
+                b._lastGap = d;
+            }
             // far away they run in, close up they walk: a bot that crawls at one
             // speed reads like a target dummy
             const speed = now < (this._botsQuiet || 0) ? 1.5 : (d > 18 ? 3.5 : 2.3);
@@ -2183,10 +2191,22 @@ export class Game extends Script {
             const botMove = (nx, nz) => {
                 if (!botBlocked(nx, nz)) { b.holder.setPosition(nx, baseY, nz); return true; }
                 const sx = nx - hp.x, sz = nz - hp.z;
-                const tries = [[-sz, sx], [sz, -sx]];
-                for (let i = 0; i < tries.length; i++) {
+                // STICKY SIDE. Trying the same perpendicular first every tick made the bot
+                // walk back the way it came as soon as its bearing to the player wobbled -
+                // two of three bots stood at a wall vibrating 0.2 m for a whole match.
+                // It picks a side on the first block and keeps it until that side is
+                // blocked too, then flips. The choice lives on the bot, not in here.
+                const held = b.slideSide === -1 ? -1 : 1;
+                const first = held === 1 ? [-sz, sx] : [sz, -sx];
+                const second = held === 1 ? [sz, -sx] : [-sz, sx];
+                const tries = [first, second];
+                for (let i = 0; i < 2; i++) {
                     const cx = hp.x + tries[i][0], cz = hp.z + tries[i][1];
-                    if (!botBlocked(cx, cz)) { b.holder.setPosition(cx, baseY, cz); return true; }
+                    if (!botBlocked(cx, cz)) {
+                        b.slideSide = i === 0 ? held : -held;   // flip only when the held side fails
+                        b.holder.setPosition(cx, baseY, cz);
+                        return true;
+                    }
                 }
                 return false;
             };
