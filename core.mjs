@@ -2566,6 +2566,26 @@ export class Game extends Script {
             outQ.mul2(hipsQ, outQ);
         }
         this.character.setRotation(outQ);
+        // SPINE COUNTER-YAW: the hips turn toward a strafe, and the chest must not go
+        // with them or the rifle points 30 degrees away from where the shots go, since
+        // firing uses the camera direction. -0.9 of the hips turn leaves the chest within
+        // about 3 degrees of the crosshair. The axis is the spine bone's local Z (this rig
+        // is Z-up); the base euler is captured once so nothing accumulates.
+        if (Math.abs(kStrafe) > 1e-4) {
+            if (!this._spineBase) {
+                const s1 = this.charBones && Object.keys(this.charBones).find((n) => /Bip01_Spine1/.test(n));
+                const s2 = this.charBones && Object.keys(this.charBones).find((n) => /Bip01_Spine2/.test(n));
+                this._spineBase = {
+                    b1: s1 ? this.charBones[s1] : null, b2: s2 ? this.charBones[s2] : null,
+                    e1: s1 ? this.charBones[s1].getLocalEulerAngles() : null,
+                    e2: s2 ? this.charBones[s2].getLocalEulerAngles() : null
+                };
+            }
+            const sb = this._spineBase;
+            const cy = -0.9 * kStrafe * 30;
+            if (sb.b1 && sb.e1) sb.b1.setLocalEulerAngles(sb.e1.x, sb.e1.y, sb.e1.z + cy);
+            if (sb.b2 && sb.e2) sb.b2.setLocalEulerAngles(sb.e2.x, sb.e2.y, sb.e2.z + cy);
+        }
         // The root sits at his feet, so tipping him over leaves the body in the air.
         // Drop the body until its lowest bone touches the ground, measured, not guessed.
         if (cb > 0.02 || pb > 0.02) {
@@ -2609,10 +2629,13 @@ export class Game extends Script {
             // thigh swing is biased backwards so the forward reach is shorter than
             // the drive back, which is the thing that makes a run read heavy
             const bias = 8;
+            // in a pure strafe the legs keep 40 percent of the fore-aft swing: a full
+            // 34 degree stride while the body slides sideways is the moonwalk read
+            const strafeLeg = 1 - 0.6 * Math.abs(this._strafeK || 0);
             // 34 degrees of thigh swing, not 28: the reference stride is longer
             // front to back, and the planted-foot bias grows with it
-            set(w.thighL, w.bTL, 'y', s * WALK_THIGH_SWING * amp - bias * amp - (cb * 34 + pb * 0));
-            set(w.thighR, w.bTR, 'y', -s * WALK_THIGH_SWING * amp - bias * amp - (cb * 34 + pb * 0));
+            set(w.thighL, w.bTL, 'y', (s * WALK_THIGH_SWING * amp - bias * amp) * strafeLeg - (cb * 34 + pb * 0));
+            set(w.thighR, w.bTR, 'y', (-s * WALK_THIGH_SWING * amp - bias * amp) * strafeLeg - (cb * 34 + pb * 0));
             // the trailing heel comes up toward the seat in the reference: a 38 degree
             // knee bend read as a shuffle, so the bend is 95 now
             set(w.calfL, w.bCL, 'z', Math.max(0, -s) * WALK_KNEE_BEND * amp + (cb * 46 + pb * 8));
