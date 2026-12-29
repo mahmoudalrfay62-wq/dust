@@ -2484,6 +2484,8 @@ export class Game extends Script {
     startMatch(mode) {
         this.mode = mode || 'dm';
         this._exited = false;
+        // the pause card's own gate reads this: no match, no pause card
+        this._matchStarted = true;
         this.paused = false;
         this._menuOpen = false;
         if (this._bots && this._bots.length) {
@@ -2497,6 +2499,7 @@ export class Game extends Script {
 
     exitToMenu() {
         this._exited = true;
+        this._matchStarted = false;
         this.paused = true;
         for (const b of (this._bots || [])) { try { if (b.entity) b.entity.enabled = false; } catch (e) { } }
         try { if (this.wp && this.wp.reloading) { this.wp.reloading = false; this.wp.reloadT = 0; } } catch (e) { }

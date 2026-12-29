@@ -40,7 +40,9 @@
   @keyframes turn { 0%,45% { transform: rotate(0deg) } 70%,100% { transform: rotate(-90deg) } }
   #boot {
     position: fixed; inset: 0; display: flex; align-items: stretch;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v277') center/cover no-repeat; color: #e7eef7; z-index: 100;
+    /* 115, not 100: the pause card is 110 so that it clears the HUD, and at 100 the
+       front end drew UNDER it. The main screen has to win over a pause card, always. */
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v277') center/cover no-repeat; color: #e7eef7; z-index: 115;
     transition: opacity .45s ease; padding: calc(16px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));
   }
   /* the art is bright in places, so a wash runs from the left (where the stack
@@ -249,7 +251,13 @@
     text-transform: none; opacity: .55; }
   #boot .mode.on { border-color: #ff8a3d; background: rgba(255,138,61,.14); box-shadow: inset 0 0 0 1px rgba(255,138,61,.35); }
   /* in-game menu button and the pause card */
-  #menu-toggle { position: fixed; right: 12px; top: 96px; z-index: 40; padding: 7px 12px; border-radius: 8px;
+  /* OUTSIDE #stage ON PURPOSE, AND AT 70. The touch layer is a full-screen surface at
+     z-index 60 appended to <body>, and #stage carries no z-index of its own, so anything
+     inside the stage sits under the touch surface no matter what z-index it asks for.
+     MENU was inside the stage: on a phone the thumb on MENU went to the look surface and
+     the pause card could not be opened at all. Body level, above the touch layer (60),
+     below the pause card (110). */
+  #menu-toggle { position: fixed; right: 12px; top: 96px; z-index: 70; padding: 7px 12px; border-radius: 8px;
     background: rgba(8,12,16,.62); color: #f0e7db; border: 1px solid rgba(255,255,255,.16);
     font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .14em; }
   #pause { position: fixed; inset: 0; z-index: 110; display: none; align-items: center; justify-content: center;
@@ -257,6 +265,11 @@
        sunset map behind it, not like a different game. */
     background: rgba(6,8,10,.58); }
   #pause.on { display: flex; }
+  /* THE PAUSE CARD EXISTS ONLY IN A PAUSED MATCH. It has now been seen in two states it
+     does not belong in: on top of the main screen, and summoned during loading where it
+     waited behind the loading screen and was revealed by the hand over. The JS refuses to
+     open it outside a live match; this is the belt in case anything else ever sets it. */
+  body.frontend #pause, body.loading #pause { display: none !important; }
   /* the card has to look like it belongs to the front end, not like a debug dialog */
   #pause .pwrap { width: min(340px, 76vw); display: flex; flex-direction: column; gap: 8px;
     margin-top: -3vh;
@@ -282,7 +295,6 @@
 <div id="rotate"><div class="phone"></div><b>Turn your phone</b><div>the game plays in landscape</div></div>
 <div id="touch-toggle">TOUCH</div>
 <div id="view-toggle">VIEW 1ST</div>
-<div id="menu-toggle">MENU</div>
 <div id="pause">
   <div class="pwrap">
     <div class="ptitle">PAUSED</div>
@@ -292,6 +304,7 @@
 </div>
 
 <div id="load">LOADING</div>
+<div id="menu-toggle">MENU</div>
 <div id="err"></div>
 
 <script type="importmap">
@@ -301,9 +314,9 @@
 import { initSettings } from './settings.mjs?v277';
 import { initOnline } from './online.mjs?v277';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v310';
-import { PlayerMovement } from './player-movement.mjs?v310';
-import { Weapon } from './gun.mjs?v310';
+import { Game } from './core.mjs?v311';
+import { PlayerMovement } from './player-movement.mjs?v311';
+import { Weapon } from './gun.mjs?v311';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -628,21 +641,42 @@ for (const b of modes) {
     for (const o of modes) o.classList.toggle('on', o === b);
   });
 }
-try { document.body.classList.add('frontend'); } catch (e) { }
+try { document.body.classList.add('frontend', 'loading'); } catch (e) { }
 const startMatch = (mode) => {
   try { document.body.classList.remove('frontend'); } catch (e) { }
   const g = window.DUST && window.DUST.game;
   if (g && g.startMatch) { try { g.startMatch(mode); } catch (e) { console.warn('startMatch', e && e.message); } }
 };
 const pauseEl = document.getElementById('pause');
+// ONE PLACE THAT DECIDES WHETHER A PAUSE CARD MAY EXIST AT ALL.
+// A pause card means "a match is running and it is held". On the loading screen and on
+// the main screen there is no match to hold, so there is nothing to pause and the card
+// must not be summonable - a press of Escape there used to put it on the main screen.
+const pauseAllowed = () => {
+  const g = window.DUST && window.DUST.game;
+  if (!g || !g._matchStarted) return false;
+  if (g._exited) return false;
+  if (document.body.classList.contains('frontend')) return false;
+  if (document.body.classList.contains('loading')) return false;
+  return true;
+};
 const openPause = (on) => {
   if (!pauseEl) return;
+  if (on && !pauseAllowed()) on = false;   // refuse the open, and clear the whole state with it
   pauseEl.classList.toggle('on', !!on);
   try { document.body.classList.toggle('paused', !!on); } catch (e) { }
   const g = window.DUST && window.DUST.game;
   if (g) { try { g._menuOpen = !!on; } catch (e) { } }
 };
 const menuBtn = document.getElementById('menu-toggle');
+// THE MENU BUTTON IS MOVED OUT OF #stage AT STARTUP. The touch layer is a full-screen
+// surface at z-index 60 appended to <body>; #stage has no z-index of its own, so anything
+// inside the stage sits under that surface whatever z-index it asks for. MENU lived in
+// the stage, so a thumb on MENU went to the look surface and the pause card could not be
+// opened on a phone at all. Body level, above the touch layer.
+if (menuBtn && menuBtn.parentElement && menuBtn.parentElement !== document.body) {
+  try { document.body.appendChild(menuBtn); } catch (e) { }
+}
 if (menuBtn) {
   const tap = (e) => { e.stopPropagation(); e.preventDefault(); openPause(true); };
   menuBtn.addEventListener('click', tap);
@@ -667,10 +701,14 @@ if (pExit) {
   pExit.addEventListener('touchend', x, { passive: false });
 }
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { const on = pauseEl && pauseEl.classList.contains('on'); openPause(!on); }
+  if (e.key === 'Escape') {
+    const on = pauseEl && pauseEl.classList.contains('on');
+    if (on) openPause(false);              // closing is always allowed
+    else if (pauseAllowed()) openPause(true);
+  }
 });
 
-stop(mPlay, () => { startMatch(chosenMode); hide(); goFullscreen(); });
+stop(mPlay, () => { openPause(false); startMatch(chosenMode); hide(); goFullscreen(); });
 stop(mView, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); });
 stop(mTouch, () => { const el = document.getElementById('touch-toggle'); if (el) el.click(); });
 // CONTROLS used to be wired to the touch toggle, which on a phone only enabled
@@ -699,6 +737,7 @@ const loadTick = setInterval(() => {
       setTimeout(() => {
         if (!loadingEl) return;
         loadingEl.classList.add('gone');
+        try { document.body.classList.remove('loading'); } catch (e) { }
         // REMOVE IT, DO NOT JUST FADE IT. A full-screen fixed layer at opacity 0 is still
         // composited over the WebGL canvas every frame; measured on the served page this
         // was 0.2 fps with it in the document, and the frame's own work was 5-6 ms.
