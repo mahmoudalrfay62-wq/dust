@@ -3416,6 +3416,49 @@ export class Game extends Script {
             endScore: wrap.querySelector('#match-end-score'),
             endBack: wrap.querySelector('#match-end-back')
         };
+        // THE SCOREBOARD NEEDS A THUMB, NOT A KEY. He plays on a phone in a WebView: TAB does
+        // not exist there, so a keyboard-only scoreboard is a scoreboard he cannot open. The
+        // score readout in the HUD is the target, which is where the card already tells him
+        // the tap lives, and it toggles so the same tap closes it.
+        const bindTap = (el, fn) => {
+            if (!el) return;
+            el.style.pointerEvents = 'auto';
+            el.style.cursor = 'pointer';
+            // ONE TAP IS ONE TOGGLE. A finger fires touchend and then a synthesised click, so
+            // binding both made the board open and shut again inside the same tap - which is
+            // exactly what it looked like: a control that does nothing. The click is swallowed
+            // if a touch has just handled the same tap.
+            let lastTouch = 0;
+            el.addEventListener('touchend', (e) => {
+                e.stopPropagation(); e.preventDefault();
+                lastTouch = performance.now();
+                fn();
+            }, { passive: false });
+            el.addEventListener('click', (e) => {
+                e.stopPropagation(); e.preventDefault();
+                if (performance.now() - lastTouch < 500) return;
+                fn();
+            });
+        };
+        // THE TOUCH LAYER COVERS THE HUD. Measured: elementFromPoint at the centre of the score
+        // readout returns the touch surface, not the readout - the surface is a full-screen
+        // element at z 60, so a real finger never reaches anything in the HUD. That is the same
+        // reason MENU had to be moved out of the stage. So the scoreboard's tap target is a
+        // body-level strip above the surface, laid exactly over the score readout, and the
+        // readout itself stays where it is for reading.
+        try {
+            let strip = document.getElementById('score-tap');
+            if (!strip) {
+                strip = document.createElement('div');
+                strip.id = 'score-tap';
+                strip.style.cssText = 'position:fixed;left:0;top:calc(24px + env(safe-area-inset-top,0px));width:150px;height:44px;' +
+                    'z-index:72;background:transparent;pointer-events:auto;';
+                document.body.appendChild(strip);
+            }
+            bindTap(strip, () => this.toggleScoreboard());
+            this.hud.scoreTap = strip;
+        } catch (e) { }
+        bindTap(this.hud.board, () => this.toggleScoreboard(false));
         this._hudTick = 0;
         this._killLine = 0;
         this.updateHud();
