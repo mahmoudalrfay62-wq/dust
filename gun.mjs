@@ -283,6 +283,11 @@ export class Weapon extends Script {
     reload() {
         if (this.reloading || this.ammo === this.magazine) return;
         this.reloading = true;
+        // an EMPTY reload has a charging handle to work on top of the magazine change,
+        // so it runs longer and plays a longer pose sequence. His instruction: slow
+        // enough to read - 1.5 s tactical, 1.95 s empty.
+        this.reloadEmpty = this.ammo <= 0;
+        this.reloadT = this.reloadEmpty ? 1.95 : 1.5;
         this.reloadStart = performance.now();
         // a deadline rather than a timer: the reload has to freeze with the match
         // while the phone is upright, or it finishes behind the gate
