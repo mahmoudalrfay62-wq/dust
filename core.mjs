@@ -1819,23 +1819,27 @@ export class Game extends Script {
         };
         this.toggleView = () => this.setView(this.viewMode === 'first' ? 'third' : 'first');
 
-        // ?camfreeze=1 holds the third-person rig where the query string puts it, so a
-        // still can be taken from the side or the front instead of from behind his back.
-        // Dev only: without the flag nothing here runs and what he sees is untouched.
-        // cyaw = degrees around him, cdist = metres back, cheight = metres up.
+        // ?camfreeze=1 SWAPS IN A SECOND CAMERA instead of fighting the one the game
+        // drives. The debug camera is a world-space entity with its own camera
+        // component and the player's camera component is switched off, so nothing can
+        // pull it back behind his back. Position it from the URL:
+        //   ?camfreeze=1&campos=x,y,z&camlook=x,y,z
+        // Dev only: without the flag none of this runs and what he sees is untouched.
         if (/[?&]camfreeze=1/.test(location.search)) {
-            const q = new URLSearchParams(location.search);
-            const cyaw = +(q.get('cyaw') || 90), cdist = +(q.get('cdist') || 2.9), chgt = +(q.get('cheight') || 0.05);
-            const hold = () => {
-                try {
-                    if (this.camRig) {
-                        this.camRig.setLocalPosition(0.55, chgt, cdist);
-                        this.camRig.setLocalEulerAngles(-6, cyaw, 0);
-                    }
-                } catch (e) { }
-                requestAnimationFrame(hold);
-            };
-            requestAnimationFrame(hold);
+            try {
+                const q = new URLSearchParams(location.search);
+                const num = (v, d) => { const n = parseFloat(v); return isFinite(n) ? n : d; };
+                const P = (q.get('campos') || '').split(',').map(Number);
+                const L = (q.get('camlook') || '').split(',').map(Number);
+                const Vec = this.camera.getPosition().constructor;
+                const dbg = new Entity('DebugCam');
+                dbg.addComponent('camera', { fov: 55, nearClip: 0.05, farClip: 500, clearColor: this.app.scene.fog ? this.app.scene.fog.color : undefined });
+                this.app.root.addChild(dbg);
+                dbg.setPosition(num(P[0], 0), num(P[1], 2), num(P[2], 4));
+                if (L.length === 3 && L.every((n) => isFinite(n))) dbg.lookAt(new Vec(L[0], L[1], L[2]));
+                if (this.camera && this.camera.camera) this.camera.camera.enabled = false;
+                this._debugCam = dbg;
+            } catch (e) { console.warn('camfreeze skipped', e && e.message); }
         }
 
         camera.addComponent('script');
@@ -2685,6 +2689,30 @@ export class Game extends Script {
             set(w.armL, w.bAL, 'y', pb * 42); set(w.armR, w.bAR, 'y', -pb * 42);
             this.character.setLocalPosition(0, Math.sin(t * 1.1) * 0.008 - drop, 0);
         }
+        // THE HOLD WINS OVER THE SWING. The walk cycle above writes the arm bones every
+        // frame, which is why the rifle swung at his thigh with no hand on it. In third
+        // person the arms go back into the hold after the swing has had its turn.
+        // Angles solved on this rig against the drawn body: the right hand lands on the
+        // grip (the grip point is the hand bone's origin by construction) and the left
+        // hand comes within 0.027 m of the foregrip.
+        if (this.viewMode === 'third') this._applyArmHold();
+    }
+
+    // third-person arm hold, applied after the walk cycle so it cannot be overwritten
+    _applyArmHold() {
+        const pb = this.playerBones;
+        if (!pb) return;
+        if (!this._holdBones) {
+            const k = (re) => Object.keys(pb).find((n) => re.test(n));
+            const ru = k(/Bip01_R_UpperArm/), rf = k(/Bip01_R_Forearm/);
+            const lu = k(/Bip01_L_UpperArm/), lf = k(/Bip01_L_Forearm/);
+            this._holdBones = { ru: ru && pb[ru], rf: rf && pb[rf], lu: lu && pb[lu], lf: lf && pb[lf] };
+        }
+        const b = this._holdBones;
+        if (b.ru) b.ru.setLocalEulerAngles(0, -2, -100);
+        if (b.rf) b.rf.setLocalEulerAngles(212, 82, 10);
+        if (b.lu) b.lu.setLocalEulerAngles(-37, -45, -157);
+        if (b.lf) b.lf.setLocalEulerAngles(46, -37, 56);
     }
 
     // The walk cycle: thighs swing opposite each other, the knee only bends one
