@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=238';
+import { Fx } from './fx.mjs?v=239';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -2752,20 +2752,33 @@ export class Game extends Script {
         const grow = () => {
             k += 0.11;
             if (k >= 1) { blast.destroy(); return; }
-            const s = 0.4 + k * R * 1.5;
+            // the visible fireball reaches the damage radius, so what you see is what
+            // hurts: the sphere primitive has radius 0.5, so scale 2*R is radius R
+            const s = 0.4 + k * R * 2.0;
             blast.setLocalScale(s, s, s);
             requestAnimationFrame(grow);
         };
         requestAnimationFrame(grow);
         try { if (this.wp && this.wp._puff) this.wp._puff('spark', new Vec3(x, y, z), { pool: 14, from: 0.1, to: 0.5, alpha: 0.8, life: 0.4, rise: 2.2 }); } catch (e) { }
         if (ent) setTimeout(() => { try { ent.destroy(); } catch (e) { } }, 60);
+        // Line of sight: the grenade's own flight stops on the map, so damage must
+        // too, or a nade that bounces off a wall hurts everyone behind it. This is
+        // the same DDA the flight and the bullets use, not a second probe.
+        const los = (tx, ty, tz) => {
+            if (!this.voxel || !this.voxel.raycast) return true;
+            const dx = tx - x, dy = ty - y, dz = tz - z;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < 0.35) return true;                 // the blast is on top of them
+            const dir = new Vec3(dx / d, dy / d, dz / d);
+            try { return this.voxel.raycast(new Vec3(x, y, z), dir, d - 0.25) < 0; } catch (e) { return true; }
+        };
         // damage by distance, plates and bots alike
         const list = (this.wp && this.wp.targets) || [];
         for (const t of list) {
             if (t.dead || !t.box) continue;
             const cx = (t.box.min.x + t.box.max.x) / 2, cy = (t.box.min.y + t.box.max.y) / 2, cz = (t.box.min.z + t.box.max.z) / 2;
             const d = Math.hypot(cx - x, cy - y, cz - z);
-            if (d > R) continue;
+            if (d > R || !los(cx, cy, cz)) continue;
             const dmg = MAX * (1 - d / R);
             t.hp -= dmg;
             t.flash = 0.12;
@@ -2776,7 +2789,7 @@ export class Game extends Script {
         const pp = this.player && this.player.getPosition();
         if (pp) {
             const d = Math.hypot(pp.x - x, pp.y + 0.9 - y, pp.z - z);
-            if (d < R && this.health > 0) this.takeDamage(MAX * (1 - d / R), null);
+            if (d < R && this.health > 0 && los(pp.x, pp.y + 0.9, pp.z)) this.takeDamage(MAX * (1 - d / R), null);
         }
     }
 
