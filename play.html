@@ -312,11 +312,11 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v322';
+import { initOnline } from './online.mjs?v323';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v322';
-import { PlayerMovement } from './player-movement.mjs?v322';
-import { Weapon } from './gun.mjs?v322';
+import { Game } from './core.mjs?v323';
+import { PlayerMovement } from './player-movement.mjs?v323';
+import { Weapon } from './gun.mjs?v323';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -742,6 +742,49 @@ const openPause = (on) => {
   const g = window.DUST && window.DUST.game;
   if (g) { try { g._menuOpen = !!on; } catch (e) { } }
 };
+// the corner tap in the touch layer asks for the card through this one function, so there
+// is still exactly one place that decides whether a pause card may exist
+window.DUST = window.DUST || {};
+window.DUST.togglePause = () => openPause(!(pauseEl && pauseEl.classList.contains('on')));
+
+// THE CORNER TAP. He cannot get out on his phone: the MENU button is reachable by a real
+// touch in a desktop browser and still is not reachable by his thumb, so the card stops
+// depending on that button. A short tap in the top-right corner of the screen opens it -
+// the top-right corner of the look surface is the one place we know his finger lands,
+// because he looks around with it all evening. A tap, not a drag: inside 10 px and up
+// inside 300 ms, so looking around can never open the menu by accident.
+// It lives here, next to openPause, rather than in the touch layer: one gesture, one owner.
+(function () {
+  const CORNER = 90, SLOP = 10, MS = 300;
+  const downs = new Map();
+  let last = 0;
+  const inC = (x, y) => { const w = window.innerWidth || 0; return w >= CORNER && y <= CORNER && x >= w - CORNER; };
+  const start = (x, y, id) => { if (inC(x, y)) downs.set(id, { x: x, y: y, t: performance.now(), moved: false }); };
+  const move = (x, y, id) => { const d = downs.get(id); if (d && (Math.abs(x - d.x) > SLOP || Math.abs(y - d.y) > SLOP)) d.moved = true; };
+  const end = (x, y, id) => {
+    let d = downs.get(id);
+    // a browser can hand the end of one touch a different id than its start
+    if (!d && downs.size === 1 && inC(x, y)) d = downs.values().next().value;
+    downs.delete(id);
+    if (!d) return;
+    if (d.moved || Math.abs(x - d.x) > SLOP || Math.abs(y - d.y) > SLOP) return;
+    if (performance.now() - d.t > MS) return;
+    const now = performance.now();
+    if (now - last < 400) return;   // one tap is one toggle, even if it arrives on two paths
+    last = now;
+    openPause(!(pauseEl && pauseEl.classList.contains('on')));
+  };
+  const wire = (t) => {
+    t.addEventListener('pointerdown', (e) => start(e.clientX, e.clientY, 'p' + e.pointerId), true);
+    t.addEventListener('pointermove', (e) => move(e.clientX, e.clientY, 'p' + e.pointerId), true);
+    t.addEventListener('pointerup', (e) => end(e.clientX, e.clientY, 'p' + e.pointerId), true);
+    t.addEventListener('pointercancel', (e) => downs.delete('p' + e.pointerId), true);
+    t.addEventListener('touchstart', (e) => { for (let i = 0; i < e.changedTouches.length; i++) { const c = e.changedTouches[i]; start(c.clientX, c.clientY, 't' + c.identifier); } }, { capture: true, passive: true });
+    t.addEventListener('touchend', (e) => { for (let i = 0; i < e.changedTouches.length; i++) { const c = e.changedTouches[i]; end(c.clientX, c.clientY, 't' + c.identifier); } }, { capture: true });
+    t.addEventListener('touchcancel', (e) => { for (let i = 0; i < e.changedTouches.length; i++) { downs.delete('t' + e.changedTouches[i].identifier); } }, { capture: true });
+  };
+  wire(document);
+})();
 const menuBtn = document.getElementById('menu-toggle');
 // THE MENU BUTTON IS MOVED OUT OF #stage AT STARTUP. The touch layer is a full-screen
 // surface at z-index 60 appended to <body>; #stage has no z-index of its own, so anything
