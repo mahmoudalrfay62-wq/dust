@@ -799,9 +799,26 @@ export function initTouchControls(mv, wp, app) {
     // ---------------------------------------------------------------- settings
     // He can move every control and set how solid they are. The layout is kept
     // in localStorage so it survives a reload.
-    const SKEY = 'dust-touch-layout-v1';
+    const SKEY = 'dust-touch-layout-v1';   // positions only, one key for one job
+    const GKEY = 'dust-settings-v2';       // btnOpacity lives here, owned by the LAYOUT tab
     const saved = (() => { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } })();
-    let opacity = saved.opacity !== undefined ? saved.opacity : 0.72;
+    const gread = () => { try { return JSON.parse(localStorage.getItem(GKEY) || '{}') || {}; } catch (e) { return {}; } };
+    // Opacity has one home now. A layout saved before this change kept its opacity in
+    // the layout key, so that value is carried over once rather than resetting his
+    // controls to the default on the first load after the change.
+    const storedOpacity = (() => {
+        const g = gread();
+        if (g.btnOpacity !== undefined && g.btnOpacity !== null) return Number(g.btnOpacity);
+        if (saved.opacity !== undefined) return Number(saved.opacity) * 100;
+        return 72;
+    })();
+    let opacity = Math.max(0.2, Math.min(1, storedOpacity / 100));
+    const writeOpacity = (pct) => {
+        const v = Math.max(20, Math.min(100, Math.round(Number(pct) || 72)));
+        opacity = v / 100;
+        try { const g = gread(); g.btnOpacity = v; localStorage.setItem(GKEY, JSON.stringify(g)); } catch (e) { }
+        return v;
+    };
     let moveMode = false;
 
     const controls = { FIRE: fire, AIM: aim, JUMP: jump, SLIDE: slideBtn, STANCE: stanceBtn, RELOAD: reloadBtn, TURN_L: turnL, TURN_R: turnR, VIEW: view, STICK: stick };
@@ -811,7 +828,7 @@ export function initTouchControls(mv, wp, app) {
         });
     };
     const saveLayout = () => {
-        const o = { opacity, pos: {} };
+        const o = { pos: {} };
         Object.entries(controls).forEach(([k, el]) => {
             o.pos[k] = [el.style.left, el.style.top, el.style.right, el.style.bottom];
         });
@@ -877,7 +894,7 @@ export function initTouchControls(mv, wp, app) {
     // everything, and the old floating panel is only a fallback now
     window.DUST_LAYOUT = {
         opacity: () => Math.round(opacity * 100),
-        setOpacity: (v) => { opacity = Math.max(0.2, Math.min(1, Number(v) / 100)); applyOpacity(); saveLayout(); },
+        setOpacity: (v) => { writeOpacity(v); applyOpacity(); },
         move: () => !!moveMode,
         setMove: (on) => { moveMode = !!on; moveBtn.style.background = moveMode ? 'rgba(255,138,61,.75)' : ''; moveBtn.style.color = moveMode ? '#0b0f13' : ''; },
         reset: () => { try { localStorage.removeItem(SKEY); } catch (e) { } location.reload(); },
@@ -885,7 +902,7 @@ export function initTouchControls(mv, wp, app) {
         setDiag: (on) => { try { localStorage.setItem('dust-diag', on ? '1' : '0'); } catch (e) { } syncDiagBtn(); drawDiag(); }
     };
 
-    panel.querySelector('#dust-opacity').addEventListener('input', (e) => { opacity = Number(e.target.value) / 100; applyOpacity(); saveLayout(); });
+    panel.querySelector('#dust-opacity').addEventListener('input', (e) => { writeOpacity(e.target.value); applyOpacity(); });
     const moveBtn = panel.querySelector('#dust-move');
     moveBtn.addEventListener('click', () => { moveMode = !moveMode; moveBtn.style.background = moveMode ? 'rgba(255,138,61,.75)' : ''; moveBtn.style.color = moveMode ? '#0b0f13' : ''; });
     panel.querySelector('#dust-reset').addEventListener('click', () => { try { localStorage.removeItem(SKEY); } catch (e) { } location.reload(); });
@@ -947,7 +964,10 @@ export function initTouchControls(mv, wp, app) {
         sizeScale = (s.btnSize || 100) / 100;
         lookSens = 0.0032 * ((s.sens || 100) / 100);
         if (mv) mv.adsSensMul = (s.adsSens || 125) / 100;
-        const dim = Math.max(0.25, Math.min(1, (s.btnOpacity || 72) / 100));
+        // the LAYOUT slider is the only writer of this value, so the stored one wins
+        // over whatever the settings draft carries
+        const dim = Math.max(0.2, Math.min(1, (gread().btnOpacity !== undefined ? Number(gread().btnOpacity) : storedOpacity) / 100));
+        opacity = dim;
         const discs = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade];
         if (padEl) discs.push(padEl);
         if (typeof gear !== 'undefined' && gear) discs.push(gear);

@@ -45,7 +45,15 @@ export function loadSettings() {
 }
 
 export function saveSettings(s) {
-    try { localStorage.setItem(KEY, JSON.stringify(s)); } catch (e) { }
+    try {
+        // btnOpacity belongs to the LAYOUT tab. Keep whatever is on disk so saving
+        // another setting cannot quietly put the buttons back to the old value.
+        let disk = {};
+        try { disk = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { }
+        const out = Object.assign({}, s);
+        if (disk.btnOpacity !== undefined) out.btnOpacity = disk.btnOpacity;
+        localStorage.setItem(KEY, JSON.stringify(out));
+    } catch (e) { }
 }
 
 // ---- the rows, per category ------------------------------------------------
@@ -61,7 +69,6 @@ const ROWS = {
     ],
     controls: [
         { key: 'btnSize', label: 'Button size', type: 'range', min: 80, max: 130, step: 5, unit: '%' },
-        { key: 'btnOpacity', label: 'Button opacity', type: 'range', min: 25, max: 100, step: 5, unit: '%' },
         { key: 'arrows', label: 'Turn arrows', type: 'switch' },
         { key: 'pad', label: 'Look pad', type: 'switch' }
     ],
