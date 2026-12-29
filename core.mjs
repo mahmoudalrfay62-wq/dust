@@ -450,13 +450,34 @@ export class Game extends Script {
         // Z on the upper arm is the only axis that brings the arm in against the
         // torso: -60 hangs it down, anything toward 0 splays it out sideways, so
         // this stays at -60 and the carry height comes from the elbow bend
-        set(/Bip01_R_UpperArm/, 0, 0, -60);
-        set(/Bip01_R_Forearm/, 90, 0, 0);
+        // THE CHEST CARRY IS BEHIND ?carry=1, OFF BY DEFAULT.
+        // It was solved numerically (right hand 1.160 m up, 0.277 m forward, 0.061 m
+        // right of the spine) and it lifts the rifle to the chest, but our test rig
+        // cannot render a posed skinned body - every still tonight showed an unmoving
+        // mannequin - so this has NOT been checked by eye. Measured distance between the
+        // drawn right hand and the rifle's grip point with this pose: 0.206 m, which is
+        // not close enough to call it "held". Default stays the old hold so nobody gets
+        // a regression; ?carry=1 shows the new one.
+        const CARRY = new URLSearchParams(location.search).get('carry') === '1';
+        if (CARRY) {
+            set(/Bip01_R_UpperArm/, 0, -2, -100);
+            set(/Bip01_R_Forearm/, 212, 82, 10);
+        } else {
+            set(/Bip01_R_UpperArm/, 0, 0, -60);
+            set(/Bip01_R_Forearm/, 90, 0, 0);
+        }
         // left hand up on the foregrip: the arm comes forward and across with
         // the elbow bent, so he reads as carrying the rifle two-handed at
         // low-ready instead of dangling it one-handed at his side
-        set(/Bip01_L_UpperArm/, 0, 0, -58);
-        set(/Bip01_L_Forearm/, 22, 0, 0);
+        // left hand to the foregrip (1.185 m up, 0.442 m forward, 0.100 m left of the
+        // spine) - same ?carry=1 gate as the right arm
+        if (CARRY) {
+            set(/Bip01_L_UpperArm/, 0, -40, -132);
+            set(/Bip01_L_Forearm/, 46, -42, 40);
+        } else {
+            set(/Bip01_L_UpperArm/, 0, 0, -58);
+            set(/Bip01_L_Forearm/, 22, 0, 0);
+        }
         this.charBones = bones;
         this.handBone = bone(/Anim_Attachment_RH_012$/);
     }
@@ -473,13 +494,136 @@ export class Game extends Script {
         if (this.heldWeapon || !this.handBone || !this.viewmodelEntity || !this.character) return;
         this.heldWeapon = this.makeHeldWeapon(this.character, this.handBone);
         try {
+            const jp = new URLSearchParams(location.search).get('jtest');
+            if (jp) {
+                const pose = {};
+                for (const part of jp.split(';')) {
+                    const [nm, vals] = part.split(':');
+                    if (nm && vals) pose[nm] = vals.split(',').map(Number);
+                }
+                const cnt = this.poseDrawnBones(pose);
+                console.log('jtest wrote', cnt, 'bones');
+            }
+        } catch (e) { }
+        try {
             const bones = {}; const index = (e) => { bones[e.name] = e; e.children.forEach(index); }; index(this.character);
             const chestKey = Object.keys(bones).find((n) => /Bip01_Spine2|Bip01_Spine1/.test(n));
-            if (chestKey) this.chestWeapon = this.makeChestWeapon(this.character, bones[chestKey]);
+            // the chest mount is built from the hand-mounted rifle instead: see mountTpRifle
+            if (false && chestKey) this.chestWeapon = this.makeChestWeapon(this.character, bones[chestKey]);
             // REVERTED: the chest mount never rendered correctly on this rig - three
             // attempts, all of which passed the numeric checks and failed the eye. The
             // hand mount is the carry, low and all, until someone builds it properly.
         } catch (e) { }
+    }
+
+    // ------------------------------------------------- third-person rifle mount
+    // The rifle for the body he sees is built from the hand-mounted clone, which
+    // is the only copy in this project that is known to render at the right size,
+    // and then hung in the body's own space at a chest carry: horizontal across
+    // the front of the torso, muzzle forward and 14 degrees down, buttstock at the
+    // right shoulder, 0.28 m forward of the spine so it clears the vest.
+    mountTpRifle() {
+        if (this.tpRifle || !this.character || !this.heldWeapon) return;
+        const src = this.heldWeapon;
+        const clone = src.clone();
+        clone.name = 'TpRifle';
+        // The rig's meshes are skinned, and a skinned mesh instance ignores its
+        // node transform entirely - it follows the skeleton it was bound to. That
+        // is why moving the clone did nothing visible on the body. Dropping the
+        // skin binding makes it a static mesh that sits where the node says.
+        let unskinned = 0;
+        const unskin = (e) => {
+            if (e.render) {
+                for (const mi of e.render.meshInstances) {
+                    if (mi.skinInstance) { mi.skinInstance = null; unskinned++; }
+                }
+            }
+            e.children.forEach(unskin);
+        };
+        unskin(clone);
+        // a clone of the viewmodel copy carries that copy's disabled state, and its
+        // mesh instances keep the layers they were added to. force both live here and
+        // put them on the layers the body itself renders on.
+        let bodyLayer = null;
+        try {
+            const rcs = this.character.findComponents('render');
+            for (const rc of rcs) {
+                const mi = rc.meshInstances && rc.meshInstances[0];
+                if (mi && mi.visible && mi.mesh) { bodyLayer = mi.layer || null; break; }
+            }
+        } catch (e) { }
+        const dump = [];
+        const fix = (e) => {
+            if (e.render) {
+                const mis = e.render.meshInstances || [];
+                dump.push({ n: e.name, en: e.render.enabled, m: mis.length,
+                    vis: mis.map((x) => (x.visible ? 1 : 0)).join(''),
+                    lay: mis.map((x) => (x.layer && x.layer.name) || '-').join('|'),
+                    mat: mis.map((x) => (x.material && x.material.name) || '-').join('|') });
+                e.render.enabled = true;
+                for (const mi of mis) {
+                    mi.visible = true;
+                    if (bodyLayer) mi.layer = bodyLayer;
+                }
+            }
+            e.enabled = true;
+            e.children.forEach(fix);
+        };
+        try { fix(clone); } catch (e) { console.warn('tp fix failed', e && e.message); }
+        console.log('TPDUMP ' + JSON.stringify(dump).slice(0, 1400));
+        console.log('TPBODYLAYER ' + ((bodyLayer && bodyLayer.name) || 'none'));
+        const ws = src.getWorldTransform().getScale();
+        const pw = this.character.getWorldTransform().getScale();
+        this.character.addChild(clone);
+        // set the local scale so the WORLD scale matches the rifle that renders
+        clone.setLocalScale(ws.x / (pw.x || 1), ws.y / (pw.y || 1), ws.z / (pw.z || 1));
+        const ov = parseFloat(new URLSearchParams(location.search).get('tpscale') || '0');
+        if (ov) clone.setLocalScale(ov / (pw.x || 1), ov / (pw.y || 1), ov / (pw.z || 1));
+        this.tpRifle = clone;
+        this.tpCarryEuler = this.tpCarryEuler || [90, -90, -14];
+        // NOTE: the clone path is a dead end - it renders nothing at any scale (see
+        // /workspace/pc-fps/NOTES-chest.md). It must not disable the hand-mounted
+        // copy, which is the only rifle that actually draws on the body.
+        console.log('tp rifle mounted, scale', ws.x.toFixed(3), ws.y.toFixed(3), ws.z.toFixed(3), 'unskinned', unskinned);
+    }
+
+    _tpCarryQuat() {
+        const e = this.tpCarryEuler || [90, -90, -14];
+        const q = new Quat();
+        q.setFromEulerAngles(e[0], e[1], e[2]);
+        return q;
+    }
+
+    // body-space placement, re-read every frame: no bone maths touches the rifle
+    _updateTpRifle() {
+        const w = this.tpRifle;
+        if (!w || !this.character) return;
+        const body = this.character;
+        const B = body.getPosition();
+        // body.forward comes back as a zero vector on this rig, which is why the
+        // rifle had no forward offset at all and sat inside the vest: build the
+        // facing from the body's own rotation instead
+        // this rig is Z-up: local -Y is the body's forward (measured: localY maps
+        // to world +Y-up, localNegY to world forward, localZ to world up)
+        const q0 = body.getRotation();
+        const f = new Vec3(0, -1, 0);
+        q0.transformVector(f, f);
+        const up = new Vec3(0, 1, 0);
+        const right = new Vec3();
+        right.cross(f, up).normalize();
+        const FWD = 0.28, RIGHT = -0.10, UP = 1.26;
+        const tx = B.x + f.x * FWD + right.x * RIGHT;
+        const ty = B.y + UP;
+        const tz = B.z + f.z * FWD + right.z * RIGHT;
+        const q = body.getRotation();
+        const inv = new Quat(q.x, q.y, q.z, q.w).invert();
+        const d = new Vec3(tx - B.x, ty - B.y, tz - B.z);
+        const local = new Vec3();
+        inv.transformVector(d, local);
+        // the body carries its own scale, so a metre in body space is not a metre
+        const bw = body.getWorldTransform().getScale();
+        w.setLocalPosition(local.x / (bw.x || 1), local.y / (bw.y || 1), local.z / (bw.z || 1));
+        w.setLocalRotation(this._tpCarryQuat());
     }
 
     // The rifle carried ACROSS THE CHEST, parented to the spine rather than the hand.
@@ -499,15 +643,22 @@ export class Game extends Script {
         const clone = this.viewmodelEntity.clone();
         clone.name = 'ChestWeapon';
         clone.setLocalScale(1, 1, 1);
+        // The material-name filter below used to disable every render in the clone,
+        // because none of the rig's materials is called "weapon" - which is why the
+        // chest mount never appeared in any of the three earlier attempts. The
+        // clone is the viewmodel rig and nothing else, so all of it renders.
         const fix = (e) => {
-            if (e.render) {
-                e.render.layers = [0];
-                e.render.enabled = e.render.meshInstances.some((mi) => mi.material && /weapon/i.test(mi.material.name || ''));
-            }
+            if (e.render) { e.render.layers = [0]; e.render.enabled = true; }
             e.children.forEach(fix);
         };
         fix(clone);
         bodyEntity.addChild(clone);
+        // the clone comes in at the rig's own 0.025 scale and renders as a speck:
+        // take the scale the hand-mounted rifle actually renders at
+        try {
+            const ws = this.heldWeapon ? this.heldWeapon.getWorldTransform().getScale() : null;
+            if (ws) clone.setLocalScale(ws.x, ws.y, ws.z);
+        } catch (e) {}
         clone.chestBone = chestBone;
         clone.bodyRoot = bodyEntity;
         // the rig's barrel runs along its own +Y; this lays it along the body's forward
@@ -546,6 +697,32 @@ export class Game extends Script {
     // The same rifle, mounted the same way, on any body: the player and every bot.
     // It used to exist only on the player, so the bots walked around holding
     // nothing at all while their arms were posed around a rifle that was not there.
+    // The body he sees is skinned to a SECOND skeleton with j_* bone names
+    // (j_shoulder_ri_080, j_elbow_ri_082, j_wrist_ri_086, and the left equivalents).
+    // Those bones are not in charBones - they only exist inside each skinned mesh's
+    // skinInstance - so writing the ValveBiped chain moves the rifle but not the arm.
+    // This finds them by name across every skin on the body and writes them all.
+    poseDrawnBones(pose) {
+        if (!this.character || !pose) return 0;
+        let n = 0;
+        const want = Object.keys(pose);
+        const seen = new Set();
+        this.character.findComponents('render').forEach((rc) => {
+            for (const mi of rc.meshInstances) {
+                const si = mi.skinInstance;
+                if (!si || !si.bones) continue;
+                for (const bn of si.bones) {
+                    if (!bn || !bn.name || !want.includes(bn.name) || seen.has(bn)) continue;
+                    seen.add(bn);
+                    const v = pose[bn.name];
+                    bn.setLocalEulerAngles(v[0], v[1], v[2]);
+                    n++;
+                }
+            }
+        });
+        return n;
+    }
+
     makeHeldWeapon(bodyEntity, bone) {
         if (!bone || !this.viewmodelEntity || !bodyEntity) return null;
         const clone = this.viewmodelEntity.clone();
@@ -560,7 +737,19 @@ export class Game extends Script {
             e.children.forEach(fix);
         };
         fix(clone);
-        bone.addChild(clone);
+        // ?wmount=1 hangs the rifle off the DRAWN right hand's weapon tag
+        // (tag_weapon_right_0117 under j_wrist_ri_086) instead of the ValveBiped
+        // attachment, because the drawn body is a second skeleton
+        let host = bone;
+        try {
+            if (new URLSearchParams(location.search).get('wmount') === '1') {
+                let tag = null;
+                const findTag = (e) => { if (!tag && e.name === 'tag_weapon_right_0117') tag = e; e.children.forEach(findTag); };
+                findTag(bodyEntity);
+                if (tag) host = tag;
+            }
+        } catch (e) { }
+        host.addChild(clone);
         const Quat = clone.getRotation().constructor;
         const Vec3 = clone.getPosition().constructor;
         // muzzle up and across the chest: this is the carry the reference footage
@@ -575,7 +764,7 @@ export class Game extends Script {
         const world = new Quat(body.x, body.y, body.z, body.w);
         world.mul(desired);
         const chain = [];
-        let e = bone;
+        let e = host;
         while (e) { chain.push(e); e = e.parent; }
         const total = new Quat();
         total.set(0, 0, 0, 1);
@@ -2182,6 +2371,8 @@ export class Game extends Script {
         // the rifle follows his aim pitch, clamped: a chest-mounted rifle that keeps
         // pointing at the floor while he looks up reads worse than a low one
         if (this.chestWeapon && this.character) this._updateChestWeapon(this.chestWeapon, this.character);
+        if (this.heldWeapon && !this.tpRifle && new URLSearchParams(location.search).get('tpmode') === '1') { try { this.mountTpRifle(); } catch (e) { console.warn('tp rifle skipped', e && e.message); } }
+        this._updateTpRifle();
         // the cycle fades in over 0.18 s instead of switching on with the first
         // frame of movement: distance-driven legs otherwise snap to full stride
         const ampTarget = speed > 0.4 ? 1 : 0;
