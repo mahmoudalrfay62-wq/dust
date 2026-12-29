@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=206';
+import { Fx } from './fx.mjs?v=210';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2215,7 +2215,7 @@ export class Game extends Script {
     netEvent(state, reason, peer) {
         this._netPeer = peer || '';
         this._netState = state;
-        if (state === 'connected') this._netStart();
+        if (state === 'connected') { this._netWasConnected = true; this._netStart(); }
         else if (state === 'failed' || state === 'idle') this._netStop();
     }
 
@@ -2235,7 +2235,16 @@ export class Game extends Script {
         this._netPingAt = 0;
         this._makeRemote();
         this._guestHp = 100;
-        if (this.wp) this.wp.onShotFired = (o, d) => { try { this._netShotFired(o, d); } catch (e) { } };
+        // the remote body becomes a real target, so the ordinary fire path can hit
+        // him: same raycast, same aim assist, same blood. Its box follows the
+        // interpolated position every frame.
+        const rEnt = this._remote ? this._remote.entity : null;
+        this._netTarget = { remote: true, entity: rEnt, hp: 100, dead: false, flash: 0, box: { min: new Vec3(0, 0, 0), max: new Vec3(0, 0, 0) } };
+        if (this.wp && this.wp.targets) this.wp.targets.push(this._netTarget);
+        if (this.wp) {
+            this.wp.onShotFired = (o, d) => { try { this._netShotFired(o, d); } catch (e) { } };
+            this.wp.onRemoteHit = (dmg, at) => { try { this._netRemoteHit(dmg, at); } catch (e) { } };
+        }
         // their voice arrives on the audio transceiver that was negotiated with the
         // connection. Poll it for a few seconds after connect: the receiver's track
         // only becomes live once the other side swaps a microphone into it.
@@ -2252,8 +2261,43 @@ export class Game extends Script {
         this._netSay('ping', { ts: this._netPingAt });
     }
 
+    // a short line on screen, because a dropped match with no words is a dead end
+    _toast(text, ms) {
+        try {
+            let el = document.getElementById('dust-toast');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'dust-toast';
+                el.style.cssText = 'position:fixed;left:50%;top:54%;transform:translate(-50%,-50%);z-index:200;' +
+                    'padding:12px 18px;border-radius:6px;background:rgba(8,12,16,.88);border:1px solid rgba(255,120,90,.55);' +
+                    'color:#ffd9cf;font:600 13px/1.5 ui-monospace,Menlo,monospace;text-align:center;max-width:78vw;';
+                document.body.appendChild(el);
+            }
+            el.textContent = text;
+            el.style.display = 'block';
+            clearTimeout(this._toastT);
+            this._toastT = setTimeout(() => { el.style.display = 'none'; }, ms || 4000);
+        } catch (e) { }
+    }
+
     _netStop() {
         this._netOn = false;
+        // back to a normal match: the bots return and he is told what happened
+        try {
+            if (this._botsOnlineOff && this._bots) {
+                for (const b of this._bots) { b.holder.enabled = true; b.target.dead = false; b.target.hp = 100; b.dying = -1; }
+                this._botsOnlineOff = false;
+                this.armBotsQuiet();
+            }
+        } catch (e) { }
+        if (this._netWasConnected) { this._toast('انقطع الاتصال. رجعت للعب مع البوتات', 5000); this._netWasConnected = false; }
+        try {
+            if (this._netTarget && this.wp && this.wp.targets) {
+                const i = this.wp.targets.indexOf(this._netTarget);
+                if (i >= 0) this.wp.targets.splice(i, 1);
+            }
+            this._netTarget = null;
+        } catch (e) { }
         try { if (window.DUST_NET) window.DUST_NET.onData = null; } catch (e) { }
         if (this._remote) { this._remote.entity.enabled = false; }
     }
@@ -2273,6 +2317,8 @@ export class Game extends Script {
         if (m.t === 'shot') { this._netRemoteShot(m); return; }
         if (m.t === 'hp') { this._netHp(m); return; }
         if (m.t === 'respawn') { this._guestHp = 100; return; }
+        if (m.t === 'hit') { this._netHit(m); return; }
+        if (m.t === 'death') { if (m.who === 'guest' && !this._dead) this.die(); return; }
     }
 
     // the other phone's body, driven by what it sends
@@ -2337,6 +2383,15 @@ export class Game extends Script {
         return tmin;
     }
 
+    // the guest reports that it hit us. The host applies it to itself and tells the
+    // guest what happened; the guest never damages anything on its own.
+    _netHit(m) {
+        if (!this._netIsHost || !m) return;
+        this.takeDamage(m.dmg || 30, null);
+        this._netSay('hp', { who: 'host', hp: this.health });
+        if (this.health <= 0) this._netSay('death', { who: 'host' });
+    }
+
     // the guest's shot arrives here: the host tests it against its own body
     _netVoice(stream) {
         if (!stream) return;
@@ -2358,6 +2413,20 @@ export class Game extends Script {
     setPeerMuted(on) {
         this._peerMuted = !!on;
         if (this._voiceEl) this._voiceEl.muted = this._peerMuted;
+    }
+
+    // a hit on the other phone's body: the shooter reports it and nothing else.
+    // The host decides what it means for health, kills and respawn.
+    _netRemoteHit(dmg, at) {
+        if (!this._netOn) return;
+        if (this._netIsHost) {
+            // host shooting the guest: it owns that health, so apply it here
+            this._guestHp = Math.max(0, (this._guestHp == null ? 100 : this._guestHp) - dmg);
+            this._netSay('hp', { who: 'guest', hp: this._guestHp });
+            if (this._guestHp <= 0) this._netSay('death', { who: 'guest' });
+            return;
+        }
+        this._netSay('hit', { dmg: Math.round(dmg), at: [+at.x.toFixed(2), +at.y.toFixed(2), +at.z.toFixed(2)] });
     }
 
     _netHp(m) {
@@ -2412,6 +2481,13 @@ export class Game extends Script {
             r.speed = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
             r.lastX = x; r.lastZ = z;
             this._netApplied = (this._netApplied || 0) + 1;
+            // the hitbox follows the body that is drawn, not the last packet
+            const nt = this._netTarget;
+            if (nt) {
+                nt.box.min.set(x - 0.45, y + 0.05, z - 0.45);
+                nt.box.max.set(x + 0.45, y + 1.85, z + 0.45);
+                nt.dead = false;
+            }
             r.entity.setPosition(x, y, z);
             r.entity.setEulerAngles(0, yaw * 180 / Math.PI, 0);
         }
@@ -2877,6 +2953,7 @@ export class Game extends Script {
         }
         for (let i = 0; i < this.targets.length; i++) {
             const t = this.targets[i];
+            if (!t.entity) continue;   // the online body has a box and an entity, not a target rig
             if (t.flash > 0) {
                 t.flash -= dt;
                 const m = t.entity.render && t.entity.render.material;

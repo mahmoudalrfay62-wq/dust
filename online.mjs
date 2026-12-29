@@ -1,4 +1,4 @@
-import { Net } from './net.mjs?v=206';
+import { Net } from './net.mjs?v=210';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -87,10 +87,24 @@ export function initOnline(game) {
     net.onState = (state, reason, peer) => {
         // the game needs the same event: it is what starts the state sync
         try { if (game && game.netEvent) game.netEvent(state, reason, peer); } catch (e) { }
-        if (state === 'connected') setState('connected to ' + (peer || 'the other phone'), 'ok');
+        if (state === 'connected') { clearTimeout(connectTimer); setState('connected to ' + (peer || 'the other phone'), 'ok'); }
         else if (state === 'connecting') setState('connecting — ' + (reason || ''), '');
         else if (state === 'failed') setState('failed — ' + (reason || 'unknown') + '. Press RETRY.', 'bad');
         else setState('not connected', '');
+    };
+
+    // a connect that never lands must not leave him staring at "connecting" at 3 am
+    let connectTimer = null;
+    // the clock only covers the ICE attempt, never the human part: the host waits
+    // 12 s after it pastes the reply code, the guest gets a minute because it is
+    // sitting there while its friend copies a code by hand
+    const armTimeout = (ms) => {
+        clearTimeout(connectTimer);
+        connectTimer = setTimeout(() => {
+            if (net.state === 'connected') return;
+            setState('مش قادر أوصل. اتأكد إن الجهازين على نفس الشبكة وجرب تاني', 'bad');
+            try { net.close(); } catch (e) { }
+        }, ms || 12000);
     };
 
     const show = (host) => {
@@ -104,6 +118,7 @@ export function initOnline(game) {
 
     $('on-make').addEventListener('click', async () => {
         setState('gathering the invite…');
+        clearTimeout(connectTimer);
         try {
             const link = await net.host($('on-host-name').value.trim() || 'player 1');
             $('on-link').value = link;
@@ -111,11 +126,13 @@ export function initOnline(game) {
         } catch (e) { setState('failed — ' + (e.message || 'could not make an invite') + '. Press RETRY.', 'bad'); }
     });
     $('on-accept').addEventListener('click', async () => {
+        armTimeout(12000);
         try { await net.acceptAnswer($('on-reply').value); setState('connecting…'); }
         catch (e) { setState('failed — ' + (e.message || 'bad reply code') + '. Press RETRY.', 'bad'); }
     });
     $('on-join-go').addEventListener('click', async () => {
         setState('answering the invite…');
+        armTimeout(60000);
         try {
             const code = await net.join($('on-invite').value, $('on-join-name').value.trim() || 'player 2');
             $('on-answer').value = code;

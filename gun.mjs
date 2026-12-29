@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v=206';
+import { Sfx } from './sfx.mjs?v=210';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -507,13 +507,18 @@ export class Weapon extends Script {
             let dmg = this.damage;
             const rng = this.range || 45;
             if (bestT > rng) dmg *= Math.max(0.5, 1 - (bestT - rng) / rng);
-            bestTarget.hp -= dmg;
+            const remote = !!bestTarget.remote;
+            if (!remote) bestTarget.hp -= dmg;
             bestTarget.flash = 0.12;
-            const killed = bestTarget.hp <= 0;
+            const killed = !remote && bestTarget.hp <= 0;
             // a body answers differently from a wall
             if (this.fx) this.fx.puff('blood', hit, fxn, 1.2);
             if (this.sfx) { try { this.sfx.play('hit-body', 0.55); } catch (e) { } }
             if (this.onHit) this.onHit(killed);
+            // THE OTHER PLAYER IS A TARGET LIKE ANY OTHER, so a shot registers on him
+            // through the ordinary path: same raycast, same aim assist, same blood.
+            // His health is not decided here - the host owns it.
+            if (remote && this.onRemoteHit) this.onRemoteHit(dmg, hit);
             if (killed) bestTarget.onDeath && bestTarget.onDeath();
         }
         // prone and crouch kick less: the stance has to be worth something on the
