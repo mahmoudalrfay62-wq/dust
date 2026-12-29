@@ -235,7 +235,7 @@ export class Ragdoll {
         // a hard ceiling on what any single body may carry. A corpse's limbs never
         // realistically exceed this, and a glitch that would fling one across the
         // yard stops here instead. A ceiling only ever removes energy.
-        this.maxSpeed = 6;           // m/s
+        this.maxSpeed = 4;           // m/s
         this.maxSpin = 12;           // rad/s
         this.contactFriction = 0.35;  // tangential velocity kept per frame while touching
         this.contactNormalKeep = 0.95; // normal velocity kept per frame while touching
