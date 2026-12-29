@@ -947,8 +947,8 @@ export class Game extends Script {
         };
         // target: barrel a couple of degrees down, muzzle just right of and just below
         // the centre of the screen, which is where a Call of Duty viewmodel points
-        const targetAxis = new Vec3(0.01, 0.10, -1); targetAxis.normalize();
-        const targetMuzzle = new Vec3(0.18, -0.20, -0.88);
+        const targetAxis = new Vec3(0.005, 0.25, -1); targetAxis.normalize();
+        const targetMuzzle = new Vec3(0.19, -0.13, -0.80);
 
         for (let pass = 0; pass < 3; pass++) {
             const b = box();
@@ -2041,8 +2041,18 @@ export class Game extends Script {
                     // holding it, which is exactly what he kept pointing at.
                     // The kneepad stays off: it is not his arm and drawing it reads as a
                     // bug, not as a body.
-                    const KEEP = /weapon|viewmodel_arms|arm_skintone|crowfoot_glove/i;
-                    const DROP = /kneepad/i;
+                    // THE SLEEVE MESH IS THE TWO BLUE PILLOWS. viewmodel_arms_otter_3_3
+                    // is a FULL arm including the shoulder, and its nearest geometry
+                    // reaches 0.12 m BEHIND the eye, so at any viewmodel distance the
+                    // shoulder fills the bottom of the picture as a slab of fabric. The
+                    // forearm and the hand come from the other two meshes, so the sleeve
+                    // is dropped and the arm still reads as an arm: a bare forearm
+                    // coming in from the lower left with a gloved hand on the grip.
+                    // A near plane does not solve it - the sleeve's visible part reaches
+                    // as far forward as the skin does (measured 0.38 m), so clipping
+                    // close geometry cuts the arm and leaves the slab.
+                    const KEEP = /weapon|arm_skintone|crowfoot_glove/i;
+                    const DROP = /kneepad|viewmodel_arms/i;
                     const strip = (e) => {
                         if (e.render) {
                             const names = e.render.meshInstances.map((mi) => (mi.material && mi.material.name) || '');
