@@ -1506,7 +1506,7 @@ export class Game extends Script {
         const sun = new Entity('Sun');
         // THE KEY LIGHT IS A SETTING SUN: warm, low, and the only strong light in the
         // scene. Elevation 13 degrees rakes the geometry instead of washing it.
-        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.70, 0.46), intensity: 2.0,
+        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.78, 0.60), intensity: 1.95,
             castShadows: true, shadowResolution: 1024, shadowDistance: 45, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
         sun.setEulerAngles(-SUNSET.elev, SUNSET.az, 0);
         this.world.addChild(sun);
@@ -1542,9 +1542,10 @@ export class Game extends Script {
         // castShadows false, so the shadow map had nothing to write to and nothing to
         // read from - the map had no shadows at all. Behind ?shadows=1 while it is
         // measured on a phone; the quality setting is where it ends up.
-        const shadowsOn = /[?&]shadows=1/.test(location.search);
+        const shadowsOn = !/[?&]shadows=0/.test(location.search);
         ground.addComponent('render', { type: 'box', material: groundMat, castShadows: false, receiveShadows: shadowsOn });
         this._shadowsOn = shadowsOn;
+        this.setShadows(shadowsOn);
         ground.setPosition(0, -0.5, 0);
         ground.setLocalScale(this.arenaSize, 1, this.arenaSize);
         world.addChild(ground);
@@ -1614,6 +1615,14 @@ export class Game extends Script {
             if (/[?&]merge=1/.test(location.search)) this.applyMapBatching();
             this._dropFlatFloor(entity);
             this.buildMapWorld(entity);
+            // SHADOWS ARE ON BY DEFAULT. He asked for shadows on the character and the
+            // buildings in so many words, and a 13-degree sun with nothing casting is
+            // exactly the flat look he was trying to get away from. ?shadows=0 is the
+            // opt-out; the quality setting is where a phone that cannot afford them
+            // turns them down, not a default that hides them.
+            let shOn = true;
+            try { shOn = new URLSearchParams(location.search).get('shadows') !== '0'; } catch (e) { }
+            this.setShadows(shOn);
         }).catch((e) => {
             console.warn('map failed to load, keeping the blockout:', e && e.message);
             this.usingMap = false;
@@ -1721,13 +1730,15 @@ export class Game extends Script {
     setShadows(on) {
         this._shadowsOn = !!on;
         // app.scene.lights is EMPTY in this build: the real lights are components on
-        // entities, so the collection that looked obvious does nothing at all
+        // entities, so the collection that looked obvious does nothing at all.
+        // ONLY THE SUN CASTS. The old version flipped every directional light, which
+        // includes the viewmodel key light and the cool fill - a fill that casts shadows
+        // fills its own shadows back in, and the viewmodel light lives on its own layer.
         try {
             const lights = this.app.root.findComponents('light') || [];
             this._lightCount = lights.length;
-            for (const l of lights) {
-                if (l.type === 'directional') l.castShadows = !!on;
-            }
+            if (this.sun && this.sun.light) this.sun.light.castShadows = !!on;
+            else for (const l of lights) { if (l.type === 'directional') l.castShadows = !!on; }
         } catch (e) { }
         try { if (this.app.scene.layers.getLayerByName('World')) this.app.scene.layers.getLayerByName('World').enabled = true; } catch (e) { }
     }
