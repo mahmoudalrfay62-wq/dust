@@ -252,11 +252,14 @@
   #menu-toggle { position: fixed; right: 12px; top: 96px; z-index: 40; padding: 7px 12px; border-radius: 8px;
     background: rgba(8,12,16,.62); color: #f0e7db; border: 1px solid rgba(255,255,255,.16);
     font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .14em; }
-  #pause { position: fixed; inset: 0; z-index: 55; display: none; align-items: center; justify-content: center;
-    background: rgba(6,8,10,.80); }
+  #pause { position: fixed; inset: 0; z-index: 110; display: none; align-items: center; justify-content: center;
+    /* A SCRIM OVER THE LIVE SCENE, NOT A BLACK FILL: the pause should still look like the
+       sunset map behind it, not like a different game. */
+    background: rgba(6,8,10,.58); }
   #pause.on { display: flex; }
   /* the card has to look like it belongs to the front end, not like a debug dialog */
   #pause .pwrap { width: min(340px, 76vw); display: flex; flex-direction: column; gap: 8px;
+    margin-top: -3vh;
     padding: 20px 18px 16px; border-radius: 12px; background: rgba(14,16,20,.94);
     border: 1px solid rgba(255,255,255,.10); box-shadow: 0 18px 50px rgba(0,0,0,.55); }
   /* THE HUD STEPS BACK WHEN THE GAME IS PAUSED. At full strength the touch buttons and the
@@ -265,7 +268,8 @@
   body.paused #fps-hud, body.paused #touch-toggle, body.paused #view-toggle, body.paused #menu-toggle { opacity: 0 !important; pointer-events: none; }
   /* THE FRONT END IS NOT A HUD: while the main screen is up the touch buttons and the
      ammo counter must not sit on top of it, which they did the first time exit ran. */
-  body.frontend #fps-hud, body.frontend #touch-toggle, body.frontend #view-toggle, body.frontend #menu-toggle { opacity: 0 !important; pointer-events: none; }
+  body.frontend #fps-hud, body.frontend #touch-toggle, body.frontend #view-toggle, body.frontend #menu-toggle,
+  body.paused #load, body.frontend #load { opacity: 0 !important; pointer-events: none; }
   #fps-hud, #touch-toggle, #view-toggle, #menu-toggle { transition: opacity .18s ease; }
   /* the main screen's .item styles are scoped to #boot, so the pause card needs its own */
   #pause .item { display: block; width: 100%; padding: 11px 14px; border-radius: 8px; cursor: pointer;
@@ -297,9 +301,9 @@
 import { initSettings } from './settings.mjs?v277';
 import { initOnline } from './online.mjs?v277';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v309';
-import { PlayerMovement } from './player-movement.mjs?v309';
-import { Weapon } from './gun.mjs?v309';
+import { Game } from './core.mjs?v310';
+import { PlayerMovement } from './player-movement.mjs?v310';
+import { Weapon } from './gun.mjs?v310';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -700,7 +704,9 @@ const loadTick = setInterval(() => {
         // was 0.2 fps with it in the document, and the frame's own work was 5-6 ms.
         setTimeout(() => { try { loadingEl.remove(); } catch (e) { } }, 420);
       }, 320);
-      setTimeout(() => loadEl.classList.add('hide'), 500);
+      // AND THE LABEL GOES WITH IT. He caught "LOADING 52%" still on screen while the
+      // game was paused: the chip was faded, never removed, and it survived into a match.
+      setTimeout(() => { try { loadEl.classList.add('hide'); loadEl.remove(); } catch (e) { } }, 500);
       return;
     }
     loadEl.textContent = 'LOADING ' + Math.min(99, Math.round((done / total) * 100)) + '%';
