@@ -21,9 +21,9 @@ export class Weapon extends Script {
     /** @attribute */
     magazine = 30;
     /** @attribute */
-    recoilPitch = 0.009;
+    recoilPitch = 0.0262;   // 1.5 deg of muzzle rise a shot (was 0.009 rad = 0.52 deg, unreadable)
     /** @attribute */
-    recoilYaw = 0.0035;
+    recoilYaw = 0.0075;     // 0.43 deg of horizontal wander a shot, so a burst does not climb in a line
     /** @attribute */
     spread = 0.012;
     /** @attribute */
@@ -711,7 +711,22 @@ export class Weapon extends Script {
             const V = this.vm.getPosition().constructor;
             const inv = this.vm.getWorldTransform().clone().invert();
             const p = mz.getPosition();
+            // THE TAG IS NOT AT THE BARREL'S END ON THIS WEAPON. Measured in the placed
+            // pose: the flash sat exactly on tag_flash_0153, and that bone is 0.161 m
+            // behind the front face of the weapon's own geometry and 0.078 m below its
+            // top, inside the receiver. The offset is derived, not nudged: it is the
+            // distance from the bone to the front face of the weapon's world box along
+            // the firing axis, so it moves with any future placement change.
+            const g1 = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
+            const cam = g1 && g1.camera;
+            const f = cam ? cam.forward : null;
             const v = new V(p.x, p.y, p.z);
+            if (f) {
+                const fl = Math.hypot(f.x, f.y, f.z) || 1;
+                v.x += (f.x / fl) * MUZZLE_FORWARD_M;
+                v.y += (f.y / fl) * MUZZLE_FORWARD_M;
+                v.z += (f.z / fl) * MUZZLE_FORWARD_M;
+            }
             inv.transformPoint(v, v);
             if (this.flash) this.flash.setLocalPosition(v.x, v.y, v.z);
             if (this.flashLight) this.flashLight.setLocalPosition(v.x, v.y, v.z);

@@ -111,7 +111,10 @@ export class PlayerMovement extends Script {
     /** @attribute */
     tiltLerp = 6;
     /** @attribute */
-    recoilPitch = 0.012;
+    // THE KICK IS CLAMPED TO THIS, so it silently capped every weapon's recoil at
+    // 0.012 rad (0.69 deg) no matter what gun.mjs asked for. Raised to match the 1.5 deg
+    // a shot the weapon now uses; the weapon's own value still decides the feel.
+    recoilPitch = 0.0262;
     /** @attribute */
     recoilRecovery = 9;
 
