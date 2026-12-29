@@ -12,6 +12,9 @@
 
 const GRAVITY = -9.81;
 
+// tunable at construction time (the page sets it from the URL)
+export const PHYS = { inertiaCap: 60 };
+
 // ---------------------------------------------------------------- quaternions
 function qMul(a, b, o) {
     const ax = a.x, ay = a.y, az = a.z, aw = a.w;
@@ -139,6 +142,11 @@ class Body {
         this.limits = def.limits || null;                       // {cone, twist, axis:[x,y,z]}
         this.invIWorld = [1, 0, 0, 0, 1, 0, 0, 0, 1];
         this.bound = 0;
+        this.frozen = false;
+        this.still = 0;
+        this.limitQ = { x: 0, y: 0, z: 0, w: 1 };
+        this.fp = { x: 0, y: 0, z: 0 };
+        this.fq = { x: 0, y: 0, z: 0, w: 1 };
 
         // capsule inertia about the capsule centre, moved to the body origin
         const L = Math.hypot(this.b.x - this.a.x, this.b.y - this.a.y, this.b.z - this.a.z);
@@ -171,7 +179,16 @@ class Body {
             ixz - m * dxz, iyz - m * dyz, izz + m * (dxx + dyy)
         ];
         // invert the 3x3 (symmetric, positive definite)
-        this.invILocal = inv3(I).map((v) => v * 0.25);   // x4 inertia: a PBD chain needs it
+        const inv = inv3(I);
+        // A short, light body (a foot) has a tiny inertia and a huge inverse:
+        // one contact correction spins it and the joint turns that spin into a
+        // 5 m/s kick. Cap the inverse inertia, which is the same as giving very
+        // small bodies a floor of rotational mass.
+        let biggest = 0;
+        for (const v of inv) biggest = Math.max(biggest, Math.abs(v));
+        const cap = PHYS.inertiaCap;
+        const scale = biggest > cap ? cap / biggest : 1;
+        this.invILocal = inv.map((v) => v * scale * 0.25);   // x4 inertia: a PBD chain needs it
         this.bound = Math.max(Math.hypot(this.a.x, this.a.y, this.a.z), Math.hypot(this.b.x, this.b.y, this.b.z)) + r;
     }
 }
@@ -205,6 +222,26 @@ export class Ragdoll {
         this.linDamp = 0.25;
         this.angDamp = 2.5;
         this.friction = 0.55;
+        // freeze rule: per-body thresholds, or a total-energy floor when set
+        this.freezeV = 0.15;
+        this.freezeW = 0.6;
+        this.freezeT = 0.4;
+        this.freezeEnergy = null;
+        this.lastKE = 0;
+        // damp on contact: a body touching the world loses velocity every step.
+        // Every shipped ragdoll is damped this hard; a pure one never sleeps.
+        this.contactDamp = 0.85;      // per frame, applied per substep as its root
+        this.contactCap = 0.3;        // a contact correction may add at most this much
+        this.contactBodies = new Set();
+        // straggler rule and the hard backstop: nothing twitches past this long
+        // after the corpse first touches the world
+        this.stragglerV = 0.4;
+        this.stragglerW = 1.5;
+        this.stragglerT = 0.8;
+        this.hardFreezeAfter = 4.0;
+        this.landTime = -1;
+        this.time = 0;
+        this.backstopUsed = 0;
         this.sleepTimer = 0;
         this.sleeping = false;
         this.contacts = [];
@@ -214,12 +251,16 @@ export class Ragdoll {
         for (let i = 0; i < this.bodies.length; i++) {
             const b = this.bodies[i];
             if (b.parent < 0) continue;
+            let lim = b.limits;
+            if (lim && Array.isArray(lim.axis)) {
+                lim = Object.assign({}, lim, { axis: { x: lim.axis[0], y: lim.axis[1], z: lim.axis[2] } });
+            }
             this.joints.push({
                 p: b.parent,
                 c: i,
                 ap: b.anchorParent,
                 ac: b.anchorChild || { x: 0, y: 0, z: 0 },
-                limits: b.limits
+                limits: lim
             });
         }
         this.updateInertia();
@@ -236,9 +277,14 @@ export class Ragdoll {
             b.p0.x = b.p.x; b.p0.y = b.p.y; b.p0.z = b.p.z;
             b.q0.x = b.q.x; b.q0.y = b.q.y; b.q0.z = b.q.z; b.q0.w = b.q.w;
         }
+        for (const b of this.bodies) { b.frozen = false; b.still = 0; }
         this.updateInertia();
         this.sleeping = false;
         this.sleepTimer = 0;
+        // a reset must also clear the landing clock, or the next run inherits it
+        this.landTime = -1;
+        this.time = 0;
+        this.backstopUsed = 0;
     }
 
     updateInertia() {
@@ -247,6 +293,41 @@ export class Ragdoll {
     }
 
     wake() { this.sleeping = false; this.sleepTimer = 0; }
+
+    // an impulse at a world point on a body: linear plus the torque about its origin
+    impulseAt(i, point, dir, J) {
+        for (let k = 0; k < this.bodies.length; k++) this.wakeBody(k);
+        const b = this.bodies[i];
+        b.v.x += dir.x * J * b.invMass;
+        b.v.y += dir.y * J * b.invMass;
+        b.v.z += dir.z * J * b.invMass;
+        const r = { x: point.x - b.p.x, y: point.y - b.p.y, z: point.z - b.p.z };
+        const t = { x: r.y * dir.z * J - r.z * dir.y * J, y: r.z * dir.x * J - r.x * dir.z * J, z: r.x * dir.y * J - r.y * dir.x * J };
+        const dW = mulM3(b.invIWorld, t);
+        b.w.x += dW.x; b.w.y += dW.y; b.w.z += dW.z;
+        this.wake();
+        return { v: { ...b.v }, w: { ...b.w } };
+    }
+
+    // signed joint angles, for verification: twist about the limit axis, plus swing
+    jointAngles() {
+        const out = [];
+        for (const j of this.joints) {
+            if (!j.limits) continue;
+            const A = this.bodies[j.p], B = this.bodies[j.c];
+            const rel = qMul(qConj(A.q, { x: 0, y: 0, z: 0, w: 1 }), B.q, { x: 0, y: 0, z: 0, w: 1 });
+            const u = j.limits.axis;
+            const d = rel.x * u.x + rel.y * u.y + rel.z * u.z;
+            const tw = { x: u.x * d, y: u.y * d, z: u.z * d, w: rel.w };
+            const tl = Math.hypot(tw.x, tw.y, tw.z, tw.w) || 1;
+            tw.x /= tl; tw.y /= tl; tw.z /= tl; tw.w /= tl;
+            const twist = 2 * Math.atan2(Math.sign(d) * Math.hypot(tw.x, tw.y, tw.z), tw.w);
+            const swingQ = qMul(rel, qConj(tw, { x: 0, y: 0, z: 0, w: 1 }), { x: 0, y: 0, z: 0, w: 1 });
+            const swing = 2 * Math.acos(Math.min(1, Math.max(-1, swingQ.w)));
+            out.push({ child: B.name, twist: +twist.toFixed(3), swing: +swing.toFixed(3), twistMax: j.limits.twistMax, twistMin: j.limits.twistMin });
+        }
+        return out;
+    }
 
     addVelocity(i, vx, vy, vz) {
         const b = this.bodies[i];
@@ -257,6 +338,7 @@ export class Ragdoll {
     // one frame
     step(dt) {
         if (this.sleeping) return;
+        this.time += dt;
         const h = dt / this.substeps;
         for (let s = 0; s < this.substeps; s++) this.substep(h);
         // resting damping: a corpse that is nearly still must come to rest, not
@@ -272,21 +354,74 @@ export class Ragdoll {
                 b.w.x *= 0.8; b.w.y *= 0.8; b.w.z *= 0.8;
             }
         }
-        // sleep test: every body slow, not a sum over fourteen of them
-        if (vmax < 0.18 && wmax < 0.6) {
-            this.sleepTimer += dt;
-            if (this.sleepTimer > 0.5) this.sleeping = true;
-        } else this.sleepTimer = 0;
+        // total kinetic energy: a corpse rocking in place has almost none, even
+        // when individual bodies drift above the velocity thresholds
+        let ke = 0;
+        for (const b of this.bodies) ke += 0.5 * b.mass * (b.v.x * b.v.x + b.v.y * b.v.y + b.v.z * b.v.z);
+        this.lastKE = ke;
+        if (this.landTime < 0 && this.contactBodies.size > 0) this.landTime = this.time;
+        // per-body freezing: a body that has been still for a moment is pinned.
+        // This is the case where "stop solving" is the correct physics - a limb
+        // wedged under the corpse should not keep fighting its own constraint.
+        for (let i = 0; i < this.bodies.length; i++) {
+            const b = this.bodies[i];
+            if (b.frozen) {
+                // wake only on a real move by a joint neighbour: freezing never
+                // wakes anyone, so there is no loop to oscillate in
+                for (const j of this.joints) {
+                    const other = j.p === i ? this.bodies[j.c] : (j.c === i ? this.bodies[j.p] : null);
+                    if (other && !other.frozen && Math.hypot(other.v.x, other.v.y, other.v.z) > 0.5) { this.wakeBody(i); break; }
+                }
+                continue;
+            }
+            const sp = Math.hypot(b.v.x, b.v.y, b.v.z);
+            const ws = Math.hypot(b.w.x, b.w.y, b.w.z);
+            const okByEnergy = this.freezeEnergy === null || ke < this.freezeEnergy;
+            const straggler = sp < this.stragglerV && ws < this.stragglerW;
+            const backstop = this.landTime >= 0 && this.time - this.landTime > this.hardFreezeAfter;
+            if ((sp < this.freezeV && ws < this.freezeW && okByEnergy) || straggler || backstop) {
+                b.still += dt;
+                if (b.still > (straggler ? this.stragglerT : this.freezeT) || backstop) {
+                    if (backstop && b.still <= this.stragglerT) this.backstopUsed++;
+                    b.frozen = true;
+                    b.fp.x = b.p.x; b.fp.y = b.p.y; b.fp.z = b.p.z;
+                    b.fq.x = b.q.x; b.fq.y = b.q.y; b.fq.z = b.q.z; b.fq.w = b.q.w;
+                    b.v.x = b.v.y = b.v.z = 0; b.w.x = b.w.y = b.w.z = 0;
+                }
+            } else b.still = 0;
+        }
+        // whole ragdoll asleep when every body is pinned
+        let allFrozen = true;
+        for (const b of this.bodies) if (!b.frozen) { allFrozen = false; break; }
+        if (allFrozen) this.sleeping = true;
+        this.frozenCount = this.bodies.reduce((n, b) => n + (b.frozen ? 1 : 0), 0);
     }
+
+    wakeBody(i) {
+        const b = this.bodies[i];
+        b.frozen = false;
+        b.still = 0;
+        this.sleeping = false;
+    }
+
+    frozenBodies() { return this.bodies.filter((b) => b.frozen).length; }
 
     substep(h) {
         const bodies = this.bodies;
         // ---- integrate
         for (const b of bodies) {
+            if (b.frozen) {
+                b.p0.x = b.p.x; b.p0.y = b.p.y; b.p0.z = b.p.z;
+                b.q0.x = b.q.x; b.q0.y = b.q.y; b.q0.z = b.q.z; b.q0.w = b.q.w;
+                b.vx0 = b.vy0 = b.vz0 = 0; b.wx0 = b.wy0 = b.wz0 = 0;
+                b.v.x = b.v.y = b.v.z = 0; b.w.x = b.w.y = b.w.z = 0;
+                continue;
+            }
             b.p0.x = b.p.x; b.p0.y = b.p.y; b.p0.z = b.p.z;
             b.q0.x = b.q.x; b.q0.y = b.q.y; b.q0.z = b.q.z; b.q0.w = b.q.w;
             b.vx0 = b.v.x; b.vy0 = b.v.y; b.vz0 = b.v.z;
             b.wx0 = b.w.x; b.wy0 = b.w.y; b.wz0 = b.w.z;
+            b.limitQ.x = 0; b.limitQ.y = 0; b.limitQ.z = 0; b.limitQ.w = 1;
             b.v.y += GRAVITY * h;
             const ld = 1 - this.linDamp * h;
             b.v.x *= ld; b.v.y *= ld; b.v.z *= ld;
@@ -298,18 +433,32 @@ export class Ragdoll {
         }
         // ---- solve
         this.contacts.length = 0;
+        this.contactBodies.clear();
         for (let it = 0; it < this.iterations; it++) {
             for (const j of this.joints) {
                 this.solveJoint(bodies[j.p], bodies[j.c], j);
-                if (j.limits) this.solveLimits(bodies[j.p], bodies[j.c], j, it === 0);
+                // the limit is a clamp, not a constraint to iterate to: applied
+                // every iteration it rotates the limb sixteen times a frame and
+                // pumps angular energy, which is what stopped bodies sleeping
+                if (j.limits && it === 0) this.solveLimits(bodies[j.p], bodies[j.c], j, true);
             }
             this.solveWorld(it === this.iterations - 1);
             if (!this.noSelf) this.solveSelf();
+        }
+        // ---- a frozen body is pinned: the solver may push it, it does not move
+        for (const b of bodies) {
+            if (!b.frozen) continue;
+            b.p.x = b.fp.x; b.p.y = b.fp.y; b.p.z = b.fp.z;
+            b.q.x = b.fq.x; b.q.y = b.fq.y; b.q.z = b.fq.z; b.q.w = b.fq.w;
+            b.v.x = b.v.y = b.v.z = 0;
+            b.w.x = b.w.y = b.w.z = 0;
+            mat3FromQuat(b.q, b.invILocal, b.invIWorld);
         }
         // ---- velocity from positions, clamped: an unconverged constraint must
         // not turn into a 20 m/s body
         const VMAX = 12, WMAX = 18;
         for (const b of bodies) {
+            if (b.frozen) continue;
             b.v.x = (b.p.x - b.p0.x) / h;
             b.v.y = (b.p.y - b.p0.y) / h;
             b.v.z = (b.p.z - b.p0.z) / h;
@@ -317,9 +466,16 @@ export class Ragdoll {
             // not launch it: cap the speed at what it came in with plus a margin
             const sp0 = Math.hypot(b.vx0, b.vy0, b.vz0);
             let sp = Math.hypot(b.v.x, b.v.y, b.v.z);
-            const cap = Math.min(VMAX, sp0 + 1.2);
+            const touching = this.contactBodies.has(b);
+            const cap = Math.min(VMAX, sp0 + (touching ? this.contactCap : 1.2));
             if (sp > cap && sp > 1e-9) { const k = cap / sp; b.v.x *= k; b.v.y *= k; b.v.z *= k; sp = cap; }
-            qDeltaOmega(b.q, b.q0, h, b.w);
+            const qNoClamp = qMul(b.q, qConj(b.limitQ, { x: 0, y: 0, z: 0, w: 1 }), { x: 0, y: 0, z: 0, w: 1 });
+            qDeltaOmega(qNoClamp, b.q0, h, b.w);
+            if (touching) {
+                const d = Math.pow(this.contactDamp, 1 / this.substeps);
+                b.v.x *= d; b.v.y *= d; b.v.z *= d;
+                b.w.x *= d; b.w.y *= d; b.w.z *= d;
+            }
             const ws0 = Math.hypot(b.wx0, b.wy0, b.wz0);
             let ws = Math.hypot(b.w.x, b.w.y, b.w.z);
             const wcap = Math.min(WMAX, ws0 + 4);
@@ -372,29 +528,52 @@ export class Ragdoll {
         const sl = Math.hypot(swingAxis.x, swingAxis.y, swingAxis.z);
         const tMin = lim.twistMin !== undefined ? lim.twistMin : -(lim.twist || 0);
         const tMax = lim.twistMax !== undefined ? lim.twistMax : (lim.twist || 0);
-        let clamped = false;
-        let tA = twistAngle, sA = swingAngle;
-        if (twistAngle < tMin) { tA = tMin; clamped = true; }
-        else if (twistAngle > tMax) { tA = tMax; clamped = true; }
-        if (swingAngle > lim.cone) { sA = lim.cone; clamped = true; }
-        if (!clamped) return;
-        // rebuild the corrected relative rotation: swing about swingAxis, then twist about u
-        const qs = sl > 1e-6 ? qFromAxisAngle(swingAxis.x / sl, swingAxis.y / sl, swingAxis.z / sl, sA, { x: 0, y: 0, z: 0, w: 1 })
-            : { x: 0, y: 0, z: 0, w: 1 };
-        const qt = qFromAxisAngle(u.x, u.y, u.z, tA, { x: 0, y: 0, z: 0, w: 1 });
-        const relFixed = qMul(qs, qt, { x: 0, y: 0, z: 0, w: 1 });
-        // split the correction between A and B by inverse inertia magnitude
-        const wa = traceInv(A.invIWorld), wb = traceInv(B.invIWorld);
-        const shareB = wa + wb > 1e-9 ? wa / (wa + wb) : 0.5;
-        const targetB = qMul(A.q, relFixed, { x: 0, y: 0, z: 0, w: 1 });
-        slerpTo(B.q, targetB, 0.5 + 0.5 * shareB);
-        qNorm(B.q);
-        // and nudge the parent the other way, a little
-        const targetA = qMul(B.q, qConj(relFixed, { x: 0, y: 0, z: 0, w: 1 }), { x: 0, y: 0, z: 0, w: 1 });
-        slerpTo(A.q, targetA, 0.15 * (1 - shareB));
-        qNorm(A.q);
-        mat3FromQuat(A.q, A.invILocal, A.invIWorld);
-        mat3FromQuat(B.q, B.invILocal, B.invIWorld);
+        const uw = qRot(A.q, u, { x: 0, y: 0, z: 0 });        // the same axis in world
+        const wa2 = traceInv(A.invIWorld), wb2 = traceInv(B.invIWorld);
+        const ka = wa2 + wb2 > 1e-9 ? wb2 / (wa2 + wb2) : 0.5;
+
+        // (1) velocity clamp on the twist: a limit may only remove energy
+        const wr = (B.w.x - A.w.x) * uw.x + (B.w.y - A.w.y) * uw.y + (B.w.z - A.w.z) * uw.z;
+        const atMax = twistAngle >= tMax - 0.02, atMin = twistAngle <= tMin + 0.02;
+        if ((atMax && wr > 0) || (atMin && wr < 0)) {
+            A.w.x += uw.x * wr * ka; A.w.y += uw.y * wr * ka; A.w.z += uw.z * wr * ka;
+            B.w.x -= uw.x * wr * (1 - ka); B.w.y -= uw.y * wr * (1 - ka); B.w.z -= uw.z * wr * (1 - ka);
+        }
+
+        // (2) velocity clamp on the swing: outside the cone the sideways rate is
+        // bled off, again with no positional rotation
+        if (swingAngle > lim.cone) {
+            const rx = B.w.x - A.w.x, ry = B.w.y - A.w.y, rz = B.w.z - A.w.z;
+            const along = rx * uw.x + ry * uw.y + rz * uw.z;
+            const px = rx - uw.x * along, py = ry - uw.y * along, pz = rz - uw.z * along;
+            A.w.x += px * 0.5 * ka; A.w.y += py * 0.5 * ka; A.w.z += pz * 0.5 * ka;
+            B.w.x -= px * 0.5 * (1 - ka); B.w.y -= py * 0.5 * (1 - ka); B.w.z -= pz * 0.5 * (1 - ka);
+        }
+
+        // (3) safety net: only a gross violation gets a positional nudge, so the
+        // clamp cannot fight the point constraints over a few degrees
+        const violation = Math.max(0, twistAngle - tMax) + Math.max(0, tMin - twistAngle) + Math.max(0, swingAngle - lim.cone);
+        if (violation > 0.4) {
+            const tA = Math.min(tMax, Math.max(tMin, twistAngle));
+            const sA = Math.min(lim.cone, swingAngle);
+            const qs = sl > 1e-6 ? qFromAxisAngle(swingAxis.x / sl, swingAxis.y / sl, swingAxis.z / sl, sA, { x: 0, y: 0, z: 0, w: 1 }) : { x: 0, y: 0, z: 0, w: 1 };
+            const qt = qFromAxisAngle(u.x, u.y, u.z, tA, { x: 0, y: 0, z: 0, w: 1 });
+            const relFixed = qMul(qs, qt, { x: 0, y: 0, z: 0, w: 1 });
+            const targetB = qMul(A.q, relFixed, { x: 0, y: 0, z: 0, w: 1 });
+            const qb0 = { x: B.q.x, y: B.q.y, z: B.q.z, w: B.q.w };
+            const qa0 = { x: A.q.x, y: A.q.y, z: A.q.z, w: A.q.w };
+            slerpTo(B.q, targetB, 0.2);
+            qNorm(B.q);
+            const targetA = qMul(B.q, qConj(relFixed, { x: 0, y: 0, z: 0, w: 1 }), { x: 0, y: 0, z: 0, w: 1 });
+            slerpTo(A.q, targetA, 0.06);
+            qNorm(A.q);
+            const dqB = qMul(B.q, qConj(qb0, { x: 0, y: 0, z: 0, w: 1 }), { x: 0, y: 0, z: 0, w: 1 });
+            B.limitQ = qMul(dqB, B.limitQ, { x: 0, y: 0, z: 0, w: 1 });
+            const dqA = qMul(A.q, qConj(qa0, { x: 0, y: 0, z: 0, w: 1 }), { x: 0, y: 0, z: 0, w: 1 });
+            A.limitQ = qMul(dqA, A.limitQ, { x: 0, y: 0, z: 0, w: 1 });
+            mat3FromQuat(A.q, A.invILocal, A.invIWorld);
+            mat3FromQuat(B.q, B.invILocal, B.invIWorld);
+        }
     }
 
     // ---- collisions against world AABBs, three spheres along each capsule
@@ -436,6 +615,7 @@ export class Ragdoll {
                     const rr = { x: cx - b.p.x, y: cy - b.p.y, z: cz - b.p.z };
                     // a contact exists even inside the slop: friction and the
                     // inelastic normal response still apply there
+                    this.contactBodies.add(b);
                     if (collect) this.contacts.push({ body: b, r: { x: rr.x, y: rr.y, z: rr.z }, n: { x: nx, y: ny, z: nz } });
                     const cd = Math.min(depth - 0.01, 0.04);
                     if (cd <= 0) continue;
@@ -494,6 +674,13 @@ export class Ragdoll {
                 z: b.v.z + (b.w.x * c.r.y - b.w.y * c.r.x)
             };
             const vn = vp.x * c.n.x + vp.y * c.n.y + vp.z * c.n.z;
+            const speed = Math.hypot(b.v.x, b.v.y, b.v.z);
+            if (speed < 0.25) {
+                // static friction: below a quarter metre a second a touching body
+                // is not allowed to keep creeping
+                b.v.x *= 0.5; b.v.y *= 0.5; b.v.z *= 0.5;
+                b.w.x *= 0.6; b.w.y *= 0.6; b.w.z *= 0.6;
+            }
             if (vn > 0) {
                 // no restitution: kill the outward component the position solve
                 // just created, or a body pushed out of the floor comes back up

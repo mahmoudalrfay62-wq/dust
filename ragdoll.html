@@ -28,10 +28,11 @@
 
 <script type="module">
 import * as pc from 'playcanvas';
-import { Ragdoll, qMul, qNorm, qRot } from './ragdoll-physics.mjs';
+import { Ragdoll, PHYS, qMul, qNorm, qRot } from './ragdoll-physics.mjs';
 
 const Q = new URLSearchParams(location.search);
 const DROPS = Math.max(1, Math.min(12, Number(Q.get('drops') || 1)));
+if (Q.get('nocap') === '1') PHYS.inertiaCap = 1e9;
 const TUNE = {
     iters: Number(Q.get('iters') || 10),
     substeps: Number(Q.get('substeps') || 2),
@@ -40,7 +41,9 @@ const TUNE = {
     tilt: Number(Q.get('tilt') || 12),          // spawn tilt, degrees about X
     spin: Number(Q.get('spin') || 40),          // spawn yaw rate, deg/s
     push: Number(Q.get('push') || 0.9),         // spawn sideways push, m/s
-    drop: Number(Q.get('drop') || 2.0)          // spawn height, metres
+    drop: Number(Q.get('drop') || 2.0),         // spawn height, metres
+    sx: Number(Q.get('sx') || 0),               // spawn x offset
+    sz: Number(Q.get('sz') || 0)                // spawn z offset
 };
 const HUD = document.getElementById('hud');
 const ERR = document.getElementById('err');
@@ -59,6 +62,8 @@ const camera = new pc.Entity('Camera');
 camera.addComponent('camera', { clearColor: new pc.Color(0.05, 0.065, 0.085), fov: 55, nearClip: 0.05, farClip: 80 });
 const CAM = Q.get('cam') || 'wide';
 if (CAM === 'close') { camera.setPosition(1.5, 1.0, 1.75); camera.lookAt(new pc.Vec3(0, 0.28, 0)); }
+else if (CAM === 'step') { camera.setPosition(3.35, 1.55, 2.75); camera.lookAt(new pc.Vec3(1.6, 0.35, 0.6)); }
+else if (CAM === 'ledge') { camera.setPosition(-3.6, 1.5, 2.4); camera.lookAt(new pc.Vec3(-1.9, 0.4, 0.2)); }
 else if (CAM === 'top') { camera.setPosition(0.9, 2.4, 1.6); camera.lookAt(new pc.Vec3(0, 0.1, 0)); }
 else { camera.setPosition(2.35, 1.45, 2.75); camera.lookAt(new pc.Vec3(0, 0.45, -0.25)); }
 app.root.addChild(camera);
@@ -216,13 +221,35 @@ function buildDefs(index) {
                 const dir = norm(b);                    // the parent's own segment direction
                 lim.axis = [dir.x, dir.y, dir.z];
             } else if (lim.axis === 'hinge') {
-                // hinge normal = perpendicular to the parent and child segments
-                const pDir = norm(sub(to.world, bone.world));
+                // the hinge is the axis that folds the limb. Testing the three
+                // body axes beats a cross product, which is degenerate on a rig
+                // whose arms and legs are almost straight at bind.
                 const pSpec2 = BODY_TABLE.find((s) => s.key === spec.parent);
-                const gp = P[pSpec2.bone];
-                const parentDir = norm(sub(bone.world, gp.world));
-                const h = norm(cross(parentDir, pDir));
-                lim.axis = [h.x, h.y, h.z];
+                const proximal = P[pSpec2.bone].world;      // shoulder or hip
+                const joint = bone.world;                    // elbow or knee
+                const distal = to.world;                     // wrist or ankle
+                const base = sub(distal, joint);
+                let best = null;
+                for (const ax of [[1, 0, 0], [0, 1, 0], [0, 0, 1]]) {
+                    for (const sign of [1, -1]) {
+                        const ang = 0.5 * sign;
+                        const c = Math.cos(ang), sn = Math.sin(ang);
+                        // Rodrigues about ax
+                        const k = ax;
+                        const kd = k[0] * base.x + k[1] * base.y + k[2] * base.z;
+                        const kxv = { x: k[1] * base.z - k[2] * base.y, y: k[2] * base.x - k[0] * base.z, z: k[0] * base.y - k[1] * base.x };
+                        const rot = {
+                            x: base.x * c + kxv.x * sn + k[0] * kd * (1 - c),
+                            y: base.y * c + kxv.y * sn + k[1] * kd * (1 - c),
+                            z: base.z * c + kxv.z * sn + k[2] * kd * (1 - c)
+                        };
+                        const d2 = Math.hypot(joint.x + rot.x - proximal.x, joint.y + rot.y - proximal.y, joint.z + rot.z - proximal.z);
+                        if (!best || d2 < best.d) best = { d: d2, axis: [k[0] * sign, k[1] * sign, k[2] * sign] };
+                    }
+                }
+                lim.axis = best.axis;
+                lim.twistMax = spec.twistMax !== undefined ? spec.twistMax : 2.3;
+                lim.twistMin = -0.08;                       // no hyperextension
             }
             d.limits = lim;
         }
@@ -244,6 +271,9 @@ class Instance {
         this.phys.iterations = TUNE.iters;
         this.phys.substeps = TUNE.substeps;
         this.phys.relax = TUNE.relax;
+        this.phys.hardFreezeAfter = Number(Q.get('backstop') || 4.0);
+        if (Q.get('noself') === '1') this.phys.noSelf = true;
+        if (Q.get('nolimits') === '1') for (const j of this.phys.joints) j.limits = null;
         if (TUNE.inert !== 0.25) {
             for (const b of this.phys.bodies) b.invILocal = b.invILocal.map((v) => v * TUNE.inert / 0.25);
             this.phys.updateInertia();
@@ -268,6 +298,18 @@ class Instance {
             quat.push({ x: tq.x, y: tq.y, z: tq.z, w: tq.w });
         }
         this.phys.setBindPose(pos, quat);
+        // hinge clamp data for the knee and elbow pairs
+        this.hinges = [];
+        for (let i = 0; i < defs.length; i++) {
+            if (!BODY_TABLE[i] || !BODY_TABLE[i].hinge) continue;
+            const lim = defs[i].limits;
+            const parentIdx = defs[i].parent;
+            if (!lim || parentIdx < 0) continue;
+            this.hinges.push({ body: i, parent: parentIdx, axis: lim.axis, min: lim.twistMin, max: lim.twistMax });
+        }
+        this._hingeMap = {};
+        for (const h of this.hinges) this._hingeMap[h.body] = h;
+        this.hingeFor = this._hingeMap;
         // bind world quaternion per driven bone, and the bone entity per body
         this.bodyBones = defs.map((d) => index.byName[d.bone]);
         // per driven bone: its entity, its bind world quat, and the nearest driven
@@ -307,6 +349,7 @@ class Instance {
             hips.p.z - this.pelvisBind.z
         );
         const bodies = this.phys.bodies;
+        if (!this._hingeMap) { this._hingeMap = {}; for (const h of this.hinges) this._hingeMap[h.body] = h; this.hingeFor = this._hingeMap; }
         for (let i = 0; i < this.driveList.length; i++) {
             const d = this.driveList[i];
             const b = bodies[i];
@@ -327,7 +370,11 @@ let stepMsSum = 0, stepMsCount = 0, stepMsMax = 0;
 const SPAWNS = [];
 for (let i = 0; i < DROPS; i++) {
     const ang = (i / Math.max(1, DROPS)) * Math.PI * 2;
-    SPAWNS.push({ x: DROPS === 1 ? 0 : Math.cos(ang) * 1.5, y: TUNE.drop, z: DROPS === 1 ? 0 : Math.sin(ang) * 1.2 });
+    SPAWNS.push({
+        x: (DROPS === 1 ? 0 : Math.cos(ang) * 1.5) + TUNE.sx,
+        y: TUNE.drop,
+        z: (DROPS === 1 ? 0 : Math.sin(ang) * 1.2) + TUNE.sz
+    });
 }
 
 window.RAG = {
@@ -340,6 +387,134 @@ window.RAG = {
     world: world.map((b) => ({ min: b.min, max: b.max })),
     snapshot,
     bench,
+    // per-body trace of one fall: speed, height and total energy every 0.1 s
+    trace2(seconds) {
+        const inst = instances[0];
+        const phys = inst.phys;
+        const rows = [];
+        const n = Math.round(seconds * 60);
+        for (let i = 0; i < n; i++) {
+            phys.step(1 / 60);
+            if ((i + 1) % 6 !== 0) continue;
+            const sorted = phys.bodies.map((b) => ({ name: b.name, sp: +Math.hypot(b.v.x, b.v.y, b.v.z).toFixed(2), y: +b.p.y.toFixed(2), w: +Math.hypot(b.w.x, b.w.y, b.w.z).toFixed(1) })).sort((a, b) => b.sp - a.sp);
+            rows.push({ t: +((i + 1) / 60).toFixed(2), ke: +(phys.lastKE || 0).toFixed(3), pelvisY: +phys.bodies[0].p.y.toFixed(2), frozen: phys.frozenBodies(), top: sorted.slice(0, 3) });
+        }
+        return rows;
+    },
+    // run an ensemble with a given freeze rule
+    setBackstop(sec) { if (instances[0]) instances[0].phys.hardFreezeAfter = sec; },
+    backstopUsed() { return instances[0] ? instances[0].phys.backstopUsed : 0; },
+    setFreeze(v, w, t, energy) {
+        const phys = instances[0].phys;
+        phys.freezeV = v; phys.freezeW = w; phys.freezeT = t;
+        phys.freezeEnergy = energy === undefined ? null : energy;
+    },
+    // ensemble: N falls with small perturbations, same code path, so a chaotic
+    // system can be judged by a distribution instead of by one lucky run
+    ensemble(n, opts) {
+        const o = opts || {};
+        const inst = instances[0];
+        const phys = inst.phys;
+        const rows = [];
+        let seed = 12345;
+        const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+        const baseSub = phys.substeps, baseIters = phys.iterations;
+        if (o.substeps) phys.substeps = o.substeps;
+        if (o.iters) phys.iterations = o.iters;
+        for (let k = 0; k < n; k++) {
+            // perturb the spawn: tilt, push, spin
+            const tilt = (TUNE.tilt + (rnd() - 0.5) * 24) * Math.PI / 180;
+            const push = TUNE.push * (0.4 + rnd() * 1.2);
+            const spin = (TUNE.spin + (rnd() - 0.5) * 60) * Math.PI / 180;
+            const pos = [], quat = [];
+            const tq = { x: Math.sin(tilt / 2), y: 0, z: 0, w: Math.cos(tilt / 2) };
+            for (const d of inst.defs) {
+                const rx = d.bindPos.x - inst.defs[0].bindPos.x;
+                const ry = d.bindPos.y - inst.defs[0].bindPos.y;
+                const rz = d.bindPos.z - inst.defs[0].bindPos.z;
+                const cy = ry * Math.cos(tilt) - rz * Math.sin(tilt);
+                const cz = ry * Math.sin(tilt) + rz * Math.cos(tilt);
+                pos.push({ x: inst.defs[0].bindPos.x + rx, y: inst.defs[0].bindPos.y + cy + TUNE.drop, z: inst.defs[0].bindPos.z + cz });
+                quat.push({ x: tq.x, y: tq.y, z: tq.z, w: tq.w });
+            }
+            phys.setBindPose(pos, quat);
+            phys.bodies[2].v.x += push;
+            phys.bodies[0].w.y = spin;
+            // bounce = how far the pelvis rises again after its lowest point,
+            // which is the only measure not confused by a body still on its feet
+            let minY = 9, minAt = 0, peak = 0, maxSp = 0, frozenAt = -1;
+            for (let f = 0; f < 480; f++) {
+                phys.step(1 / 60);
+                const t = (f + 1) / 60;
+                const py = phys.bodies[0].p.y;
+                if (py < minY) { minY = py; minAt = t; }
+                if (t > minAt) peak = Math.max(peak, py - minY);
+                let sp = 0;
+                for (const b of phys.bodies) sp = Math.max(sp, Math.hypot(b.v.x, b.v.y, b.v.z));
+                if (t > minAt) maxSp = Math.max(maxSp, sp);
+                if (frozenAt < 0 && phys.sleeping) { frozenAt = t; break; }
+            }
+            rows.push({
+                tiltDeg: +(tilt * 180 / Math.PI).toFixed(1),
+                push: +push.toFixed(2),
+                peakAfterContact: +peak.toFixed(3),
+                maxSpeedAfterContact: +maxSp.toFixed(2),
+                freezeSec: frozenAt < 0 ? null : +frozenAt.toFixed(2)
+            });
+        }
+        phys.substeps = baseSub;
+        phys.iterations = baseIters;
+        const peaks = rows.map((r) => r.peakAfterContact).sort((a, b) => a - b);
+        const freezes = rows.map((r) => r.freezeSec).filter((v) => v !== null).sort((a, b) => a - b);
+        const med = (a) => a.length ? a[Math.floor(a.length / 2)] : null;
+        return {
+            n, variant: o.name || 'base',
+            bounceCount: rows.filter((r) => r.peakAfterContact > 0.15).length,
+            peakMedian: med(peaks), peakMax: peaks[peaks.length - 1],
+            freezeMedian: med(freezes), freezeMax: freezes.length ? freezes[freezes.length - 1] : null,
+            frozeAll: freezes.length,
+            rows
+        };
+    },
+    trace(seconds) {
+        const inst = instances[0];
+        const out = [];
+        const n = Math.round(seconds * 60);
+        for (let i = 0; i < n; i++) {
+            inst.phys.step(1 / 60);
+            let best = null;
+            for (const b of inst.phys.bodies) {
+                const sp = Math.hypot(b.v.x, b.v.y, b.v.z);
+                if (!best || sp > best.sp) best = { name: b.name, sp, p: { x: +b.p.x.toFixed(2), y: +b.p.y.toFixed(2), z: +b.p.z.toFixed(2) }, w: +Math.hypot(b.w.x, b.w.y, b.w.z).toFixed(1) };
+            }
+            out.push({ t: +((i + 1) / 60).toFixed(2), ...best });
+        }
+        return out;
+    },
+    _frozen() { return instances[0] ? instances[0].phys.frozenBodies() : 0; },
+    jointAngles() { return instances[0] ? instances[0].phys.jointAngles() : []; },
+    impulse(name, dir, J) {
+        const inst = instances[0];
+        if (!inst) return null;
+        const i = inst.phys.bodies.findIndex((b) => b.name === name);
+        if (i < 0) return null;
+        const b = inst.phys.bodies[i];
+        const mid = { x: (b.a.x + b.b.x) / 2, y: (b.a.y + b.b.y) / 2, z: (b.a.z + b.b.z) / 2 };
+        const off = qRot(b.q, mid, { x: 0, y: 0, z: 0 });
+        const point = { x: b.p.x + off.x, y: b.p.y + off.y, z: b.p.z + off.z };
+        const l = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+        return inst.phys.impulseAt(i, point, { x: dir[0] / l, y: dir[1] / l, z: dir[2] / l }, J);
+    },
+    bonePos(k) {
+        const inst = instances[0];
+        if (!inst) return null;
+        const rec = findBone(inst.index, BONE[k]);
+        if (!rec) return null;
+        inst.entity.syncHierarchy();
+        const m = rec.entity.getWorldTransform();
+        const p = m.getTranslation();
+        return { x: +p.x.toFixed(4), y: +p.y.toFixed(4), z: +p.z.toFixed(4) };
+    },
     // deterministic stepping for a test harness: no reliance on the frame rate
     pause() { paused = true; },
     resume() { paused = false; },
@@ -351,6 +526,7 @@ window.RAG = {
             for (const inst of instances) { inst.phys.step(h); inst.writeBones(); }
         }
         const ms = performance.now() - t0;
+        updateHud();
         return { frames: n, ms: +ms.toFixed(1), msPerFrame: +(ms / n).toFixed(3) };
     }
 };
@@ -394,7 +570,7 @@ app.assets.loadFromUrl('./assets/velikan.glb?v=251', 'container', (err, asset) =
     } catch (e) { fail(e); }
 });
 
-let paused = false;
+let paused = Q.get('paused') === '1';
 app.on('update', (dt) => {
     if (!ready || paused) return;
     const t0 = performance.now();
