@@ -1,5 +1,5 @@
 import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL, PRIMITIVE_TRIANGLES, BoundingBox } from 'playcanvas';
-import { FX_B64 } from './fx-assets.mjs?v=242';
+import { FX_B64 } from './fx-assets.mjs?v=243';
 
 // Hit feedback: puffs on surfaces, a puff on a body, and holes that stay.
 //
@@ -233,7 +233,10 @@ export class Fx {
         s.life = kind === 'spark' ? 0.20 : 0.36;
         // dust is 1.4x: the new soft art reads about half the footprint the old hard
         // box had, so the quad grows to put the visible cloud back near that size
-        s.size = (scale || 1) * (kind === 'blood' ? 0.55 : (kind === 'dust' ? 0.98 : 0.7));
+        // 1.33 m base for dust and soft: the new art's half-alpha core is about 1.6x
+        // narrower than the old sheet and carries about a quarter of its alpha, so
+        // 1.9x linear puts the footprint and the density back where they were
+        s.size = (scale || 1) * (kind === 'blood' ? 0.55 : (kind === 'dust' || kind === 'soft' ? 1.33 : 0.7));
         s.grow = kind === 'spark' ? 0.5 : 1.2;
         s.c.set(pos.x + normal.x * 0.04, pos.y + normal.y * 0.04, pos.z + normal.z * 0.04);
         const m = this.mats[kind];
