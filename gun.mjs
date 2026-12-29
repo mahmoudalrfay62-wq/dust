@@ -171,25 +171,21 @@ export class Weapon extends Script {
     }
 
     buildViewmodel() {
-        const gunMetal = this._mat(new Color(0.19, 0.20, 0.23));
-        const darkPoly = this._mat(new Color(0.11, 0.115, 0.13));
-        const tan = this._mat(new Color(0.42, 0.36, 0.26));
-        const glass = this._mat(new Color(0.05, 0.06, 0.07), new Color(0.25, 0.85, 0.55));
 
         const root = new Entity('Viewmodel');
         this.entity.addChild(root);
         this.vm = root;
 
-        this._box(root, 'Receiver', [0, 0, -0.16], [0.055, 0.075, 0.30], gunMetal);
-        this._box(root, 'Handguard', [0, 0.004, -0.40], [0.048, 0.055, 0.22], darkPoly);
-        this._box(root, 'Barrel', [0, 0.006, -0.56], [0.020, 0.020, 0.16], gunMetal);
-        this._box(root, 'Muzzle', [0, 0.006, -0.645], [0.030, 0.030, 0.045], darkPoly);
-        this._box(root, 'Magazine', [0, -0.085, -0.10], [0.042, 0.115, 0.062], tan);
-        this._box(root, 'Grip', [0, -0.075, 0.01], [0.038, 0.10, 0.05], darkPoly);
-        this._box(root, 'Stock', [0, -0.005, 0.10], [0.045, 0.065, 0.16], tan);
-        this._box(root, 'Rail', [0, 0.045, -0.22], [0.036, 0.012, 0.34], darkPoly);
-        this._box(root, 'OpticBody', [0, 0.075, -0.14], [0.040, 0.042, 0.09], darkPoly);
-        this._box(root, 'OpticGlass', [0, 0.075, -0.187], [0.030, 0.030, 0.004], glass);
+        // THE BOX GUN IS GONE, AND THE NODE STAYS. Measured on v289: the ten blocky
+        // part meshes below were disabled at runtime and changing all of them moved
+        // ZERO pixels - the visible weapon is the skinned rig attached at line ~275.
+        // They are deleted rather than left disabled because a second gun in the tree
+        // is a trap for anyone reading it later.
+        // The 'Viewmodel' NODE ITSELF IS NOT DEAD and must not be removed with them:
+        // it is the parent transform the rig is attached to, and recoil, the aim fit
+        // and the first-person on/off all write to this.vm. Delete the meshes, keep
+        // the node. The muzzle flash and its light below are procedural and are the
+        // only reason this function still builds anything.
 
         // muzzle flash: additive quad + one point light, both toggled per shot
         const flashMat = new StandardMaterial();

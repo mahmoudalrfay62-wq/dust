@@ -1,0 +1,136 @@
+// ---------------------------------------------------------------------------
+// THE RELOAD HAND - precomputed key poses, blended.
+//
+// No runtime solver. The left arm's key poses are SOLVED ONCE when the viewmodel
+// is built, by a coarse-to-fine coordinate search that walks the shoulder's and
+// elbow's local quaternions and keeps only moves that bring the left wrist closer
+// to the target. Measured on v289 for the mag grip: 0.3789 -> 0.1997 -> 0.0657 ->
+// 0.0100 m, monotone, 1 cm at the hand. (The per-joint gradient climb in
+// viewmodel-ik.mjs does not converge on this rig; this one does, because each
+// candidate is scored from a fixed base quaternion instead of an accumulating one.)
+//
+// The poses are stored as local quaternions, never as Euler angles: read-back Euler
+// on these bones does not return what was written.
+//
+// WHY NOT IK EVERY FRAME: the search costs a few thousand transform reads, and the
+// rig fought every world-space assumption we made. Precomputing removes both risks.
+// ---------------------------------------------------------------------------
+
+const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
+
+function slerpQ(Q, a, b, t) {
+    const out = new Q();
+    out.slerp(a, b, t);
+    return out;
+}
+
+// one pose: greedy coordinate search in the bones' own local quaternion space
+export function solvePose(arm, rest, target) {
+    const Vec3 = arm.shoulder.getPosition().constructor;
+    const Q = arm.shoulder.getRotation().constructor;
+    const T = new Vec3(target[0], target[1], target[2]);
+    const axes = { x: new Vec3(1, 0, 0), y: new Vec3(0, 1, 0), z: new Vec3(0, 0, 1) };
+    // PLAUSIBILITY. A pure distance search found a pose that put the wrist on the mag
+    // by swinging the forearm across the middle of the screen - anatomically absurd and
+    // it blocks the view. The score therefore adds a penalty unless the elbow hangs
+    // BELOW the wrist and BEHIND it, which is how an arm holding a foregrip sits.
+    // Measured on the first attempt: 1 cm at the hand, arm across the frame.
+    const err = () => {
+        const w = arm.wrist.getPosition();
+        const e = arm.elbow.getPosition();
+        const dist = Math.hypot(w.x - T.x, w.y - T.y, w.z - T.z);
+        const elbowHigh = Math.max(0, e.y - w.y + 0.02);
+        const elbowFront = Math.max(0, (w.z - e.z) + 0.02);
+        return dist + 2.0 * elbowHigh + 1.0 * elbowFront;
+    };
+    arm.shoulder.setLocalRotation(rest.shoulder);
+    arm.elbow.setLocalRotation(rest.elbow);
+    const state = { shoulder: rest.shoulder.clone(), elbow: rest.elbow.clone() };
+    const history = [];
+    for (const step of [15, 7, 3, 1]) {
+        for (const pair of PAIRS) {
+            const jn = pair[0], an = pair[1];
+            let bestE = err();
+            let bestQ = null;
+            const base = state[jn];
+            for (let deg = -60; deg <= 60; deg += step) {
+                const d = new Q(); d.setFromAxisAngle(axes[an], deg);
+                const q = new Q(); q.mul2(base, d);
+                arm[jn].setRotation(q);
+                const e = err();
+                if (e < bestE - 1e-6) { bestE = e; bestQ = q.clone(); }
+            }
+            if (bestQ) { state[jn] = bestQ; arm[jn].setRotation(bestQ); }
+        }
+        history.push(+err().toFixed(4));
+    }
+    const wf = arm.wrist.getPosition();
+    const out = {
+        shoulder: state.shoulder.clone(),
+        elbow: state.elbow.clone(),
+        err: err(),
+        dist: Math.hypot(wf.x - T.x, wf.y - T.y, wf.z - T.z),
+        history: history
+    };
+    arm.shoulder.setLocalRotation(rest.shoulder);
+    arm.elbow.setLocalRotation(rest.elbow);
+    return out;
+}
+
+// The seven beats from RELOAD-POSES.md, as fractions of the reload's own duration.
+// Each beat finishes before the next starts: that is what makes a slow reload read
+// as a person working rather than a blend floating between two poses.
+export const BEATS = [
+    { at: 0.00, key: 'guard' },
+    { at: 0.20, key: 'travel' },
+    { at: 0.30, key: 'grip' },
+    { at: 0.42, key: 'pull' },
+    { at: 0.56, key: 'gone' },
+    { at: 0.74, key: 'up' },
+    { at: 0.83, key: 'seat' },
+    { at: 1.00, key: 'guard' }
+];
+
+// Build the key poses for one rig. magDrop is the magazine's own drop vector, so the
+// hand follows the mag it is holding instead of guessing a path.
+export function buildReloadPoses(arm, rest, magWorld, magDropWorld) {
+    const Vec3 = arm.shoulder.getPosition().constructor;
+    const mag = new Vec3(magWorld[0], magWorld[1], magWorld[2]);
+    const drop = new Vec3(magDropWorld[0], magDropWorld[1], magDropWorld[2]);
+    const w0 = arm.wrist.getPosition().clone();
+    const guard = [w0.x, w0.y, w0.z];
+    const at = (k) => [mag.x + drop.x * k, mag.y + drop.y * k, mag.z + drop.z * k];
+    const mid = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const targets = {
+        guard: guard,
+        travel: mid(guard, at(0), 0.55),
+        grip: [mag.x, mag.y - 0.05, mag.z + 0.02],
+        pull: at(0.45),
+        gone: at(1.0),
+        up: at(0.15),
+        seat: at(0)
+    };
+    const poses = {};
+    const report = {};
+    for (const k in targets) {
+        const p = solvePose(arm, rest, targets[k]);
+        poses[k] = p;
+        report[k] = { dist: +p.dist.toFixed(4), score: +p.err.toFixed(4), target: targets[k].map((v) => +v.toFixed(3)), history: p.history };
+    }
+    return { poses: poses, report: report };
+}
+
+// u in 0..1 over the reload; returns the blended local rotations to write
+export function poseAt(poses, u, Q) {
+    const x = Math.max(0, Math.min(1, u));
+    let i = 0;
+    while (i < BEATS.length - 2 && x > BEATS[i + 1].at) i++;
+    const a = BEATS[i], b = BEATS[i + 1];
+    const span = Math.max(1e-4, b.at - a.at);
+    let t = (x - a.at) / span;
+    t = t * t * (3 - 2 * t);                       // smoothstep, per segment
+    const pa = poses[a.key], pb = poses[b.key];
+    const sh = new Q(); sh.slerp(pa.shoulder, pb.shoulder, t);
+    const el = new Q(); el.slerp(pa.elbow, pb.elbow, t);
+    return { shoulder: sh, elbow: el };
+}

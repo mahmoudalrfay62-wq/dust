@@ -4,6 +4,8 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
+import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v290';
+import { buildReloadPoses, poseAt } from './reload-anim.mjs?v290';
 import { Fx } from './fx.mjs?v=251';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 import { DeathRagdoll } from './ragdoll-bots.mjs?v=2';
@@ -1064,6 +1066,102 @@ export class Game extends Script {
     // The Victor rig ships the magazine as its own mesh (material
     // weapon_vm_sm_victor_mag), so the reload can drop it out of the well and
     // bring a fresh one back up instead of only dipping the rifle.
+    // --------------------------------------------------- the reload hand
+    // The left arm is driven by precomputed key poses (reload-anim.mjs). The poses
+    // are solved once, at setup, by a coordinate search that converges to 1 cm at
+    // the hand on this rig; the per-frame path only slerps between them.
+    // Which skin instance is driven is decided by viewmodel-ik.mjs, never by name:
+    // this tree carries TWO sets of 349 identically named bones and the second set
+    // is the disabled duplicate. Measured: set B's wrist moves 0.000 m under our writes.
+    setupReloadArm() {
+        if (this._reloadArm || !this.viewmodelEntity) return;
+        const skin = pickViewmodelSkin(this.app, 5);
+        if (!skin) return;
+        const arm = armBones(skin.bones);
+        if (!arm) return;
+        this._reloadArm = arm;
+        // THE POSES ARE NOT BUILT HERE. Measured: at this point in setup the rig is
+        // not yet parented under the scaled viewmodel group, so world positions read
+        // in a different space (wrist read (0.30, -4.46, -11.76) instead of
+        // (-17.87, 3.95, -6.59)) and every solved pose is garbage. They are built on
+        // the first frame the rig is live instead - see updateReloadHand().
+        this._reloadPoses = null;
+        this._reloadDur = 1.5;                 // his instruction: slow enough to read
+        if (this.wp) this.wp.reloadT = this._reloadDur;
+    }
+
+    buildReloadPosesNow() {
+        if (this._reloadPoses || !this._reloadArm) return;
+        const arm = this._reloadArm;
+        const w0 = arm.wrist.getPosition();
+        // the tree carries more than one Object_37 (one per bone set); take the one
+        // that belongs to the live rig, i.e. the one nearest the wrist we drive
+        let best = null, bestD = Infinity;
+        const walk = (n) => {
+            if (n.name === 'Object_37') {
+                const p = n.getPosition();
+                const d = Math.hypot(p.x - w0.x, p.y - w0.y, p.z - w0.z);
+                if (d < bestD) { bestD = d; best = p; }
+            }
+            n.children.forEach(walk);
+        };
+        walk(this.app.root);
+        if (!best || bestD > 1.0) return;
+        this._reloadRest = restPose(arm);
+        // the hand follows the mag DOWN and slightly toward the player. The mag's own
+        // local drop vector cannot be carried into world space reliably here (the bone
+        // chain has scale and there is no world-rotation getter), so this direction is
+        // authored, not measured - and it is the one authored number in the sequence.
+        const built = buildReloadPoses(arm, this._reloadRest, [best.x, best.y, best.z], [0, -0.30, 0.10]);
+        this._reloadPoses = built.poses;
+        this._reloadReport = built.report;
+        this._reloadMagWorld = [+best.x.toFixed(3), +best.y.toFixed(3), +best.z.toFixed(3)];
+        try { console.log('RELOAD POSES ' + JSON.stringify({ mag: this._reloadMagWorld, report: this._reloadReport })); } catch (e) { }
+    }
+
+    updateReloadHand() {
+        if (!this._reloadArm) return;
+        if (!this._reloadPoses) this.buildReloadPosesNow();
+        if (!this._reloadPoses) return;
+        const wp = this.wp;
+        const rel = !!(wp && wp.reloading);
+        // ?reloadpose=0.42 freezes the arm at one point of the sequence for a still
+        if (this._reloadFreeze == null) {
+            try {
+                const v = new URLSearchParams(location.search).get('reloadpose');
+                this._reloadFreeze = v == null ? null : Math.max(0, Math.min(1, parseFloat(v)));
+            } catch (e) { this._reloadFreeze = null; }
+        }
+        if (this._reloadFreeze != null) {
+            const Qf = this._reloadArm.shoulder.getRotation().constructor;
+            const pf = poseAt(this._reloadPoses, this._reloadFreeze, Qf);
+            this._reloadArm.shoulder.setRotation(pf.shoulder);
+            this._reloadArm.elbow.setRotation(pf.elbow);
+            this._reloadOut = false;
+            return;
+        }
+        if (rel) {
+            const dur = (wp.reloadT || this._reloadDur || 1.5) * 1000;
+            const u = Math.min(1, Math.max(0, (performance.now() - (wp.reloadStart || 0)) / dur));
+            const Q = this._reloadArm.shoulder.getRotation().constructor;
+            const p = poseAt(this._reloadPoses, u, Q);
+            this._reloadArm.shoulder.setRotation(p.shoulder);
+            this._reloadArm.elbow.setRotation(p.elbow);
+            // THE CANT IS DRIVEN BY THE RELOAD EVENT, NOT BY A DEMO CLOCK. An audit of
+            // v289 found startReloadCant/endReloadCant had zero call sites: a real
+            // reload moved the glove, the mag and the weapon 0.000 m and only the ammo
+            // changed. So the cant flag is set from the phase the reload is actually in:
+            // on at the settle beat, off at the seat beat.
+            this._cantOn = (u >= 0.10 && u < 0.83);
+            this._reloadOut = true;
+        } else if (this._reloadOut) {
+            this._cantOn = false;
+            this._reloadArm.shoulder.setLocalRotation(this._reloadRest.shoulder);
+            this._reloadArm.elbow.setLocalRotation(this._reloadRest.elbow);
+            this._reloadOut = false;
+        }
+    }
+
     setupMagazine() {
         if (this._magMesh || !this.viewmodelEntity) return;
         let mag = null, bullets = null, body = null;
@@ -1241,7 +1339,7 @@ export class Game extends Script {
             return;
         }
         this._magT = 1;
-        const rt = Math.min(1, Math.max(0, (performance.now() - (this.wp.reloadStart || 0)) / 1100));
+        const rt = Math.min(1, Math.max(0, (performance.now() - (this.wp.reloadStart || 0)) / ((this.wp.reloadT || 1.5) * 1000)));
         // 0.10-0.36 out, gone 0.36-0.50, 0.50-0.84 back up and seated, then hold
         let k;
         if (rt < 0.10) k = 0;
@@ -2168,6 +2266,8 @@ export class Game extends Script {
                     this.viewmodelEntity = entity;
                     this.mountHeldWeapon();
                     this.setupMagazine();
+                    // the reload hand: key poses solved once, here, not every frame
+                    this.setupReloadArm();
                 }
             } else if (kind === 'character') {
                 this.character = entity;
@@ -3983,6 +4083,7 @@ export class Game extends Script {
         if (!mv) return;
         // the reload cant rides on top of the solved viewmodel frame, every frame
         try { this.updateViewmodelCant(dt); } catch (e) { }
+        try { this.updateReloadHand(); } catch (e) { }
         // ?cant=1 plays the cant in a loop so it can be judged in a still
         if (this._cantDemo == null) {
             try { this._cantDemo = new URLSearchParams(location.search).get('cant') === '1'; } catch (e) { this._cantDemo = false; }
