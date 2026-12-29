@@ -1156,7 +1156,14 @@ export class Game extends Script {
         const tex = this.concreteTexture();
         const groundMat = this.mat(new Color(0.82, 0.84, 0.86), { map: tex, tile: this.arenaSize / 2.2, metalness: 0.05, gloss: 0.2 });
         const ground = new Entity('Ground');
-        ground.addComponent('render', { type: 'box', material: groundMat, castShadows: false, receiveShadows: false });
+        // THE GROUND CAN TAKE A SHADOW. The sun has cast shadows on already, but the
+        // ground was created with receiveShadows false and every structure with
+        // castShadows false, so the shadow map had nothing to write to and nothing to
+        // read from - the map had no shadows at all. Behind ?shadows=1 while it is
+        // measured on a phone; the quality setting is where it ends up.
+        const shadowsOn = /[?&]shadows=1/.test(location.search);
+        ground.addComponent('render', { type: 'box', material: groundMat, castShadows: false, receiveShadows: shadowsOn });
+        this._shadowsOn = shadowsOn;
         ground.setPosition(0, -0.5, 0);
         ground.setLocalScale(this.arenaSize, 1, this.arenaSize);
         world.addChild(ground);
@@ -3763,6 +3770,17 @@ export class Game extends Script {
                 + ' dev ' + (dev ? dev.width + 'x' + dev.height : '?') + ' win ' + window.innerWidth + 'x' + window.innerHeight
                 + ' rig ' + re2.x.toFixed(1) + '/' + re2.y.toFixed(1) + '/' + re2.z.toFixed(1)
                 + ' pitch ' + (this.mv.pitch * 180 / Math.PI).toFixed(1) + ' tilt ' + (this.mv.tilt * 180 / Math.PI).toFixed(1);
+        }
+        if (this._shadowsOn && !this._shadowPass) {
+            this._shadowPass = true;
+            try {
+                let n = 0;
+                this.world.findComponents('render').forEach((rc) => {
+                    if (rc.entity.name === 'Ground') return;
+                    rc.castShadows = true; n++;
+                });
+                console.log('shadows: casting on', n, 'world render components');
+            } catch (e) { console.warn('shadow pass failed', e && e.message); }
         }
         this._autoRenderScale();
         const nowMs = performance.now();
