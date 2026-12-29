@@ -268,6 +268,197 @@ export class Game extends Script {
         return tex;
     }
 
+
+    // ------------------------------------------------------- ground surface
+    // The map's floor ships as one 1024 texture stretched over ~88 x 115 m of
+    // ground, so a texel covers a hand's width and the snow reads as smeared
+    // blotches. This gives the floor its own material with a tileable snow
+    // texture: two tones with a real luminance gap, low-frequency patches at
+    // ground scale, and fine grain, tiled so a texel is about 3 cm.
+    snowTexture() {
+        const size = 512;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const img = ctx.createImageData(size, size);
+        const d = img.data;
+        // Tileable value noise: a lattice of random values that wraps, bilinearly
+        // interpolated with a smoothstep. Sums of sines were tried first and read
+        // as diagonal ripples - regular waves, not snow. This is irregular.
+        const hash = (x, y) => {
+            const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+            return n - Math.floor(n);
+        };
+        const octave = (px, py, cells) => {
+            const fx = (px / size) * cells, fy = (py / size) * cells;
+            const x0 = Math.floor(fx), y0 = Math.floor(fy);
+            const tx = fx - x0, ty = fy - y0;
+            const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+            const w = (a, b) => hash(((a % cells) + cells) % cells, ((b % cells) + cells) % cells);
+            const v00 = w(x0, y0), v10 = w(x0 + 1, y0), v01 = w(x0, y0 + 1), v11 = w(x0 + 1, y0 + 1);
+            return (v00 * (1 - sx) + v10 * sx) * (1 - sy) + (v01 * (1 - sx) + v11 * sx) * sy;
+        };
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                // patches at ~1 m, mid mottling, and a light broad drift
+                const n = 0.55 * octave(x, y, 9) + 0.30 * octave(x, y, 27) + 0.15 * octave(x, y, 54);
+                const t = Math.min(1, Math.max(0, (n - 0.25) / 0.5));   // spread the middle of the range
+                const base = 158 + t * 92;                               // 158 .. 250
+                const g = (Math.random() - 0.5) * 13;                    // grain
+                const i = (y * size + x) * 4;
+                d[i] = Math.min(255, Math.max(0, base - 5 + g));
+                d[i + 1] = Math.min(255, Math.max(0, base + g));
+                d[i + 2] = Math.min(255, Math.max(0, base + 9 + g));
+                d[i + 3] = 255;
+            }
+        }
+        ctx.putImageData(img, 0, 0);
+        const tex = new Texture(this.app.graphicsDevice, {
+            width: size, height: size, format: PIXELFORMAT_RGBA8,
+            mipmaps: true, minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR,
+            anisotropy: 4, addressU: ADDRESS_REPEAT, addressV: ADDRESS_REPEAT, name: 'snow'
+        });
+        tex.setSource(canvas);
+        return tex;
+    }
+
+    tuneFloor() {
+        const app = this.app;
+        const tex = this.snowTexture();
+        let done = 0;
+        const all = app.root.findComponents('render');
+        for (const rc of all) {
+            for (const mi of rc.meshInstances) {
+                if (!/^mainFloor/i.test(rc.entity.name)) continue;
+                const m = mi.material.clone();
+                m.diffuseMap = tex;
+                m.diffuse = new Color(1, 1, 1);
+                m.diffuseMapTiling = new Vec2(8, 8);
+                m.diffuseMapOffset = new Vec2(0, 0);
+                m.update();
+                mi.material = m;
+                done++;
+            }
+        }
+        console.log('floor retuned', done, 'mesh instances');
+    }
+
+
+    // The map ships a 146 x 153 m single-sided sheet 4.55 m above the yard.
+    // From below it is back-face culled and invisible; from above (a roof, a
+    // jump, the death camera) it is a white sheet lying over the whole map with
+    // the buildings floating underneath. Nothing needs it, so it goes.
+    killRoofSheet() {
+        let gone = 0;
+        const all = this.app.root.findComponents('render');
+        for (const rc of all) {
+            if (!/^ExteriorFloor/i.test(rc.entity.name)) continue;
+            for (const mi of rc.meshInstances) {
+                const a = mi.aabb;
+                if (!a) continue;
+                // only a huge, almost perfectly flat sheet qualifies
+                if (a.halfExtents.x < 40 || a.halfExtents.z < 40) continue;
+                if (a.halfExtents.y > 1.0) continue;
+                try { rc.entity.enabled = false; rc.entity.destroy(); } catch (e) {}
+                gone++;
+                break;
+            }
+        }
+        console.log('roof sheet removed', gone);
+    }
+
+
+    // The sun reports castShadows false, so nothing on the map throws a shadow
+    // onto the snow and the open ground has no luminance range at all. Real-time
+    // casting would re-render the whole map into a shadow map every frame, which
+    // is the wrong bet on an S8. These are painted: one soft-edged quad under
+    // every structure that stands on the yard, merged into a single mesh, one
+    // draw call, no shadow map.
+    _blobTex() {
+        if (this._blobTexture) return this._blobTexture;
+        const size = 128;
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const img = ctx.createImageData(size, size);
+        const d = img.data;
+        for (let y = 0; y < size; y++) {
+            for (let x = 0; x < size; x++) {
+                const u = (x + 0.5) / size * 2 - 1, v = (y + 0.5) / size * 2 - 1;
+                // soft-edged rectangle: plateau in the middle, fade over the
+                // outer 45%, corners rounded by the same max() metric
+                const r = Math.max(Math.abs(u), Math.abs(v));
+                let a = (1 - r) / 0.45;
+                a = Math.min(1, Math.max(0, a));
+                a = a * a * (3 - 2 * a);                 // smoothstep
+                const i = (y * size + x) * 4;
+                d[i] = 255; d[i + 1] = 255; d[i + 2] = 255;
+                d[i + 3] = Math.round(a * 255);
+            }
+        }
+        ctx.putImageData(img, 0, 0);
+        const tex = new Texture(this.app.graphicsDevice, {
+            width: size, height: size, format: PIXELFORMAT_RGBA8,
+            mipmaps: true, minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR,
+            addressU: ADDRESS_REPEAT, addressV: ADDRESS_REPEAT, name: 'structShadow'
+        });
+        tex.setSource(canvas);
+        this._blobTexture = tex;
+        return tex;
+    }
+
+    buildStructureShadows() {
+        const floorY = this.groundY;
+        if (floorY == null) return;
+        const quads = [];
+        const seen = new Set();
+        const renders = this.app.root.findComponents('render');
+        for (const rc of renders) {
+            const n = rc.entity.name || '';
+            if (!/cargo|container|truck|van|vehicle|trailer|silo|tank|shed|warehouse|building|hut|tower/i.test(n)) continue;
+            if (/Floor|Sky|Mountain|Target|ContactShadow|StructShadow/i.test(n)) continue;
+            for (const mi of rc.meshInstances) {
+                const a = mi.aabb;
+                if (!a) continue;
+                const hx = a.halfExtents.x, hy = a.halfExtents.y, hz = a.halfExtents.z;
+                if (hx < 1.4 || hz < 1.4) continue;        // small clutter keeps the contact quad
+                if (hx > 9 || hz > 9) continue;            // only things with a footprint, not whole shells
+                if (a.center.y - hy > floorY + 7) continue; // must stand on the yard
+                if (a.center.y + hy < floorY + 0.15) continue;
+                const key = Math.round(a.center.x * 0.5) + ':' + Math.round(a.center.z * 0.5);
+                if (seen.has(key)) continue;
+                seen.add(key);
+                quads.push({ x: a.center.x, z: a.center.z, hx: Math.min(hx * 1.12, 10), hz: Math.min(hz * 1.12, 10) });
+            }
+        }
+        if (!quads.length) { console.log('structure shadows none'); return; }
+        const pos = [], nrm = [], uvs = [], idx = [];
+        const y = floorY + 0.02;
+        for (const q of quads) {
+            const b = pos.length / 3;
+            pos.push(q.x - q.hx, y, q.z - q.hz, q.x + q.hx, y, q.z - q.hz,
+                     q.x + q.hx, y, q.z + q.hz, q.x - q.hx, y, q.z + q.hz);
+            for (let i = 0; i < 4; i++) nrm.push(0, 1, 0);
+            uvs.push(0, 1, 1, 1, 1, 0, 0, 0);
+            idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+        }
+        const mesh = createMesh(this.app.graphicsDevice, pos, { indices: idx, normals: nrm, uvs });
+        const mat = new StandardMaterial();
+        mat.useLighting = false;
+        mat.diffuse = new Color(0, 0, 0);
+        mat.emissive = new Color(0, 0, 0);
+        mat.opacityMap = this._blobTex();
+        mat.opacity = 0.30;
+        mat.blendType = BLEND_NORMAL;
+        mat.depthWrite = false;
+        mat.cull = CULLFACE_NONE;
+        mat.update();
+        const e = new Entity('StructShadow');
+        e.addComponent('render', { meshInstances: [new MeshInstance(mesh, mat)], castShadows: false, receiveShadows: false });
+        this.world.addChild(e);
+        console.log('structure shadows', quads.length, 'quads 1 draw call');
+    }
+
     // ------------------------------------------------------ character pose
     // A bind-pose soldier reads as a statue. These are fixed rotations on the
     // shoulder and elbow bones: arms down, slight bend, so the silhouette is a
@@ -1083,6 +1274,9 @@ export class Game extends Script {
         this.mv.vel.set(0, 0, 0);
         this.placeTargets(spawn, floorY);
         this.setupContactShadows();
+        try { this.tuneFloor(); } catch (e) { console.warn('floor tune skipped', e && e.message); }
+        try { this.killRoofSheet(); } catch (e) { console.warn('roof sheet kept', e && e.message); }
+        try { this.buildStructureShadows(); } catch (e) { console.warn('structure shadows skipped', e && e.message); }
         if (this.hud && this.hud.state) this.hud.state.textContent = 'map ready';
         this.mapReady = true;
         console.log('voxel', vw.nx + 'x' + vw.ny + 'x' + vw.nz, 'tris', vw.triangles,
