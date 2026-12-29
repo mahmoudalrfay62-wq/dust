@@ -50,3 +50,28 @@ EMPTY 1.95 s - same beats, plus charging handle: leave guard 0.25 | bolt back,
 crisp 0.25 | bolt released, hand home 0.20
 LOCKOUT: weapon locked 0.00 to 1.25 (the seat), free for the last 0.25 s. Empty
 reload locked through the bolt release. Do not fire with no magazine in the well.
+
+## Pushing to main (the method that works)
+The GitHub upload page is a form with a cookie modal over the commit button. It has
+cost two deliveries. What works, in order of reliability:
+
+1. SMALL FILE, EDIT IN PLACE: navigate to
+   https://github.com/mahmoudalrfay62-wq/dust/edit/main/<file>, find the editor
+   textbox by ref, `form-input --value-file /workspace/dust/<file>`, click the
+   "Commit changes..." button, then click the green "Commit changes" button in the
+   dialog BY COORDINATES (about x 797, y 579 at 1280x720). Do not rely on the
+   dialog's button ref: a stale ref lands on the cookie banner and opens the modal.
+   Works for files up to about 10 KB.
+
+2. LARGE FILE (core.mjs, 250 KB): the editor times out. Use the upload page instead:
+   navigate to /upload/main, find "choose your files", `upload-file` ONCE for that
+   file, then click the commit button. The page only accumulates uploads when each
+   file is uploaded once; uploading the same name twice in one session produces
+   "core (2).mjs" junk files, so remove those before committing. If a "Manage cookie
+   preferences" modal covers the button, click its X at (936, 82) then the green
+   button at (163, 590) at 1280x720.
+
+3. VERIFY FROM THE SHELL, never from a web fetch: web_fetch truncates these files
+   (play.html reads 3.4 KB, core.mjs exactly 50 KB), so a grep for a marker near the
+   end silently returns 0 and looks like a failed push. `git fetch origin main` then
+   `git show origin/main:<file> | grep <marker>` is the only honest check.
