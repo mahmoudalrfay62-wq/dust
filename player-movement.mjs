@@ -415,6 +415,9 @@ export class PlayerMovement extends Script {
         const targetLean = this.slideT > 0 ? this.slideLean : 0;
         this.lean += (targetLean - this.lean) * (dt > 0 ? 1 - Math.exp(-8 * dt) : 1);
 
+        // the walk cycle needs the same lateral input the tilt uses, to turn the hips
+        // toward a strafe instead of pumping the legs straight ahead
+        this._strafeAxis = strafing ? Math.sign(strafeAxis || 1) : 0;
         const targetTilt = strafing ? -this.strafeTilt * Math.sign(strafeAxis || 1) : 0;
         this.tilt += (targetTilt - this.tilt) * (dt > 0 ? 1 - Math.exp(-this.tiltLerp * dt) : 1);
 

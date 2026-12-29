@@ -2342,10 +2342,29 @@ export class Game extends Script {
         const leanAmt = Math.min(1, Math.max(0, (speed - 1.5) / 3.5)) * 0.20 * (1 - Math.min(1, cb + pb));
         const leanQ = new Quat();
         leanQ.setFromAxisAngle(axis, leanAmt);
+        // STRAFE: turn the hips toward the movement. The body's world yaw is the
+        // camera's yaw (Player carries it, the character is its child), so in a pure
+        // strafe the legs swung along his forward axis while he travelled sideways -
+        // the moonwalk. lat is 0 running straight and +-1 in a pure strafe; k is
+        // slewed over 0.15 s like the leg fade, and it is zero at ADS so an aiming
+        // player stands square. 30 degrees is the study's number, not a measurement.
+        const strafeLat = (mv && mv._strafeAxis) ? mv._strafeAxis : 0;
+        const spdN = Math.min(1, Math.max(0, speed / ((mv && mv.walkSpeed) || 5)));
+        const aimN = (mv && mv.ads) ? 0 : 1;
+        const kTarget = strafeLat * spdN * aimN;
+        const slew = dt > 0 ? Math.min(1, dt / 0.15) : 1;
+        this._strafeK = (this._strafeK || 0) + (kTarget - (this._strafeK || 0)) * slew;
+        const kStrafe = this._strafeK;
         const q1 = new Quat();
         q1.mul2(tipQ, this._standQ);
         const outQ = new Quat();
         outQ.mul2(leanQ, q1);
+        if (Math.abs(kStrafe) > 1e-4) {
+            const upAxis = new Vec3(0, 1, 0);
+            const hipsQ = new Quat();
+            hipsQ.setFromAxisAngle(upAxis, kStrafe * 30 * Math.PI / 180);
+            outQ.mul2(hipsQ, outQ);
+        }
         this.character.setRotation(outQ);
         // The root sits at his feet, so tipping him over leaves the body in the air.
         // Drop the body until its lowest bone touches the ground, measured, not guessed.
