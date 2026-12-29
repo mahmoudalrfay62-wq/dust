@@ -2160,8 +2160,15 @@ export class Game extends Script {
         // plane and a cleared depth buffer, after the world. That is what stops
         // the viewmodel from clipping into walls and lets it be scaled honestly
         // in metres instead of being shrunk until it stops intersecting the map.
-        const vmLayer = new Layer({ name: 'Viewmodel' });
-        this.app.scene.layers.push(vmLayer);
+        // ONE VIEWMODEL LAYER, EVEN IF THIS PATH RUNS TWICE. The audit saw World, Immediate
+        // and Viewmodel each registered twice; a duplicate layer means the same geometry is
+        // submitted twice, which on a phone is the whole frame budget.
+        let vmLayer = null;
+        try { vmLayer = this.app.scene.layers.getLayerByName('Viewmodel'); } catch (e) { }
+        if (!vmLayer) {
+            vmLayer = new Layer({ name: 'Viewmodel' });
+            this.app.scene.layers.push(vmLayer);
+        }
         this.vmLayer = vmLayer;
         // the main camera draws everything except the viewmodel layer
         const allLayers = this.app.scene.layers.layerList || [];
@@ -2471,6 +2478,7 @@ export class Game extends Script {
     // tapped once on the way into a fight.
     startMatch(mode) {
         this.mode = mode || 'dm';
+        this._exited = false;
         this.paused = false;
         this._menuOpen = false;
         if (this._bots && this._bots.length) {
@@ -2483,6 +2491,7 @@ export class Game extends Script {
     }
 
     exitToMenu() {
+        this._exited = true;
         this.paused = true;
         for (const b of (this._bots || [])) { try { if (b.entity) b.entity.enabled = false; } catch (e) { } }
         try { if (this.wp && this.wp.reloading) { this.wp.reloading = false; this.wp.reloadT = 0; } } catch (e) { }
@@ -4281,7 +4290,10 @@ export class Game extends Script {
         const portraitNow = document.body.classList.contains('dust-portrait');
         // the settings panel pauses too, and a phone turned upright while the panel
         // is open must not unpause behind it: one wanted-pause for both
-        const wantPause = portraitNow || !!this._menuOpen;
+        // THE MAIN SCREEN IS NOT A LIVE MATCH: exiting a round has to pause the sim, not
+        // just hide the bots. Without _exited here the loop un-paused the match one frame
+        // after exitToMenu set paused, and he would be shot at from the front end.
+        const wantPause = portraitNow || !!this._menuOpen || !!this._exited;
         if (wantPause !== this.paused) this.setPaused(wantPause);
         // the network runs even while the match is paused: the ONLINE panel is open
         // for the whole handshake, and a paused match must not freeze the connection

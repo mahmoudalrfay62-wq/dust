@@ -253,9 +253,17 @@
     background: rgba(8,12,16,.62); color: #f0e7db; border: 1px solid rgba(255,255,255,.16);
     font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .14em; }
   #pause { position: fixed; inset: 0; z-index: 55; display: none; align-items: center; justify-content: center;
-    background: rgba(6,8,10,.72); backdrop-filter: blur(3px); }
+    background: rgba(6,8,10,.80); }
   #pause.on { display: flex; }
-  #pause .pwrap { width: min(320px, 74vw); display: flex; flex-direction: column; gap: 8px; }
+  /* the card has to look like it belongs to the front end, not like a debug dialog */
+  #pause .pwrap { width: min(340px, 76vw); display: flex; flex-direction: column; gap: 8px;
+    padding: 20px 18px 16px; border-radius: 12px; background: rgba(14,16,20,.94);
+    border: 1px solid rgba(255,255,255,.10); box-shadow: 0 18px 50px rgba(0,0,0,.55); }
+  /* THE HUD STEPS BACK WHEN THE GAME IS PAUSED. At full strength the touch buttons and the
+     ammo counter read through the blur and the card looked like it was floating over a live
+     match instead of pausing one. */
+  body.paused #fps-hud, body.paused #touch-toggle, body.paused #view-toggle, body.paused #menu-toggle { opacity: 0 !important; pointer-events: none; }
+  #fps-hud, #touch-toggle, #view-toggle, #menu-toggle { transition: opacity .18s ease; }
   /* the main screen's .item styles are scoped to #boot, so the pause card needs its own */
   #pause .item { display: block; width: 100%; padding: 11px 14px; border-radius: 8px; cursor: pointer;
     background: rgba(20,24,28,.92); color: #efe6da; border: 1px solid rgba(255,255,255,.14);
@@ -286,9 +294,9 @@
 import { initSettings } from './settings.mjs?v277';
 import { initOnline } from './online.mjs?v277';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v306';
-import { PlayerMovement } from './player-movement.mjs?v306';
-import { Weapon } from './gun.mjs?v306';
+import { Game } from './core.mjs?v308';
+import { PlayerMovement } from './player-movement.mjs?v308';
+import { Weapon } from './gun.mjs?v308';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -342,7 +350,7 @@ const tryHide = () => {
     if (el) el.textContent = 'BUILDING MAP';
     return;
   }
-  hidden = true; app.autoRender = true; console.log('tl hide', Math.round(performance.now()), 'frame', window.DUST && window.DUST.game && window.DUST.game.app ? window.DUST.game.app.frame : -1); boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+  hidden = true; app.autoRender = true; console.log('tl hide', Math.round(performance.now()), 'frame', window.DUST && window.DUST.game && window.DUST.game.app ? window.DUST.game.app.frame : -1); boot.classList.add('hidden'); setTimeout(() => { try { boot.style.display = 'none'; } catch (e) { } }, 500);
   // he only starts playing now, so the bots' quiet beat starts now too
   if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
   if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
@@ -352,7 +360,7 @@ setInterval(() => { if (!hidden) tryHide(); }, 200);
 // safety net: the card must never trap him if the map somehow never reports ready
 setTimeout(() => {
   if (hidden || !wantPlay) return;
-  hidden = true; app.autoRender = true; boot.classList.add('hidden'); setTimeout(() => boot.remove(), 500);
+  hidden = true; app.autoRender = true; boot.classList.add('hidden'); setTimeout(() => { try { boot.style.display = 'none'; } catch (e) { } }, 500);
   if (window.DUST && window.DUST.game && window.DUST.game.armBotsQuiet) window.DUST.game.armBotsQuiet();
   if (window.DUST && window.DUST.game && window.DUST.game.showTouch) window.DUST.game.showTouch();
 }, 60000);
@@ -621,6 +629,7 @@ const pauseEl = document.getElementById('pause');
 const openPause = (on) => {
   if (!pauseEl) return;
   pauseEl.classList.toggle('on', !!on);
+  try { document.body.classList.toggle('paused', !!on); } catch (e) { }
   const g = window.DUST && window.DUST.game;
   if (g) { try { g._menuOpen = !!on; } catch (e) { } }
 };
@@ -641,6 +650,7 @@ if (pExit) {
     if (g && g.exitToMenu) { try { g.exitToMenu(); } catch (err) { } }
     const b2 = document.getElementById('boot');
     if (b2) { b2.classList.remove('hidden'); b2.style.display = ''; }
+    try { document.body.classList.remove('paused'); } catch (err) { }
     if (loadingEl) loadingEl.classList.add('gone');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (err) { }
   };
@@ -677,7 +687,14 @@ const loadTick = setInterval(() => {
       loadEl.textContent = 'READY';
       clearInterval(loadTick);
       // the loading screen hands over to the MAIN SCREEN, not to the match
-      setTimeout(() => { if (loadingEl) loadingEl.classList.add('gone'); }, 320);
+      setTimeout(() => {
+        if (!loadingEl) return;
+        loadingEl.classList.add('gone');
+        // REMOVE IT, DO NOT JUST FADE IT. A full-screen fixed layer at opacity 0 is still
+        // composited over the WebGL canvas every frame; measured on the served page this
+        // was 0.2 fps with it in the document, and the frame's own work was 5-6 ms.
+        setTimeout(() => { try { loadingEl.remove(); } catch (e) { } }, 420);
+      }, 320);
       setTimeout(() => loadEl.classList.add('hide'), 500);
       return;
     }
