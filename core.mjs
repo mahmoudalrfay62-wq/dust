@@ -7,7 +7,7 @@ import { Weapon } from './gun.mjs';
 import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v301';
 import { buildReloadPoses, poseAt } from './reload-anim.mjs?v301';
 import { Fx } from './fx.mjs?v=251';
-import { applyDustSky } from './dust-sky.mjs?v=28';
+import { applyDustSky, applySunsetSky } from './dust-sky.mjs?v=29';
 import { DeathRagdoll } from './ragdoll-bots.mjs?v=2';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -48,6 +48,12 @@ const KNEEL_DROP = 0.529;    // metres the body root sinks, derived from the fro
 // its mesh bounds become solid cover for the player and for bullets, the floor
 // height comes from its own bounds, and the spawn is chosen on clear ground.
 // Without a map the blockout arena below is built instead.
+
+// THE SETTING SUN. One place for the elevation and azimuth so the light, the sky's glow,
+// the haze and the painted shadows all agree: elevation 13 degrees is low enough to rake
+// across the yard and throw long shadows, azimuth 236 puts the sun behind the yard's
+// south-west so the front faces catch it.
+const SUNSET = { elev: 13, az: 236 };
 
 export class Game extends Script {
     static scriptName = 'game';
@@ -416,16 +422,33 @@ export class Game extends Script {
                 const key = Math.round(a.center.x * 0.5) + ':' + Math.round(a.center.z * 0.5);
                 if (seen.has(key)) continue;
                 seen.add(key);
-                quads.push({ x: a.center.x, z: a.center.z, hx: Math.min(hx * 1.12, 10), hz: Math.min(hz * 1.12, 10) });
+                // the height that casts: from the yard floor to the top of the box
+                const hgt = Math.max(0.5, (a.center.y + hy) - floorY);
+                quads.push({ x: a.center.x, z: a.center.z, hx: Math.min(hx * 1.12, 10), hz: Math.min(hz * 1.12, 10), h: hgt });
             }
         }
         if (!quads.length) { console.log('structure shadows none'); return; }
         const pos = [], nrm = [], uvs = [], idx = [];
         const y = floorY + 0.02;
+        // SHADOWS COME FROM THE SUN'S DIRECTION, NOT FROM STRAIGHT DOWN. A blob under
+        // every crate reads as ambient occlusion; a low sun throws its shadow across the
+        // yard, and that long shape is the whole reason a sunset reads as a sunset. The
+        // shadow starts at the structure and runs along the light's travel by
+        // height / tan(elevation), so it lengthens as the sun drops.
+        const azr = (SUNSET.az * Math.PI) / 180;
+        const sx = -Math.sin(azr), sz = -Math.cos(azr);        // horizontal travel of the light
+        const stretch = 1 / Math.tan((SUNSET.elev * Math.PI) / 180);
         for (const q of quads) {
             const b = pos.length / 3;
-            pos.push(q.x - q.hx, y, q.z - q.hz, q.x + q.hx, y, q.z - q.hz,
-                     q.x + q.hx, y, q.z + q.hz, q.x - q.hx, y, q.z + q.hz);
+            const ha = Math.abs(q.hx * sx) + Math.abs(q.hz * sz);
+            const hp = Math.abs(q.hx * sz) + Math.abs(q.hz * sx);
+            const len = Math.min(q.h * stretch, 34);
+            const ca = ha + len / 2, cp = hp * 1.04;
+            const cx = q.x + sx * len / 2, cz = q.z + sz * len / 2;
+            const ax = sx, az = sz, px = -sz, pz = sx;         // along-shadow and across-shadow axes
+            const corner = (u, v) => [cx + ax * u + px * v, y, cz + az * u + pz * v];
+            const c0 = corner(-ca, -cp), c1 = corner(ca, -cp), c2 = corner(ca, cp), c3 = corner(-ca, cp);
+            pos.push(c0[0], c0[1], c0[2], c1[0], c1[1], c1[2], c2[0], c2[1], c2[2], c3[0], c3[1], c3[2]);
             for (let i = 0; i < 4; i++) nrm.push(0, 1, 0);
             uvs.push(0, 1, 1, 1, 1, 0, 0, 0);
             idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -436,7 +459,7 @@ export class Game extends Script {
         mat.diffuse = new Color(0, 0, 0);
         mat.emissive = new Color(0, 0, 0);
         mat.opacityMap = this._blobTex();
-        mat.opacity = 0.30;
+        mat.opacity = 0.46;
         mat.blendType = BLEND_NORMAL;
         mat.depthWrite = false;
         mat.cull = CULLFACE_NONE;
@@ -1375,19 +1398,40 @@ export class Game extends Script {
     // A gradient sky is the largest area of the screen and costs no assets: a
     // sphere parented to the camera, radius under the far clip, lit by nothing.
     buildSky(camera) {
+        // SUNSET, PAINTED IN TWO DIMENSIONS. A one-pixel-wide gradient cannot carry a
+        // sun, so the sky gets width as well: the vertical ramp is the sunset itself and
+        // the horizontal position of the glow is the sun's azimuth, so the bright patch
+        // in the sky and the light on the geometry come from the same place.
+        const SW = 512, SH = 256;
         const c = document.createElement('canvas');
-        c.width = 2; c.height = 256;
+        c.width = SW; c.height = SH;
         const g = c.getContext('2d');
-        const grad = g.createLinearGradient(0, 0, 0, 256);
-        grad.addColorStop(0.00, 'rgb(96,140,196)');
-        grad.addColorStop(0.45, 'rgb(150,182,216)');
-        grad.addColorStop(0.63, 'rgb(200,215,228)');
-        grad.addColorStop(1.00, 'rgb(126,130,136)');
+        const grad = g.createLinearGradient(0, 0, 0, SH);
+        grad.addColorStop(0.00, 'rgb(20,26,46)');       // zenith: deep indigo
+        grad.addColorStop(0.26, 'rgb(44,42,66)');
+        grad.addColorStop(0.44, 'rgb(104,64,78)');
+        grad.addColorStop(0.52, 'rgb(196,104,52)');     // the warm band at the horizon
+        grad.addColorStop(0.56, 'rgb(232,164,96)');
+        grad.addColorStop(0.62, 'rgb(122,84,56)');
+        grad.addColorStop(1.00, 'rgb(34,28,24)');       // below the horizon, dusty ground
         g.fillStyle = grad;
-        g.fillRect(0, 0, 2, 256);
+        g.fillRect(0, 0, SW, SH);
+        const su = (((SUNSET.az % 360) + 360) % 360) / 360 * SW;
+        const sv = SH * 0.5 - (SUNSET.elev / 90) * SH * 0.5;
+        const glow = g.createRadialGradient(su, sv, 0, su, sv, SW * 0.20);
+        glow.addColorStop(0.00, 'rgba(255,222,170,0.95)');
+        glow.addColorStop(0.10, 'rgba(255,178,96,0.62)');
+        glow.addColorStop(0.35, 'rgba(240,132,62,0.22)');
+        glow.addColorStop(1.00, 'rgba(240,132,62,0)');
+        g.fillStyle = glow;
+        g.fillRect(0, 0, SW, SH);
+        g.beginPath();
+        g.arc(su, sv, SH * 0.026, 0, Math.PI * 2);
+        g.fillStyle = 'rgba(255,244,214,1)';
+        g.fill();
 
         const tex = new Texture(this.app.graphicsDevice, {
-            width: 2, height: 256, format: PIXELFORMAT_RGBA8,
+            width: SW, height: SH, format: PIXELFORMAT_RGBA8,
             mipmaps: false, minFilter: FILTER_LINEAR, magFilter: FILTER_LINEAR,
             addressU: ADDRESS_REPEAT, addressV: ADDRESS_REPEAT, name: 'skyGradient'
         });
@@ -1418,8 +1462,28 @@ export class Game extends Script {
     // the weapon's metalness-1 materials resolved to black without it.
     loadSkyPack() {
         const start = () => {
+            // THE SUNSET SKY IS THE DEFAULT. It builds the skybox and the environment
+            // atlas from one painted picture, so the light in the sky and the light on
+            // the geometry agree. ?sky=day brings the old HDR back for comparison.
+            let day = false;
+            try { day = new URLSearchParams(location.search).get('sky') === 'day'; } catch (e) { }
+            if (!day) {
+                try {
+                    applySunsetSky(this.app);
+                    if (this.gradientSky) this.gradientSky.enabled = false;
+                    return;
+                } catch (e) {
+                    console.warn('sunset sky failed, falling back to the gradient', e);
+                    if (this.gradientSky) this.gradientSky.enabled = true;
+                }
+            }
             applyDustSky(this.app, './assets/dust-sky-day-1k.hdr').then(() => {
-                if (this.gradientSky) this.gradientSky.enabled = false;
+                // THE HDR IS ONLY THE ENVIRONMENT HERE. Its own skybox is a bright day
+                // sky and would paint straight over the sunset, so the painted sphere
+                // stays in front of it and only the env atlas is kept - that is what
+                // gives the metal something to reflect.
+                try { this.app.scene.skybox = null; } catch (e) { }
+                if (this.gradientSky) this.gradientSky.enabled = true;
                 // the pack's sun sits at 48 degrees; the yard reads flatter there, so
                 // buildLights keeps a lower sun for longer shadows
             }).catch((e) => {
@@ -1440,18 +1504,29 @@ export class Game extends Script {
     // ------------------------------------------------------------- lights
     buildLights() {
         const sun = new Entity('Sun');
-        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.97, 0.92), intensity: 1.35,
-            castShadows: true, shadowResolution: 1024, shadowDistance: 70, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
-        // a lower sun throws long shadows across the yard, which is the depth
-        // cue a flat white floor is missing
-        sun.setEulerAngles(34, 34, 0);
+        // THE KEY LIGHT IS A SETTING SUN: warm, low, and the only strong light in the
+        // scene. Elevation 13 degrees rakes the geometry instead of washing it.
+        sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.70, 0.46), intensity: 2.0,
+            castShadows: true, shadowResolution: 1024, shadowDistance: 45, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
+        sun.setEulerAngles(-SUNSET.elev, SUNSET.az, 0);
         this.world.addChild(sun);
         this.sun = sun;
 
+        // The fill is the sky, not a second sun: cool and weak, from the opposite side,
+        // so the shadowed faces go blue-violet instead of black.
         const fill = new Entity('Fill');
-        fill.addComponent('light', { type: 'directional', color: new Color(0.58, 0.68, 0.86), intensity: 0.45, castShadows: false });
-        fill.setEulerAngles(-28, -140, 0);
+        fill.addComponent('light', { type: 'directional', color: new Color(0.30, 0.38, 0.64), intensity: 0.42, castShadows: false });
+        fill.setEulerAngles(-32, SUNSET.az + 180, 0);
         this.world.addChild(fill);
+
+        // DARK, WARM, MILITARY. The flat blue ambient was what made the map read as a
+        // bright showroom; the sky supplies most of the ambient through the env atlas,
+        // so this only lifts the deepest shadows a little.
+        this.app.scene.ambientLight = new Color(0.070, 0.068, 0.090);
+        this.app.scene.fog.type = 'linear';
+        this.app.scene.fog.color = new Color(0.74, 0.52, 0.30);
+        this.app.scene.fog.start = 22;
+        this.app.scene.fog.end = 150;
     }
 
     // ------------------------------------------------------------- blockout
