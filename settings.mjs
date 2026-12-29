@@ -102,9 +102,11 @@ export function initSettings(game) {
       #dust-settings .head b { font-size: 13px; letter-spacing: .22em; color: #f2f7fc; }
       #dust-settings .head span { font-size: 9px; letter-spacing: .18em; color: #7f97ab; }
       #dust-settings .body { flex: 1; display: flex; gap: 10px; min-height: 0; }
-      #dust-settings .rail { width: 148px; display: flex; flex-direction: column; gap: 2px; }
-      #dust-settings .rail div { padding: 7px 9px; font-size: 10px; letter-spacing: .14em; color: #9fb6c9;
-        border-left: 2px solid transparent; cursor: pointer; }
+      /* wide enough for "AUDIO AND GRAPHICS" on one line: at 148px it wrapped and the
+         second line ran into the rail's left edge, which reads as a clipped label */
+      #dust-settings .rail { width: 170px; flex: 0 0 170px; display: flex; flex-direction: column; gap: 2px; }
+      #dust-settings .rail div { padding: 7px 9px; font-size: 10px; letter-spacing: .10em; line-height: 1.45; color: #9fb6c9;
+        border-left: 2px solid transparent; cursor: pointer; white-space: nowrap; }
       #dust-settings .rail div.on { color: #fff; border-left-color: #ff8a3d; background: rgba(255,255,255,.06); }
       #dust-settings .rows { flex: 1; overflow: auto; padding-right: 4px; }
       #dust-settings .row { display: flex; align-items: center; justify-content: space-between; gap: 12px;

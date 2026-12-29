@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=215';
+import { Fx } from './fx.mjs?v=217';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2274,9 +2274,14 @@ export class Game extends Script {
                 // one line that told him what was happening. Anchored to the bottom
                 // instead: under the respawn text at every phone height, and above the
                 // FIRE and stick discs.
-                el.style.cssText = 'position:fixed;left:50%;bottom:22%;transform:translateX(-50%);z-index:200;' +
-                    'padding:12px 18px;border-radius:6px;background:rgba(8,12,16,.88);border:1px solid rgba(255,120,90,.55);' +
-                    'color:#ffd9cf;font:600 13px/1.5 ui-monospace,Menlo,monospace;text-align:center;max-width:64vw;';
+                // Three things this box must never do: sit on the death screen, eat a tap
+                // meant for a control, or draw over the settings screen. pointer-events
+                // none is the whole of the tap problem - nothing in it is tappable - and
+                // z-index 130 puts it under the settings panel (160) and above the
+                // controls (60), so it can never cover the screen he is changing.
+                el.style.cssText = 'position:fixed;left:50%;top:63%;transform:translateX(-50%);z-index:130;pointer-events:none;' +
+                    'padding:10px 16px;border-radius:6px;background:rgba(8,12,16,.88);border:1px solid rgba(255,120,90,.55);' +
+                    'color:#ffd9cf;font:600 13px/1.5 ui-monospace,Menlo,monospace;text-align:center;max-width:52vw;';
                 document.body.appendChild(el);
             }
             el.textContent = text;
