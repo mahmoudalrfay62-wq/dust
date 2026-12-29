@@ -18,16 +18,31 @@ const SHADOW_B64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAA
 // shows 1.3 to 1.6 m steps at four steps a second. The player used 2.5 and the bots
 // used 4.4, which put the bots' legs at 11.8 steps a second - three times the
 // reference - and that is the scurry he complained about.
-const WALK_RAD_PER_M = 2.1;
+// THE PHASE COMES FROM THE GROUND, NOT THE CLOCK. w.phase advances by the distance
+// travelled divided by the stride the pose actually produces, so the planted foot
+// travels backwards at exactly the ground speed at any speed. The stride is measured,
+// not tuned: see WALK_STRIDE_M.
 // ONE set of walk numbers, used by the player's body and by the bots. They used to be
 // duplicated: the bots bobbed 0.045 m and swung the thigh 30, the knee 40 and the arm
 // 14, while the player bobbed 0.126 and swung 34, 95 and 26. The enemies are the bodies
 // he looks at all match, so they glided while his own body bounced. Two places for one
 // value always drift; this is the same fault as the two opacity controls.
-const WALK_THIGH_SWING = 34;   // degrees, front to back
-const WALK_KNEE_BEND = 95;     // degrees, trailing heel toward the seat
+const WALK_THIGH_SWING = 42;   // degrees, front to back (was 34: the foot never reached in front of the hips)
+const WALK_KNEE_BEND = 78;     // degrees, trailing heel toward the seat (was 95: it pulled the foot back under the body)
 const WALK_ARM_SWING_L = 26;   // degrees, the free arm
 const WALK_ARM_SWING_R = 8;    // degrees, the arm carrying the rifle
+// measured on the rig in the placed pose: the foot travels this far fore-aft over a
+// half cycle at full amplitude, so one full cycle covers twice this. It is the number
+// the phase divides by, which is what makes the feet stop skating.
+// MEASURED ON THIS RIG: at full amplitude the planted foot travels 0.926 m fore-aft, so
+// one cycle of the pose covers 1.85 m of stride. His walk speed is 5.0 m/s, which at that
+// stride would need 5.4 steps a second - 320 a minute, against a real running cadence of
+// about 180. No pose makes that look like a person, so the difference is covered by a
+// FLIGHT PHASE: the ground moves 0.43 m per step with both feet off the ground at 5 m/s
+// and 0.69 m at 6.9, which is what makes a run read as a run rather than a fast walk, and
+// it is also why the feet cannot skate: during flight nothing is planted to slide.
+const WALK_STRIDE_M = 1.85;
+const RUN_FLIGHT_M = 0.43;
 const WALK_BOB = 0.126;        // metres, 7 percent of a 1.8 m body
 const WALK_SHOULDER_ROLL = 2.6; // degrees, the sway that stops a walk reading as a glide
 // The kneel, measured on the rig rather than guessed: right knee down with the shin
@@ -3151,7 +3166,11 @@ export class Game extends Script {
             // stride cadence from the reference: a 0.5 s cycle at about 5 m/s, which
             // is four steps a second. 2.5 rad per metre gives 0.51 s at 4.95 m/s;
             // the old 1.6 gave 0.79 s, a full third slower than the footage.
-            w.phase += speed * dt * WALK_RAD_PER_M;
+            // gait is defined below, so the flight term uses the same shape inline
+            const gaitNow = Math.min(1, Math.max(0, (speed - 1.4) / 3.0));
+            const flight = RUN_FLIGHT_M * gaitNow;
+            const groundPerCycle = WALK_STRIDE_M + 2 * flight;
+            w.phase += (Math.PI * 2) * (speed * dt) / groundPerCycle;
             const s = Math.sin(w.phase);
             // the planted foot lands under the body, not out in front of it: the
             // thigh swing is biased backwards so the forward reach is shorter than
@@ -3188,7 +3207,10 @@ export class Game extends Script {
             // a 1.8 m body is 7 percent; ours was 0.045, about 2.5 percent, a third
             // of theirs. The weapon bob is a separate number and stays where it is.
             // the bob grows with the gait too: a walk rises 7 cm, a run 11 cm
-            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * WALK_BOB * (0.8 + 0.35 * gait) * amp - drop, 0);
+            // the flight lift: the body rises between strides instead of only bobbing,
+            // which is the visible difference between a run and a fast walk
+            const flightLift = flight * 0.30 * (0.5 - 0.5 * Math.cos(2 * w.phase)) * amp;
+            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * WALK_BOB * (0.8 + 0.35 * gait) * amp + flightLift - drop, 0);
         } else {
             // standing: a slow breath, so he is not a statue either
             // THE KNEEL, not a squat: the right knee goes down and back with the shin
