@@ -16,7 +16,44 @@
 // rig fought every world-space assumption we made. Precomputing removes both risks.
 // ---------------------------------------------------------------------------
 
+import { pickViewmodelSkin } from './viewmodel-ik.mjs?v293';
+import { initClipPlayback } from './vm-clip.mjs?v293';
+
 const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
+
+// THE CLIP PATH. When the model's own reload animation can be played, it drives the
+// arm instead of the hand-authored poses - his instruction: do not adjust the model,
+// put its reload in. Everything below the clip is the old pose system, kept only as
+// the fallback if the clip cannot be resolved.
+let CLIP = null;
+let CLIP_TRIED = false;
+function clipFor() {
+    if (CLIP || CLIP_TRIED) return CLIP;
+    CLIP_TRIED = true;
+    // OFF BY DEFAULT: what he sees is unchanged unless the flag is passed. The clip is
+    // still being framed (the gun deforms because the weapon mesh shares the left arm's
+    // bones), so it stays behind ?reloadclip=1 until that is solved.
+    try {
+        const q = new URLSearchParams(location.search);
+        if (q.get('reloadclip') !== '1') return null;
+    } catch (e) { return null; }
+    try {
+        const g = window.DUST && window.DUST.game;
+        if (!g) return null;
+        const skin = pickViewmodelSkin(g.app, 5);
+        if (!skin) return null;
+        const c = initClipPlayback(g.app, skin, { clip: 3 });
+        if (!c) return null;
+        // ONE SYSTEM PER BONE. The procedural magazine drop and the reload cant both
+        // fight the clip (the clip moves the mag's own bones and the whole weapon), so
+        // both are switched off while the clip drives. Measured reason: two systems on
+        // the same nodes is exactly what made the old reload read as a still picture.
+        try { g._magMesh = null; g._cantOn = false; } catch (e) { }
+        CLIP = c;
+        try { console.log('RELOAD CLIP ' + JSON.stringify({ clip: c.clip, dur: +c.duration.toFixed(3), curves: c.curves, missing: c.missing, window: c.window.map(v => +v.toFixed(3)), windowLen: +c.windowLen.toFixed(3), scaleTo15: +(c.windowLen / 1.5).toFixed(3) })); } catch (e) { }
+        return CLIP;
+    } catch (e) { return null; }
+}
 
 function slerpQ(Q, a, b, t) {
     const out = new Q();
@@ -155,7 +192,40 @@ function beatsFor(beats) {
     return BEATS_TACTICAL;
 }
 
+// SLOW MOTION FOR THE AUDIT, not a demo path: the same function, the same phases, only
+// the clock is remapped. ?reloadslow=4 plays the gesture at a quarter speed so a
+// renderer that manages 1.5 fps can still sample twenty frames of it. Default is 1.
+let SLOW = null;
+let SLOW_U = 0;
+let SLOW_LAST = 0;
+function slowU(u) {
+    if (SLOW == null) {
+        try { const q = new URLSearchParams(location.search); SLOW = Math.max(1, parseFloat(q.get('reloadslow')) || 1); } catch (e) { SLOW = 1; }
+    }
+    if (SLOW <= 1) return u;
+    if (u < SLOW_LAST - 1e-6 || u === 0) SLOW_U = 0;      // a new reload started
+    const du = Math.max(0, u - SLOW_LAST);
+    SLOW_LAST = u;
+    SLOW_U = Math.min(1, SLOW_U + du / SLOW);
+    return SLOW_U;
+}
+
 export function poseAt(poses, u, Q, beats) {
+    u = slowU(u);
+    const clip = clipFor();
+    if (clip) {
+        const g = window.DUST && window.DUST.game;
+        try { if (g) g._cantOn = false; } catch (e) { }
+        clip.playU(u);
+        const arm = g && g._reloadArm;
+        if (arm) {
+            const out = { shoulder: arm.shoulder.getLocalRotation().clone(), elbow: arm.elbow.getLocalRotation().clone() };
+            if (u >= 0.999) clip.restore();
+            return out;
+        }
+        clip.restore();
+        return null;
+    }
     const BEATS = beatsFor(beats);
     const x = Math.max(0, Math.min(1, u));
     let i = 0;
