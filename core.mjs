@@ -989,12 +989,75 @@ export class Game extends Script {
             const u = new Vec3(s3.x - g3.x, s3.y - g3.y, s3.z - g3.z); u.normalize();
             upY = +u.y.toFixed(3);
         }
+        // stash what the solve produced, and the grip point, so the reload cant can be
+        // applied as an ADDITIVE rotation about the grip without re-solving the frame
+        const gloveE = null;
+        let glove = null;
+        const findGlove = (n) => { if (!glove && n.render && (n.render.meshInstances || []).length && /crowfoot_glove/i.test(((n.render.meshInstances[0].material || {}).name) || '')) glove = n; n.children.forEach(findGlove); };
+        findGlove(group);
+        const gripC = glove ? camSpace(glove) : new Vec3(0.17, -0.2, -0.55);
+        const bq = group.getLocalRotation();
+        const bp = group.getLocalPosition();
+        this._vmBase = { q: [bq.x, bq.y, bq.z, bq.w], p: [bp.x, bp.y, bp.z], grip: [gripC.x, gripC.y, gripC.z], barrel: [a3.x, a3.y, a3.z] };
+
         this.viewmodelAim = {
             barrel: [+a3.x.toFixed(3), +a3.y.toFixed(3), +a3.z.toFixed(3)],
             pitchDeg: +(Math.asin(a3.y) * 180 / Math.PI).toFixed(1),
             muzzle: [+m3.x.toFixed(3), +m3.y.toFixed(3), +m3.z.toFixed(3)],
             upY: upY
         };
+    }
+
+    // ------------------------------------------------------- reload cant
+    // PHASE 1 OF THE RELOAD. The reference clips show the weapon tipping clockwise as
+    // the player sees it, the muzzle dropping and the mag well rolling toward the
+    // camera, with the right hand staying on the pistol grip - so the weapon pivots IN
+    // the hand rather than the whole viewmodel swinging. The magnitude is a band, 10 to
+    // 20 degrees, read by hand off a reference whose weapon could not be segmented from
+    // its background; it is tuned against the render, not quoted as a measurement.
+    //
+    // WHY IT PIVOTS ABOUT THE GRIP: the weapon and both arms are skinned to ONE 349-bone
+    // skeleton, so there are no weapon-only bones to turn. Rotating the viewmodel group
+    // is the only lever, and doing it about the grip point keeps the hands roughly where
+    // they are instead of throwing the arms across the screen.
+    startReloadCant() { this._cantOn = true; }
+    endReloadCant() { this._cantOn = false; }
+    updateViewmodelCant(dt) {
+        if (!this.vmGroup || !this._vmBase) return;
+        const Quat = this.vmGroup.getRotation().constructor;
+        const Vec3 = this.vmGroup.getPosition().constructor;
+        const target = this._cantOn ? 1 : 0;
+        const rate = dt > 0 ? dt / 0.18 : 1;
+        this._cantT = this._cantT == null ? 0 : this._cantT;
+        this._cantT += (target - this._cantT) * Math.min(1, rate * 4);
+        const t = this._cantT;
+        const b = this._vmBase;
+        const baseQ = new Quat(b.q[0], b.q[1], b.q[2], b.q[3]);
+        const baseP = new Vec3(b.p[0], b.p[1], b.p[2]);
+        if (t < 0.001) {
+            this.vmGroup.setLocalRotation(baseQ);
+            this.vmGroup.setLocalPosition(baseP);
+            return;
+        }
+        // roll about the barrel (clockwise as he sees it) plus a little muzzle drop
+        const bar = new Vec3(b.barrel[0], b.barrel[1], b.barrel[2]); bar.normalize();
+        const rollQ = new Quat(); rollQ.setFromAxisAngle(bar, -16 * t);
+        const pitchQ = new Quat(); pitchQ.setFromAxisAngle(new Vec3(1, 0, 0), 6 * t);
+        const cant = new Quat(); cant.mul2(rollQ, pitchQ);
+        // into the group's parent frame, the conversion that measured correctly here
+        const chain = []; let e = this.vmGroup.parent; while (e) { chain.push(e); e = e.parent; }
+        const P = new Quat(); P.set(0, 0, 0, 1);
+        for (let i = chain.length - 1; i >= 0; i--) P.mul(chain[i].getRotation());
+        const invP = new Quat(P.x, P.y, P.z, P.w).invert();
+        const lc = new Quat(); lc.mul2(invP, cant); lc.mul2(lc, P);
+        const out = new Quat(); out.mul2(lc, baseQ);
+        // pivot about the grip: rotate the group's own position around the grip point
+        const grip = new Vec3(b.grip[0], b.grip[1], b.grip[2]);
+        const off = new Vec3(baseP.x - grip.x, baseP.y - grip.y, baseP.z - grip.z);
+        const off2 = new Vec3();
+        cant.transformVector(off, off2);
+        this.vmGroup.setLocalPosition(grip.x + off2.x, grip.y + off2.y, grip.z + off2.z);
+        this.vmGroup.setLocalRotation(out);
     }
 
     // ----------------------------------------------------- reload magazine
@@ -3912,6 +3975,18 @@ export class Game extends Script {
         this._updateFpsOverlay();
         const mv = this.mv;
         if (!mv) return;
+        // the reload cant rides on top of the solved viewmodel frame, every frame
+        try { this.updateViewmodelCant(dt); } catch (e) { }
+        // ?cant=1 plays the cant in a loop so it can be judged in a still
+        if (this._cantDemo == null) {
+            try { this._cantDemo = new URLSearchParams(location.search).get('cant') === '1'; } catch (e) { this._cantDemo = false; }
+            this._cantClock = 0;
+        }
+        if (this._cantDemo) {
+            this._cantClock = (this._cantClock || 0) + dt;
+            const phase = this._cantClock % 3;
+            this._cantOn = phase > 0.8 && phase < 2.2;
+        }
         // the phone is upright: the gate is up, so the world holds still. Deadlines
         // are shifted by the paused span on resume, so a reload, a swap or a respawn
         // in flight finishes with the time it had left, not with a huge delta.
