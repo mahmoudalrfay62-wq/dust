@@ -1,10 +1,10 @@
-import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
+import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=239';
+import { Fx } from './fx.mjs?v=241';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -533,6 +533,15 @@ export class Game extends Script {
         return tex;
     }
 
+    _contactQuad() {
+        if (this._contactMesh) return this._contactMesh;
+        this._contactMesh = createMesh(this.app.graphicsDevice,
+            [-0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5],
+            { uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3],
+              normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0] });
+        return this._contactMesh;
+    }
+
     _makeContact(size, sharedMat) {
         const mat = sharedMat || new StandardMaterial();
         if (!sharedMat) {
@@ -547,9 +556,11 @@ export class Game extends Script {
         mat.update();
         }
         const e = new Entity('ContactShadow');
-        // a flat box, not a plane: the plane primitive draws nothing here
-        e.addComponent('render', { type: 'box', material: mat, castShadows: false, receiveShadows: false });
-        e.setLocalScale(size, 0.02, size);
+        // One quad lying flat, not a box. The box's four side faces were drawing a
+        // thin dark line along each edge of the shadow, which read as a rectangle
+        // drawn in outline on the snow. A quad has no sides to draw.
+        e.addComponent('render', { meshInstances: [new MeshInstance(this._contactQuad(), mat)], castShadows: false, receiveShadows: false });
+        e.setLocalScale(size, 1, size);
         this.world.addChild(e);
         return { e, mat };
     }
@@ -570,7 +581,7 @@ export class Game extends Script {
             // little above the floor, so the old offset buried every shadow in it
             const y = (this.groundY != null ? Math.max(this.groundY, p.y) : p.y) + 0.10;
             slot.e.setPosition(p.x, y, p.z);
-            slot.e.setLocalScale(size, 0.01, size);
+            slot.e.setLocalScale(size, 1, size);
             let a = 0.55;
             if (camPos) {
                 const d = Math.hypot(camPos.x - p.x, camPos.z - p.z);
