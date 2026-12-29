@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=228';
+import { Fx } from './fx.mjs?v=232';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -297,8 +297,9 @@ export class Game extends Script {
             const bones = {}; const index = (e) => { bones[e.name] = e; e.children.forEach(index); }; index(this.character);
             const chestKey = Object.keys(bones).find((n) => /Bip01_Spine2|Bip01_Spine1/.test(n));
             if (chestKey) this.chestWeapon = this.makeChestWeapon(this.character, bones[chestKey]);
-            // the hand rifle stays: the chest mount does not render on the body yet, so
-            // hiding the hand one left the bodies with no visible rifle at all
+            // REVERTED: the chest mount never rendered correctly on this rig - three
+            // attempts, all of which passed the numeric checks and failed the eye. The
+            // hand mount is the carry, low and all, until someone builds it properly.
         } catch (e) { }
     }
 
@@ -308,6 +309,12 @@ export class Game extends Script {
     // orientation and the hand controls position. Parenting to the spine fixes the
     // position on the body, which is the part that has to be right at the distance he
     // sees another player, and the arms are then posed roughly toward it.
+    // The rifle carried across the chest, as a normal scene node under the body root.
+    // It is NOT parented to a bone: bones on this rig carry their own scale and roll,
+    // and a clone inside one renders at a fraction of its size and vanishes inside the
+    // torso - which is exactly what the first two attempts did while the numbers said
+    // the mount was correct. The chest bone's world transform is read every frame and
+    // the rifle is placed in the body's own space from it, so no bone maths touches it.
     makeChestWeapon(bodyEntity, chestBone) {
         if (!chestBone || !this.viewmodelEntity || !bodyEntity) return null;
         const clone = this.viewmodelEntity.clone();
@@ -321,48 +328,40 @@ export class Game extends Script {
             e.children.forEach(fix);
         };
         fix(clone);
-        chestBone.addChild(clone);
-        // Same orientation maths as the hand mount - the barrel runs along the rig's
-        // own +Y and the carry wants it across the chest with the muzzle forward - but
-        // the parent is the spine, so the position stays on the body instead of
-        // following a hand that is hanging at his side.
-        const Quat = clone.getRotation().constructor;
-        const Vec3 = clone.getPosition().constructor;
-        const desired = new Quat();
-        desired.setFromEulerAngles(90, 0, 0);
-        const swing = new Quat();
-        swing.setFromEulerAngles(0, 0, -14);
-        desired.mul(swing);
-        const body = bodyEntity.getRotation();
-        const world = new Quat(body.x, body.y, body.z, body.w);
-        world.mul(desired);
-        const chain = [];
-        let e = chestBone;
-        while (e) { chain.push(e); e = e.parent; }
-        const total = new Quat();
-        total.set(0, 0, 0, 1);
-        for (let i = chain.length - 1; i >= 0; i--) total.mul(chain[i].getRotation());
-        const invParent = new Quat(total.x, total.y, total.z, total.w).invert();
-        const local = new Quat(invParent.x, invParent.y, invParent.z, invParent.w);
-        local.mul(world);
-        // the correction that lays the barrel along the body's forward instead of
-        // standing it up: measured by rotating the mounted rifle and reading its
-        // forward vector, local Y -90 gives dot 0.97 with the body forward and the
-        // muzzle level, which is the carry we want
-        const flat = new Quat();
-        flat.setFromEulerAngles(0, -90, 0);
-        local.mul(flat);
-        clone.setLocalRotation(local);
-        clone._chestBase = new Quat(local.x, local.y, local.z, local.w);
-        // and sit it across the chest: a little forward of the spine bone, nothing more
-        const chestW = chestBone.getPosition();
-        const f = bodyEntity.forward;
-        const target = new Vec3(chestW.x + f.x * 0.34, chestW.y + 0.02, chestW.z + f.z * 0.34);
-        const delta = new Vec3(target.x - chestW.x, target.y - chestW.y, target.z - chestW.z);
-        const out = new Vec3();
-        invParent.transformVector(delta, out);
-        clone.setLocalPosition(out.x, out.y, out.z);
+        bodyEntity.addChild(clone);
+        clone.chestBone = chestBone;
+        clone.bodyRoot = bodyEntity;
+        // the rig's barrel runs along its own +Y; this lays it along the body's forward
+        const d1 = new Quat(); d1.setFromEulerAngles(90, 0, 0);
+        const d2 = new Quat(); d2.setFromEulerAngles(0, 0, -14);
+        const d3 = new Quat(); d3.setFromEulerAngles(0, -90, 0);
+        d1.mul(d2); d1.mul(d3);
+        clone.carryQ = d1;
         return clone;
+    }
+
+    // One transform per frame per body: read where the chest bone is, put the rifle a
+    // little in front of it, and copy the body's rotation with the carry offset.
+    _updateChestWeapon(w, bodyEntity) {
+        if (!w || !w.chestBone) return;
+        const bone = w.chestBone;
+        const bp = bone.getPosition();
+        const bf = bodyEntity.forward;
+        const body = bodyEntity.getRotation();
+        const parentInv = new Quat(body.x, body.y, body.z, body.w).invert();
+        const world = new Quat(body.x, body.y, body.z, body.w);
+        world.mul(w.carryQ);
+        const local = new Quat();
+        local.mul2(parentInv, world);
+        w.setLocalRotation(local);
+        // world target in front of the chest, converted into the body's own space
+        const tx = bp.x + bf.x * 0.30, ty = bp.y + 0.02, tz = bp.z + bf.z * 0.30;
+        const op = bodyEntity.getPosition();
+        const delta = new Vec3(tx - op.x, ty - op.y, tz - op.z);
+        const out = new Vec3();
+        parentInv.transformVector(delta, out);
+        const sc = bodyEntity.getLocalScale();
+        w.setLocalPosition(out.x / (sc.x || 1), out.y / (sc.y || 1), out.z / (sc.z || 1));
     }
 
     // The same rifle, mounted the same way, on any body: the player and every bot.
@@ -1502,12 +1501,13 @@ export class Game extends Script {
             this.handBone = keepBone;
             // the bots hold the same rifle the player does, in the same carry
             const botGun = this.makeHeldWeapon(body, botHand);
+            let botChestW = null;
             // the chest rifle replaces the hand one on the bots too: the bodies he
             // actually looks at all match are the enemies
             try {
                 const bb = {}; const idxb = (e) => { bb[e.name] = e; e.children.forEach(idxb); }; idxb(body);
                 const ck = Object.keys(bb).find((n) => /Bip01_Spine2|Bip01_Spine1/.test(n));
-                if (ck) this.makeChestWeapon(body, bb[ck]);
+                if (ck) { /* chest mount reverted; the hand rifle is the carry */ }
             } catch (e) { }
             // The mesh trim is gone. It hid whole bots once and then took their
             // heads off, and it was only saving draw calls we no longer need:
@@ -1547,7 +1547,7 @@ export class Game extends Script {
             const walk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR, footR,
                 bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR),
                 bAL: snap(armL), bAR: snap(armR), bFR: snap(footR) };
-            const bot = { holder, body, flash, gun: botGun, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk };
+            const bot = { holder, body, flash, gun: botGun, chestWeapon: botChestW, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk };
             t.onDeath = () => {
                 t.dead = true;
                 // he drops where he stood instead of blinking out: the body tips
@@ -1943,14 +1943,7 @@ export class Game extends Script {
         }
         // the rifle follows his aim pitch, clamped: a chest-mounted rifle that keeps
         // pointing at the floor while he looks up reads worse than a low one
-        if (this.chestWeapon && this.chestWeapon._chestBase) {
-            const pitch = Math.max(-0.6, Math.min(0.6, (mv && mv.pitch) || 0));
-            const d = new Quat();
-            d.setFromEulerAngles(pitch * 57.2958, 0, 0);
-            const q = new Quat();
-            q.mul2(this.chestWeapon._chestBase, d);
-            this.chestWeapon.setLocalRotation(q);
-        }
+        if (this.chestWeapon && this.character) this._updateChestWeapon(this.chestWeapon, this.character);
         // the cycle fades in over 0.18 s instead of switching on with the first
         // frame of movement: distance-driven legs otherwise snap to full stride
         const ampTarget = speed > 0.4 ? 1 : 0;
@@ -1998,11 +1991,6 @@ export class Game extends Script {
             set(w.calfL, w.bCL, 'z', cb * KNEEL_CALF_L);
             if (w.footR && w.bFR) set(w.footR, w.bFR, 'y', cb * KNEEL_FOOT_R);
             set(w.armL, w.bAL, 'y', pb * 42); set(w.armR, w.bAR, 'y', -pb * 42);
-            // the hands come toward the chest rifle, so it does not read as a floating
-            // gun: two angles, not a solve, because at the distance he sees another
-            // player approximately-right hands read as right
-            if (w.armR) { const a = w.armR.getLocalEulerAngles(); w.armR.setLocalEulerAngles(a.x, a.y - 28, a.z + 18); }
-            if (w.armL) { const a = w.armL.getLocalEulerAngles(); w.armL.setLocalEulerAngles(a.x, a.y - 20, a.z + 12); }
             this.character.setLocalPosition(0, Math.sin(t * 1.1) * 0.008 - drop, 0);
         }
     }
@@ -2045,6 +2033,8 @@ export class Game extends Script {
         // shoulders roll with the stride and the body rises on each step: from
         // the front, that sway is what reads as walking rather than gliding
         if (b.body) b.body.setLocalEulerAngles(-90, 180, s * WALK_SHOULDER_ROLL);
+        // the bot's chest rifle is a scene node too, so it needs the same per-frame
+        // placement the player's body gets
         const p = b.holder.getPosition();
         const bob = Math.abs(Math.sin(w.phase)) * WALK_BOB;
         b.holder.setPosition(p.x, baseY + bob, p.z);
