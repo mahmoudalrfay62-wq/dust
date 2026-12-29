@@ -312,7 +312,7 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v277';
+import { initOnline } from './online.mjs?v315';
 import * as pc from 'playcanvas';
 import { Game } from './core.mjs?v314';
 import { PlayerMovement } from './player-movement.mjs?v314';
@@ -573,10 +573,8 @@ if (mLoadout) {
 }
 // ONLINE is live now: it opens the host/join panel
 const mOnline = document.getElementById('m-online');
-// HIDDEN UNTIL THE PANEL WORKS. Of its seven controls only MUTE THEM and CLOSE did
-// anything: CREATE INVITE produced no room code, so the two-device feature could not
-// even be started. A row that ignores him is worse than a row that is not there.
-if (mOnline) mOnline.style.display = 'none';
+// THE ROW IS HIS. It was hidden for one push while the panel was fixed and that was
+// the wrong call: it is his game and his front end. Back on the screen, always.
 if (mOnline) {
   mOnline.removeAttribute('aria-disabled');
   const soon = mOnline.querySelector('.soon');

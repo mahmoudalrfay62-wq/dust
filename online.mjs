@@ -116,7 +116,8 @@ export function initOnline(game) {
     $('on-host-tab').addEventListener('click', () => show(true));
     $('on-join-tab').addEventListener('click', () => show(false));
 
-    $('on-make').addEventListener('click', async () => {
+    $('on-make').addEventListener('click', async (e) => {
+        ack(e.currentTarget, 'WORKING…', 'CREATE INVITE');
         setState('gathering the invite…');
         clearTimeout(connectTimer);
         try {
@@ -130,7 +131,8 @@ export function initOnline(game) {
         try { await net.acceptAnswer($('on-reply').value); setState('connecting…'); }
         catch (e) { setState('failed — ' + (e.message || 'bad reply code') + '. Press RETRY.', 'bad'); }
     });
-    $('on-join-go').addEventListener('click', async () => {
+    $('on-join-go').addEventListener('click', async (e) => {
+        ack(e.currentTarget, 'WORKING…', 'JOIN');
         setState('answering the invite…');
         armTimeout(60000);
         try {
@@ -139,9 +141,17 @@ export function initOnline(game) {
             setState('reply ready — send that code back to the host');
         } catch (e) { setState('failed — ' + (e.message || 'could not read that invite') + '. Press RETRY.', 'bad'); }
     });
+    // A PRESS ALWAYS ANSWERS. A button that silently does nothing is the fault, not a
+    // button that says it cannot do the thing yet.
+    const ack = (btn, text, back) => {
+        if (!btn) return;
+        const was = btn.textContent;
+        btn.textContent = text;
+        setTimeout(() => { btn.textContent = back || was; }, 1600);
+    };
     const copy = async (id, btn) => {
         const v = $(id).value;
-        if (!v) return;
+        if (!v) { ack(btn, 'NOTHING TO COPY YET'); return; }
         try { await navigator.clipboard.writeText(v); btn.textContent = 'COPIED'; }
         catch (e) { $(id).select(); btn.textContent = 'SELECTED — COPY IT'; }
         setTimeout(() => { btn.textContent = btn.id === 'on-copy-link' ? 'COPY LINK' : 'COPY CODE'; }, 1600);
