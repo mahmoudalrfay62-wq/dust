@@ -1241,7 +1241,13 @@ export class Game extends Script {
     }
 
     requestResize() {
+        if (this._resizePending) return;
         this._resizePending = true;
+        // NEVER inside a frame: the buffer must not be reallocated while a frame is in
+        // flight, which is exactly what the auto scaler used to do from update().
+        const run = () => { this._resizePending = false; this._resizeNow(); };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+        else setTimeout(run, 16);
     }
 
     _resizeNow() {
@@ -3604,7 +3610,6 @@ export class Game extends Script {
                 + ' rig ' + re2.x.toFixed(1) + '/' + re2.y.toFixed(1) + '/' + re2.z.toFixed(1)
                 + ' pitch ' + (this.mv.pitch * 180 / Math.PI).toFixed(1) + ' tilt ' + (this.mv.tilt * 180 / Math.PI).toFixed(1);
         }
-        if (this._resizePending) { this._resizePending = false; this._resizeNow(); }
         this._autoRenderScale();
         const nowMs = performance.now();
         if (this._dead && this._fall && this.mv) {
