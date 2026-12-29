@@ -2361,14 +2361,14 @@ export class Game extends Script {
                     if (away > bestScore) { bestScore = away; best = [ux, uz]; }
                 }
                 b._backoutDir = best || [dx / d, dz / d];
-                b._backoutUntil = now + 700;
+                b._backoutUntil = now + 1200;
                 b._stuckAt = now;
                 b._lastGap = d;
             }
             // backing out of a pocket takes priority for its beat
             let backedOut = false;
             if (b._backoutUntil && now < b._backoutUntil && b._backoutDir) {
-                const bstep = Math.min(1.6 * dt, 3);
+                const bstep = Math.min(2.4 * dt, 3);
                 if (botMove(hp.x + b._backoutDir[0] * bstep, hp.z + b._backoutDir[1] * bstep)) moved = bstep;
                 backedOut = true;
             }
