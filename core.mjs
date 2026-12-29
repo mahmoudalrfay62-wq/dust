@@ -2141,16 +2141,30 @@ export class Game extends Script {
             // far away they run in, close up they walk: a bot that crawls at one
             // speed reads like a target dummy
             const speed = now < (this._botsQuiet || 0) ? 1.5 : (d > 18 ? 3.5 : 2.3);
+            // WALLS. Only the circling branch used to test the ground it was moving
+            // onto, so a bot walked straight through geometry on the way in and on the
+            // way out and ended up inside a container or out the far side of it. Every
+            // branch goes through this now: try the step, and if it is solid, slide
+            // along the wall with the two perpendicular steps before giving up.
+            const botBlocked = (x, z) => (this.voxel && this.voxel.blocks) ? this.voxel.blocks(x, baseY + 0.9, z, baseY) : false;
+            const botMove = (nx, nz) => {
+                if (!botBlocked(nx, nz)) { b.holder.setPosition(nx, baseY, nz); return true; }
+                const sx = nx - hp.x, sz = nz - hp.z;
+                const tries = [[-sz, sx], [sz, -sx]];
+                for (let i = 0; i < tries.length; i++) {
+                    const cx = hp.x + tries[i][0], cz = hp.z + tries[i][1];
+                    if (!botBlocked(cx, cz)) { b.holder.setPosition(cx, baseY, cz); return true; }
+                }
+                return false;
+            };
             if (d > hold + 0.8) {
                 // close the gap
                 const step = Math.min(speed * dt, d - hold);
-                b.holder.setPosition(hp.x + (dx / d) * step, baseY, hp.z + (dz / d) * step);
-                moved = step;
+                if (botMove(hp.x + (dx / d) * step, hp.z + (dz / d) * step)) moved = step;
             } else if (d < hold - 1.4) {
                 // too close: back off a little
                 const step = Math.min(1.2 * dt, hold - d);
-                b.holder.setPosition(hp.x - (dx / d) * step, baseY, hp.z - (dz / d) * step);
-                moved = step;
+                if (botMove(hp.x - (dx / d) * step, hp.z - (dz / d) * step)) moved = step;
             } else {
                 // in range: keep circling him instead of standing like a statue
                 if (!b.strafeDir) { b.strafeDir = Math.random() < 0.5 ? 1 : -1; b.strafeLeft = 1.8 + Math.random() * 2.2; }
@@ -2162,9 +2176,7 @@ export class Game extends Script {
                 const sx2 = -dz / d, sz2 = dx / d;          // sideways in the yard
                 const nx2 = hp.x + sx2 * step * b.strafeDir, nz2 = hp.z + sz2 * step * b.strafeDir;
                 // do not strafe into a wall
-                const blocked = this.voxel ? this.voxel.blocks(nx2, baseY + 0.9, nz2, baseY) : false;
-                if (!blocked) {
-                    b.holder.setPosition(nx2, baseY, nz2);
+                if (botMove(nx2, nz2)) {
                     moved = step;
                 } else {
                     b.strafeDir = -b.strafeDir;
@@ -2362,7 +2374,11 @@ export class Game extends Script {
         if (Math.abs(kStrafe) > 1e-4) {
             const upAxis = new Vec3(0, 1, 0);
             const hipsQ = new Quat();
-            hipsQ.setFromAxisAngle(upAxis, kStrafe * 30 * Math.PI / 180);
+            // setFromAxisAngle takes DEGREES in this build (the tip term above passes
+            // 14 and 86 raw and works), and the sign is negative: measured on the
+            // engine, +30 turned his front away from the movement. With the sign right
+            // and the unit wrong the turn was 0.52 degrees - invisible, not subtle.
+            hipsQ.setFromAxisAngle(upAxis, -kStrafe * 30);
             outQ.mul2(hipsQ, outQ);
         }
         this.character.setRotation(outQ);
