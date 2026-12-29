@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { pickViewmodelSkin } from './viewmodel-ik.mjs?v293';
-import { initClipPlayback } from './vm-clip.mjs?v298';
+import { initClipPlayback } from './vm-clip.mjs?v299';
 
 const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
 

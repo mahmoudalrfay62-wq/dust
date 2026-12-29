@@ -530,7 +530,21 @@ export function initClipPlayback(app, skin, opts) {
             }
         },
         applyAbsolute: function (u) {
-            if (!fit) { fit = computeFit(); }
+            // THE RETRY MUST MEASURE AT REST. The first applyAbsolute of a reload runs at
+            // whatever u the frame landed on, and by then the clip has already moved the
+            // carrier bone - measuring there would bake the offset at that instant into the
+            // fit for the rest of the session. So the bones are put back to rest first, the
+            // fit is measured against the rest pose, and the caller then applies u.
+            if (!fit) {
+                try { restore(); fit = computeFit(); } catch (e) { }
+                if (!fit) {
+                    try {
+                        const g2 = window.DUST && window.DUST.game;
+                        const rb2 = byName[refName] || byName['ValveBiped.Anim_Attachment_RH_0149'];
+                        window.__fitMissing = !rb2 ? ('refBone:' + refName) : (!((opts && opts.vmGroup) || (g2 && g2.vmGroup)) ? 'vmGroup' : 'none');
+                    } catch (e) { }
+                }
+            }
             const span = Math.max(1e-4, t1 - t0);
             const t = t0 + Math.max(0, Math.min(1, u)) * span;
             applyAbsoluteAt(t);
