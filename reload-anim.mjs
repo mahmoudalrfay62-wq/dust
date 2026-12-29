@@ -104,7 +104,7 @@ export function buildReloadPoses(arm, rest, magWorld, magDropWorld) {
     const targets = {
         guard: guard,
         travel: mid(guard, at(0), 0.55),
-        grip: [mag.x, mag.y - 0.05, mag.z + 0.02],
+        grip: [mag.x, mag.y - 0.04, mag.z + 0.02],
         pull: at(0.45),
         gone: at(1.0),
         up: at(0.15),
