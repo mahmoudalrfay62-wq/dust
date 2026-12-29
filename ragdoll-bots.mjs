@@ -216,8 +216,14 @@ export class BotRagdoll {
         const byName = {};
         const walk = (e) => { if (e.name && !(e.name in byName)) byName[e.name] = e; for (const c of e.children) walk(c); };
         walk(bodyEntity);
-        for (const d of rig.driven) d.entity = byName[d.boneName] || null;
-        this.driven = rig.driven.filter((d) => d.entity);
+        // Each ragdoll owns its own bone references. The rig is shared, and
+        // writing the clone's bones back onto it means the second corpse drives
+        // the first clone's skeleton - which is a bot coming back twisted when
+        // its neighbour died next to it.
+        this.driven = rig.driven.map((d) => {
+            const e = byName[d.boneName] || null;
+            return e ? Object.assign({}, d, { entity: e }) : null;
+        }).filter((d) => d);
 
         const pos = [], quat = [];
         for (const d of rig.defs) {
@@ -229,8 +235,19 @@ export class BotRagdoll {
         // the body that died carries momentum; a corpse that starts at rest looks
         // like it was switched on
         if (o.velocity) this.phys.addVelocity(2, o.velocity.x * 0.5, o.velocity.y * 0.5, o.velocity.z * 0.5);
+        // The bones this ragdoll drives belong to it until it is released, and
+        // nobody else knows they need putting back. Capture the exact local
+        // transform of every one of them now, so a respawned bot is restored to
+        // its pre-death pose instead of wearing the corpse's last fold.
+        this.savedBones = this.driven.map((d) => {
+            const lp = d.entity.getLocalPosition();
+            const lq = d.entity.getLocalRotation();
+            return { e: d.entity, p: { x: lp.x, y: lp.y, z: lp.z }, q: { x: lq.x, y: lq.y, z: lq.z, w: lq.w } };
+        });
+        const bl = this.entity.getLocalPosition();
+        this.savedBodyLocal = { x: bl.x, y: bl.y, z: bl.z };
         // per-bone bind world quats, with the frame folded in
-        this.bindWorld = rig.driven.map((d) => qMul(this.frameQuat, d.bind));
+        this.bindWorld = this.driven.map((d) => qMul(this.frameQuat, d.bind));
         this.pelvisBindWorld = qRot(this.frameQuat, rig.pelvisLocal);
         this.alive = true;
         this.age = 0;
@@ -284,6 +301,21 @@ export class BotRagdoll {
             const local = qMul(qConj(parentWorld), worldQ);
             d.entity.setLocalRotation(local.x, local.y, local.z, local.w);
         }
+    }
+
+    // Put every bone back where it was before the ragdoll took it, and the body
+    // entity back in its own frame. Explicit writes: the pose path cannot know
+    // which bones a ragdoll moved, so "let the pose overwrite it" leaves the
+    // spine, neck and hands folded forever.
+    restore() {
+        for (const b of this.savedBones) {
+            try {
+                b.e.setLocalPosition(b.p.x, b.p.y, b.p.z);
+                b.e.setLocalRotation(b.q.x, b.q.y, b.q.z, b.q.w);
+            } catch (e) { }
+        }
+        try { this.entity.setLocalPosition(this.savedBodyLocal.x, this.savedBodyLocal.y, this.savedBodyLocal.z); } catch (e) { }
+        this.alive = false;
     }
 
     dispose() {
@@ -356,7 +388,94 @@ export class RagdollManager {
     remove(r) {
         const i = this.live.indexOf(r);
         if (i >= 0) this.live.splice(i, 1);
+        // hand the skeleton back exactly as it was taken
+        try { r.restore(); } catch (e) { }
     }
 
     avgStepMs() { return this.stats.steped ? this.stats.stepMs / this.stats.steped : 0; }
+}
+
+// ------------------------------------------------------------------ the hook
+// Everything the game needs for a physics death lives behind these four calls:
+// a flag check in the constructor, die(bot) on the death frame, update(dt) once
+// a frame, and pose(bot, dt) at the top of the corpse's own branch. No rig, no
+// manager, no bone work, and no pose rules in the game file.
+export class DeathRagdoll {
+    constructor(game) {
+        this.game = game;
+        this.mgr = null;          // null = not built yet, false = not available
+        this.ms = 0;              // measured cost of the last frame that solved
+        this.gated = false;       // this frame goes back to the canned tip
+        this.hold = 4.5;          // the freeze lands at 4 s, so the hide waits for it
+        this.maxMs = 6;           // per-frame physics budget, measured every frame
+    }
+
+    // the rig is built from the character, the manager from the map's own
+    // collision, and both are made on the first death so nothing is paid for
+    // until a body actually falls
+    _build() {
+        if (this.mgr !== null) return this.mgr;
+        this.mgr = false;
+        try {
+            const g = this.game;
+            if (!g || !g.character) return this.mgr;
+            const rig = buildRig(g.character);
+            if (!rig || !rig.defs || !rig.defs.length) return this.mgr;
+            const m = new RagdollManager({ world: g.voxel || g.solids, maxLive: 3, maxDistance: 22 });
+            m.setRig(rig);
+            this.mgr = m;
+            window.__dustRagdoll = m;     // the numbers are read from here
+        } catch (e) { console.warn('ragdoll: init failed', e); this.mgr = false; }
+        return this.mgr;
+    }
+
+    // a bot died: hand its body to physics, or leave the canned death alone
+    die(bot) {
+        try {
+            const m = this._build();
+            if (!m || !bot || !bot.body) return null;
+            const g = this.game;
+            const eye = g.player && g.player.getPosition ? g.player.getPosition() : null;
+            const from = bot.holder && bot.holder.getPosition ? bot.holder.getPosition() : null;
+            const r = m.spawn(bot.body, eye, from ? { from } : {});
+            if (r) bot.ragdoll = r;
+            return r;
+        } catch (e) { console.warn('ragdoll: spawn failed', e); return null; }
+    }
+
+    // once a frame. The gate is measured per frame, not averaged: a frame that
+    // spent more than the budget in the solver does not solve the next one, and
+    // that corpse goes back to the canned tip for it, so nothing hangs in the air.
+    update(dt) {
+        const m = this.mgr;
+        if (!m || !m.live.length) { this.ms = 0; this.gated = false; return; }
+        if (this.ms > this.maxMs) { this.gated = true; this.ms *= 0.5; return; }
+        this.gated = false;
+        this.ms = m.update(dt) || 0;
+    }
+
+    // at the top of the corpse's branch. True means physics owns the pose this
+    // frame and the canned tip must not touch it. The death clock, the hide and
+    // the release all happen here, so the game file keeps none of it.
+    pose(bot, dt) {
+        if (!bot.ragdoll || this.gated) return false;
+        const g = this.game;
+        bot.dying += dt * (g && g.deathClockScale ? g.deathClockScale : 1);
+        if (typeof window.__dustDeathClock === 'number') bot.dying = window.__dustDeathClock;
+        if (bot.dying > this.hold) {
+            bot.hiddenClock = bot.dying;
+            bot.dying = -1;
+            if (bot.holder) bot.holder.enabled = false;
+            this.release(bot);
+            return false;                 // let the respawn check run this frame
+        }
+        return true;
+    }
+
+    // give the skeleton back exactly as it was taken, then re-pose from clean
+    release(bot) {
+        try { if (this.mgr && bot.ragdoll) this.mgr.remove(bot.ragdoll); } catch (e) { }
+        bot.ragdoll = null;
+        try { if (this.game.poseCharacter) this.game.poseCharacter(bot.body); } catch (e) { }
+    }
 }
