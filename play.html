@@ -155,7 +155,11 @@
      at LOADING 0%; this dot is a compositor animation, so it keeps moving */
   #load::after { content: ''; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: #ff8a3d; animation: loadPulse 1s ease-in-out infinite; }
   @keyframes loadPulse { 0%, 100% { opacity: .15 } 50% { opacity: 1 } }
-  #err { position: fixed; left: 12px; bottom: 12px; color: #ff6b6b; font: 12px ui-monospace, monospace; z-index: 200; white-space: pre; }
+  /* NOTHING RED REACHES HIS SCREEN. This line used to print every uncaught error at the
+     bottom of the page, which is debug output wearing the game's clothes. It is still
+     written and still counted - the count is how a silent per-frame throw gets noticed -
+     but it is not displayed. */
+  #err { display: none !important; }
   #touch-toggle {
     position: fixed; z-index: 130; right: calc(10px + env(safe-area-inset-right,0px)); top: calc(10px + env(safe-area-inset-top,0px));
     transform: none;
@@ -312,11 +316,11 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v326';
+import { initOnline } from './online.mjs?v327';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v326';
-import { PlayerMovement } from './player-movement.mjs?v326';
-import { Weapon } from './gun.mjs?v326';
+import { Game } from './core.mjs?v327';
+import { PlayerMovement } from './player-movement.mjs?v327';
+import { Weapon } from './gun.mjs?v327';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -362,7 +366,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 326;
+const BUILD = 327;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -738,7 +742,14 @@ const openPause = (on) => {
   pauseEl.classList.toggle('on', !!on);
   try { document.body.classList.toggle('paused', !!on); } catch (e) { }
   const g = window.DUST && window.DUST.game;
-  if (g) { try { g._menuOpen = !!on; } catch (e) { } }
+  if (g) {
+    try { g._menuOpen = !!on; } catch (e) { }
+    // AND STOP THE SIMULATION HERE, NOT ON THE NEXT FRAME. The card set the flag and waited
+    // for the update loop's own gate to notice, which left the match running behind the card
+    // for as long as that took - and in a measured run it never noticed at all: menuOpen was
+    // true and paused stayed false. He should not be shot while he is in the menu.
+    if (g.setPaused) { try { g.setPaused(!!on); } catch (e) { } }
+  }
 };
 // the corner tap in the touch layer asks for the card through this one function, so there
 // is still exactly one place that decides whether a pause card may exist
