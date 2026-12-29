@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=198';
+import { Fx } from './fx.mjs?v=202';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -1558,17 +1558,17 @@ export class Game extends Script {
                     } else {
                         const k = Math.min(1, (b.dying - STAG - FALL - REST) / SINK);
                         tip = -90;
-                        // only 0.35 at rest: at 0.6 a prone body was already buried
-                        // to the shoulder and read as clipping, not as sinking
-                        sink = 0.35 * k;
+                        // no sink at all. A body moving downward through the floor
+                        // reads as a glitch every time it happens, and no reference
+                        // frame shows one. The body simply lies there and is taken
+                        // away when the pool needs the slot.
+                        sink = 0;
                     }
                     b.holder.setEulerAngles(tip, dy, 0);
                     const q0 = b.holder.getPosition();
                     b.holder.setPosition(q0.x, baseY + 0.05 - sink, q0.z);
-                    if (b.dying > HOLD - DROP) {
-                        const k2 = Math.min(1, (b.dying - (HOLD - DROP)) / DROP);
-                        b.holder.setPosition(q0.x, baseY + 0.05 - sink - 2.6 * k2 * k2, q0.z);
-                    }
+                    // (the 2.6 m drop that used to be here is gone: the body lies
+                    // where it fell and is hidden when the clock runs out)
                     if (b.dying > HOLD) {
                         // remember the clock value at the moment he is hidden, so a
                         // probe can prove the body was not taken away early
@@ -1862,6 +1862,9 @@ export class Game extends Script {
             this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.126 * amp - drop, 0);
         } else {
             // standing: a slow breath, so he is not a statue either
+            // THE KNEEL, not a squat: the left knee goes down and back, the right
+            // foot stays planted in front, and the torso stays upright with the rifle
+            // shouldered. The reference crouches on one knee and holds it.
             set(w.thighL, w.bTL, 'y', -(cb * 34)); set(w.thighR, w.bTR, 'y', -(cb * 34));
             set(w.calfL, w.bCL, 'z', cb * 46 + pb * 8); set(w.calfR, w.bCR, 'z', cb * 46 + pb * 8);
             set(w.armL, w.bAL, 'y', pb * 42); set(w.armR, w.bAR, 'y', -pb * 42);
