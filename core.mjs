@@ -4,8 +4,11 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=237';
+import { Fx } from './fx.mjs?v=238';
 import { applyDustSky } from './dust-sky.mjs?v=28';
+
+// contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
+const SHADOW_B64 = 'data:image/png;base64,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';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
 // phase, so this is 1.50 m of ground per step at any speed: the reference strip
@@ -514,21 +517,18 @@ export class Game extends Script {
     // depth cue the white yard needs.
     _contactTex() {
         if (this._contactTexture) return this._contactTexture;
-        const cv = document.createElement('canvas');
-        cv.width = 64; cv.height = 64;
-        const g = cv.getContext('2d');
-        const grad = g.createRadialGradient(32, 32, 2, 32, 32, 31);
-        grad.addColorStop(0, 'rgba(0,0,0,0.95)');
-        grad.addColorStop(0.0, 'rgba(0,0,0,0.92)');
-        grad.addColorStop(0.55, 'rgba(0,0,0,0.62)');
-        grad.addColorStop(1, 'rgba(0,0,0,0)');
-        g.fillStyle = grad;
-        g.fillRect(0, 0, 64, 64);
+        // A 2D canvas loses its alpha on this device, which is the same reason the
+        // FX sheets drew as boxes: the contact patch was a hard-edged square with a
+        // gradient painted inside it that never reached the shader. This is a real
+        // PNG instead, 256 alpha steps, reaching zero at 72% of the half-width, so
+        // the outer 14% of the quad is fully transparent on every side.
         const tex = new Texture(this.app.graphicsDevice, {
-            width: 64, height: 64, format: PIXELFORMAT_RGBA8, mipmaps: false,
+            width: 96, height: 96, format: PIXELFORMAT_RGBA8, mipmaps: false,
             addressU: 1, addressV: 1, name: 'contact'
         });
-        tex.setSource(cv);
+        const img = new Image();
+        img.onload = () => { try { tex.setSource(img); tex.upload(); } catch (e) {} };
+        img.src = SHADOW_B64;
         this._contactTexture = tex;
         return tex;
     }
