@@ -47,7 +47,11 @@ export class PlayerMovement extends Script {
     /** @attribute */
     slideEyeHeight = 0.62;
     /** @attribute */
-    crouchEyeHeight = 1.06;
+    // 1.19, not the old 1.06: the crouch is a kneel now (one knee down, front foot
+    // planted), and on that pose the head bone measures 1.111 m with the eye about
+    // 0.077 above it. The camera has to sit where the pose puts it or the view reads
+    // as a squat while the body kneels.
+    crouchEyeHeight = 1.19;
     /** @attribute */
     proneEyeHeight = 0.34;
     /** @attribute */

@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=221';
+import { Fx } from './fx.mjs?v=222';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -13,6 +13,27 @@ import { applyDustSky } from './dust-sky.mjs?v=28';
 // used 4.4, which put the bots' legs at 11.8 steps a second - three times the
 // reference - and that is the scurry he complained about.
 const WALK_RAD_PER_M = 2.1;
+// ONE set of walk numbers, used by the player's body and by the bots. They used to be
+// duplicated: the bots bobbed 0.045 m and swung the thigh 30, the knee 40 and the arm
+// 14, while the player bobbed 0.126 and swung 34, 95 and 26. The enemies are the bodies
+// he looks at all match, so they glided while his own body bounced. Two places for one
+// value always drift; this is the same fault as the two opacity controls.
+const WALK_THIGH_SWING = 34;   // degrees, front to back
+const WALK_KNEE_BEND = 95;     // degrees, trailing heel toward the seat
+const WALK_ARM_SWING_L = 26;   // degrees, the free arm
+const WALK_ARM_SWING_R = 8;    // degrees, the arm carrying the rifle
+const WALK_BOB = 0.126;        // metres, 7 percent of a 1.8 m body
+const WALK_SHOULDER_ROLL = 2.6; // degrees, the sway that stops a walk reading as a glide
+// The kneel, measured on the rig rather than guessed: right knee down with the shin
+// folded back, left foot planted with the shin 5.9 degrees off vertical, rear knee on
+// the floor and the front foot at zero. The rear foot is lifted out of the ground by
+// 2 degrees of extra calf bend so the boot does not clip through the snow.
+const KNEEL_THIGH_R = 14;    // local Y, knee back and down
+const KNEEL_CALF_R = 87;     // local Z, shin folded under the seat
+const KNEEL_FOOT_R = 14;     // local Y, boot flat
+const KNEEL_THIGH_L = -105;  // local Y, thigh forward so the hip sits over the front foot
+const KNEEL_CALF_L = 90;     // local Z, front shin vertical
+const KNEEL_DROP = 0.529;    // metres the body root sinks, derived from the front foot
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
@@ -1445,9 +1466,10 @@ export class Game extends Script {
             const thighL = boneOf(/Bip01_L_Thigh/), thighR = boneOf(/Bip01_R_Thigh/);
             const calfL = boneOf(/Bip01_L_Calf/), calfR = boneOf(/Bip01_R_Calf/);
             const armL = boneOf(/Bip01_L_UpperArm/), armR = boneOf(/Bip01_R_UpperArm/);
-            const walk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR,
+            const footR = boneOf(/Bip01_R_Foot/);
+            const walk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR, footR,
                 bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR),
-                bAL: snap(armL), bAR: snap(armR) };
+                bAL: snap(armL), bAR: snap(armR), bFR: snap(footR) };
             const bot = { holder, body, flash, gun: botGun, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk };
             t.onDeath = () => {
                 t.dead = true;
@@ -1776,8 +1798,9 @@ export class Game extends Script {
         const thighL = bone(/Bip01_L_Thigh/), thighR = bone(/Bip01_R_Thigh/);
         const calfL = bone(/Bip01_L_Calf/), calfR = bone(/Bip01_R_Calf/);
         const armL = bone(/Bip01_L_UpperArm/), armR = bone(/Bip01_R_UpperArm/);
-        this.playerWalk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR,
-            bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR), bAL: snap(armL), bAR: snap(armR) };
+        const footR = bone(/Bip01_R_Foot/);
+        this.playerWalk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR, footR,
+            bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR), bAL: snap(armL), bAR: snap(armR), bFR: snap(footR) };
     }
 
     updatePlayerWalk(dt) {
@@ -1797,7 +1820,7 @@ export class Game extends Script {
         // prone, pivoting at the feet so it does not float
         const cb = mv ? (mv.crouchBlend || 0) : 0;
         const pb = mv ? (mv.proneBlend || 0) : 0;
-        const drop = cb * 0.34 + pb * 0.30;
+        const drop = cb * KNEEL_DROP + pb * 0.30;
         // 86 degrees, not 74: at 74 his hips stayed in the air and it read as a dive
         // rather than a body on the floor. The ground scan below keeps the bones
         // from sinking through it.
@@ -1860,26 +1883,33 @@ export class Game extends Script {
             const bias = 8;
             // 34 degrees of thigh swing, not 28: the reference stride is longer
             // front to back, and the planted-foot bias grows with it
-            set(w.thighL, w.bTL, 'y', s * 34 * amp - bias * amp - (cb * 34 + pb * 0));
-            set(w.thighR, w.bTR, 'y', -s * 34 * amp - bias * amp - (cb * 34 + pb * 0));
+            set(w.thighL, w.bTL, 'y', s * WALK_THIGH_SWING * amp - bias * amp - (cb * 34 + pb * 0));
+            set(w.thighR, w.bTR, 'y', -s * WALK_THIGH_SWING * amp - bias * amp - (cb * 34 + pb * 0));
             // the trailing heel comes up toward the seat in the reference: a 38 degree
             // knee bend read as a shuffle, so the bend is 95 now
-            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 95 * amp + (cb * 46 + pb * 8));
-            set(w.calfR, w.bCR, 'z', Math.max(0, s) * 95 * amp + (cb * 46 + pb * 8));
+            set(w.calfL, w.bCL, 'z', Math.max(0, -s) * WALK_KNEE_BEND * amp + (cb * 46 + pb * 8));
+            set(w.calfR, w.bCR, 'z', Math.max(0, s) * WALK_KNEE_BEND * amp + (cb * 46 + pb * 8));
             // and the arms swing opposite the legs, which 10 degrees did not show
-            set(w.armL, w.bAL, 'y', -s * 26 * amp + pb * 42);
-            set(w.armR, w.bAR, 'y', s * 8 * amp - pb * 42);
+            set(w.armL, w.bAL, 'y', -s * WALK_ARM_SWING_L * amp + pb * 42);
+            set(w.armR, w.bAR, 'y', s * WALK_ARM_SWING_R * amp - pb * 42);
             // body bob from the reference: 7 to 9 percent of body height. 0.126 m on
             // a 1.8 m body is 7 percent; ours was 0.045, about 2.5 percent, a third
             // of theirs. The weapon bob is a separate number and stays where it is.
-            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * 0.126 * amp - drop, 0);
+            this.character.setLocalPosition(0, Math.abs(Math.sin(w.phase)) * WALK_BOB * amp - drop, 0);
         } else {
             // standing: a slow breath, so he is not a statue either
-            // THE KNEEL, not a squat: the left knee goes down and back, the right
-            // foot stays planted in front, and the torso stays upright with the rifle
-            // shouldered. The reference crouches on one knee and holds it.
-            set(w.thighL, w.bTL, 'y', -(cb * 34)); set(w.thighR, w.bTR, 'y', -(cb * 34));
-            set(w.calfL, w.bCL, 'z', cb * 46 + pb * 8); set(w.calfR, w.bCR, 'z', cb * 46 + pb * 8);
+            // THE KNEEL, not a squat: the right knee goes down and back with the shin
+            // folded under the seat, the left foot stays planted in front with the
+            // shin vertical, and the torso stays upright. Measured on this rig: the
+            // thigh folds on local Y and the left calf folds on local Z, which is why
+            // the two sides do not use the same axis. A symmetric rotation of both
+            // legs cannot put one knee down while the other foot plants, whatever the
+            // numbers, which is what made the first attempt lie flat.
+            set(w.thighR, w.bTR, 'y', cb * KNEEL_THIGH_R);
+            set(w.calfR, w.bCR, 'z', cb * KNEEL_CALF_R);
+            set(w.thighL, w.bTL, 'y', cb * KNEEL_THIGH_L);
+            set(w.calfL, w.bCL, 'z', cb * KNEEL_CALF_L);
+            if (w.footR && w.bFR) set(w.footR, w.bFR, 'y', cb * KNEEL_FOOT_R);
             set(w.armL, w.bAL, 'y', pb * 42); set(w.armR, w.bAR, 'y', -pb * 42);
             this.character.setLocalPosition(0, Math.sin(t * 1.1) * 0.008 - drop, 0);
         }
@@ -1912,17 +1942,19 @@ export class Game extends Script {
             a[ax] = base[ax] + v;
             bone.setLocalEulerAngles(a.x, a.y, a.z);
         };
-        set(w.thighL, w.bTL, 'y', s * 30);
-        set(w.thighR, w.bTR, 'y', -s * 30);
-        set(w.calfL, w.bCL, 'z', Math.max(0, -s) * 40);
-        set(w.calfR, w.bCR, 'z', Math.max(0, s) * 40);
-        set(w.armL, w.bAL, 'y', -s * 14);
-        set(w.armR, w.bAR, 'y', s * 14);
+        // the same constants the player's own body uses, so the enemies cannot drift
+        // back to a glide the way they did while the numbers lived in two places
+        set(w.thighL, w.bTL, 'y', s * WALK_THIGH_SWING);
+        set(w.thighR, w.bTR, 'y', -s * WALK_THIGH_SWING);
+        set(w.calfL, w.bCL, 'z', Math.max(0, -s) * WALK_KNEE_BEND);
+        set(w.calfR, w.bCR, 'z', Math.max(0, s) * WALK_KNEE_BEND);
+        set(w.armL, w.bAL, 'y', -s * WALK_ARM_SWING_L);
+        set(w.armR, w.bAR, 'y', s * WALK_ARM_SWING_R);
         // shoulders roll with the stride and the body rises on each step: from
         // the front, that sway is what reads as walking rather than gliding
-        if (b.body) b.body.setLocalEulerAngles(-90, 180, s * 2.6);
+        if (b.body) b.body.setLocalEulerAngles(-90, 180, s * WALK_SHOULDER_ROLL);
         const p = b.holder.getPosition();
-        const bob = Math.abs(Math.sin(w.phase)) * 0.045;
+        const bob = Math.abs(Math.sin(w.phase)) * WALK_BOB;
         b.holder.setPosition(p.x, baseY + bob, p.z);
     }
 
