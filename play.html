@@ -274,6 +274,9 @@
      waited behind the loading screen and was revealed by the hand over. The JS refuses to
      open it outside a live match; this is the belt in case anything else ever sets it. */
   body.frontend #pause, body.loading #pause { display: none !important; }
+  /* the result card is the only thing that takes a press while it is up */
+  body.match-over #boot, body.match-over #menu-toggle, body.match-over #touch-toggle,
+  body.match-over #view-toggle, body.match-over #score-tap { pointer-events: none !important; }
   /* the card has to look like it belongs to the front end, not like a debug dialog */
   #pause .pwrap { width: min(340px, 76vw); display: flex; flex-direction: column; gap: 8px;
     margin-top: -3vh;
@@ -316,11 +319,11 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v330';
+import { initOnline } from './online.mjs?v331';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v330';
-import { PlayerMovement } from './player-movement.mjs?v330';
-import { Weapon } from './gun.mjs?v330';
+import { Game } from './core.mjs?v331';
+import { PlayerMovement } from './player-movement.mjs?v331';
+import { Weapon } from './gun.mjs?v331';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -366,7 +369,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 330;
+const BUILD = 331;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {

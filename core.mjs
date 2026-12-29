@@ -2420,6 +2420,11 @@ export class Game extends Script {
         this._matchOver = false;
         this._matchEndsAt = performance.now() + MATCH_TIME_MS;
         try { if (this.hud && this.hud.endCard) this.hud.endCard.style.display = 'none'; } catch (e) { }
+        try {
+            document.body.classList.remove('match-over');
+            const boot = document.getElementById('boot');
+            if (boot) boot.style.pointerEvents = '';
+        } catch (e) { }
         try { if (this.hud && this.hud.matchLine) this.hud.matchLine.style.display = ''; } catch (e) { }
         try { this.updateMatchHud(); } catch (e) { }
         // A NEW MATCH STARTS AT FULL HEALTH. Health was only reset on respawn, so
@@ -2496,6 +2501,14 @@ export class Game extends Script {
             if (h.endTitle) h.endTitle.textContent = title || 'MATCH OVER';
             if (h.endScore) h.endScore.textContent = this.teamScore.A + ' - ' + this.teamScore.B;
             h.endCard.style.display = 'flex';
+            // ONE LAYER ON TOP, AND THE ONE UNDERNEATH TAKES NO INPUT. The main screen's own
+            // buttons were still there beside BACK TO MAIN, so a match could be started from
+            // behind the result card.
+            try {
+                document.body.classList.add('match-over');
+                const boot = document.getElementById('boot');
+                if (boot) boot.style.pointerEvents = 'none';
+            } catch (e) { }
             if (h.endBack && !h.endBack._wired) {
                 h.endBack._wired = true;
                 h.endBack.addEventListener('click', (e) => {
@@ -3355,7 +3368,7 @@ export class Game extends Script {
             <div id="scoreboard-body" style="display:flex;gap:34px;font:12px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace;"></div>
             <div style="font-size:10px;letter-spacing:.18em;opacity:.55;margin-top:18px;">TAP THE SCORE TO CLOSE</div>
           </div>
-          <div id="match-end" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(6,10,16,.82);color:#eaf2fa;z-index:60;">
+          <div id="match-end" style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(6,10,16,.88);color:#eaf2fa;z-index:300;">
             <div id="match-end-title" style="font-size:30px;letter-spacing:.2em;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.9);">MATCH OVER</div>
             <div id="match-end-score" style="font-size:16px;letter-spacing:.16em;margin-top:14px;color:#bcd2e4;">0 - 0</div>
             <button id="match-end-back" style="margin-top:26px;font:600 15px system-ui,sans-serif;letter-spacing:.14em;padding:12px 26px;border-radius:8px;border:1px solid rgba(150,180,210,.5);background:rgba(20,28,40,.9);color:#eaf2fa;">BACK TO MAIN</button>
@@ -4435,7 +4448,11 @@ export class Game extends Script {
             this._hudMatchTick = (this._hudMatchTick || 0) + dt;
             if (this._hudMatchTick > 0.25) { this._hudMatchTick = 0; try { this.updateMatchHud(); } catch (e) { } }
         }
-        const wantPause = portraitNow || !!this._menuOpen || !!this._exited;
+        // A FINISHED MATCH IS PAUSED LIKE A MENU. endMatch set paused, and this line set it
+        // straight back to false on the next frame because the end card was not in the list -
+        // so VICTORY sat over a live world and the bots kept fighting under it. Measured, not
+        // reasoned: two of three bots moved while the card was up.
+        const wantPause = portraitNow || !!this._menuOpen || !!this._exited || !!this._matchOver;
         if (wantPause !== this.paused) this.setPaused(wantPause);
         // the network runs even while the match is paused: the ONLINE panel is open
         // for the whole handshake, and a paused match must not freeze the connection
