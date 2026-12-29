@@ -80,7 +80,21 @@ export function solvePose(arm, rest, target) {
 // The seven beats from RELOAD-POSES.md, as fractions of the reload's own duration.
 // Each beat finishes before the next starts: that is what makes a slow reload read
 // as a person working rather than a blend floating between two poses.
-export const BEATS = [
+export const BEATS_EMPTY = [
+    { at: 0.00, key: 'guard' },
+    { at: 0.15, key: 'travel' },
+    { at: 0.23, key: 'grip' },
+    { at: 0.32, key: 'pull' },
+    { at: 0.43, key: 'gone' },
+    { at: 0.57, key: 'up' },
+    { at: 0.64, key: 'seat' },
+    { at: 0.74, key: 'bolt' },
+    { at: 0.85, key: 'boltback' },
+    { at: 0.93, key: 'bolt' },
+    { at: 1.00, key: 'guard' }
+];
+
+export const BEATS_TACTICAL = [
     { at: 0.00, key: 'guard' },
     { at: 0.20, key: 'travel' },
     { at: 0.30, key: 'grip' },
@@ -90,6 +104,7 @@ export const BEATS = [
     { at: 0.83, key: 'seat' },
     { at: 1.00, key: 'guard' }
 ];
+export const BEATS = BEATS_TACTICAL;
 
 // Build the key poses for one rig. magDrop is the magazine's own drop vector, so the
 // hand follows the mag it is holding instead of guessing a path.
@@ -108,7 +123,11 @@ export function buildReloadPoses(arm, rest, magWorld, magDropWorld) {
         pull: at(0.45),
         gone: at(1.0),
         up: at(0.15),
-        seat: at(0)
+        seat: at(0),
+        // the charging handle sits at the rear top of the receiver, behind and above
+        // the mag well. Authored, like the drop direction, because no node names it.
+        bolt: [mag.x, mag.y + 0.16, mag.z + 0.34],
+        boltback: [mag.x, mag.y + 0.16, mag.z + 0.50]
     };
     const poses = {};
     const report = {};
@@ -121,7 +140,8 @@ export function buildReloadPoses(arm, rest, magWorld, magDropWorld) {
 }
 
 // u in 0..1 over the reload; returns the blended local rotations to write
-export function poseAt(poses, u, Q) {
+export function poseAt(poses, u, Q, beats) {
+    const BEATS = beats || BEATS_TACTICAL;
     const x = Math.max(0, Math.min(1, u));
     let i = 0;
     while (i < BEATS.length - 2 && x > BEATS[i + 1].at) i++;
