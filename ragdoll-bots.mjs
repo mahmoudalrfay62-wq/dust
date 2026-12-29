@@ -272,6 +272,24 @@ export class BotRagdoll {
         }
         // and the torso leans, rather than staying bolt upright while it drops
         if (by.chest) { by.chest.w.x += fwd.z * 1.2 * k; by.chest.w.z -= fwd.x * 1.2 * k; }
+        // The arms give outward, not across the chest. This is what makes a body
+        // read as a body from the shooter's eye: a corpse that falls away from
+        // him is seen end-on, and arms folded under it leave a compact blob.
+        // Splayed arms widen the silhouette whichever way the body lands.
+        const px = fwd.z, pz = -fwd.x;              // across his facing
+        for (const [n, sgn] of [['lUpperArm', 1], ['rUpperArm', -1]]) {
+            const b2 = by[n];
+            if (!b2) continue;
+            b2.v.x += px * sgn * 0.9 * k;
+            b2.v.z += pz * sgn * 0.9 * k;
+            b2.v.y += 0.25 * k;
+        }
+        for (const [n, sgn] of [['lForearm', 1], ['rForearm', -1]]) {
+            const b2 = by[n];
+            if (!b2) continue;
+            b2.v.x += px * sgn * 0.6 * k;
+            b2.v.z += pz * sgn * 0.6 * k;
+        }
     }
 
     step(dt) {
