@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>DUST - ragdoll prototype</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0f13; overflow: hidden; color: #d7e3ee;
+    font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #c { width: 100%; height: 100%; display: block; }
+  #hud { position: fixed; left: 10px; top: 10px; padding: 8px 10px; background: rgba(8,12,17,.72);
+    border: 1px solid rgba(150,180,210,.18); border-radius: 6px; line-height: 1.5; pointer-events: none;
+    text-shadow: 0 1px 2px #000; }
+  #hud b { color: #ff8a3d; font-weight: 700; }
+  #hud .k { color: #8fa6b8; }
+  #err { position: fixed; left: 10px; bottom: 10px; right: 10px; color: #ff9a7a; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">loading...</div>
+<div id="err"></div>
+
+<script type="importmap">
+{ "imports": { "playcanvas": "./pc.mjs" } }
+</script>
+
+<script type="module">
+import * as pc from 'playcanvas';
+import { Ragdoll, qMul, qNorm, qRot } from './ragdoll-physics.mjs';
+
+const Q = new URLSearchParams(location.search);
+const DROPS = Math.max(1, Math.min(12, Number(Q.get('drops') || 1)));
+const TUNE = {
+    iters: Number(Q.get('iters') || 10),
+    substeps: Number(Q.get('substeps') || 2),
+    relax: Number(Q.get('relax') || 0.7),
+    inert: Number(Q.get('inert') || 1.0),       // multiplier on the inverse inertia
+    tilt: Number(Q.get('tilt') || 12),          // spawn tilt, degrees about X
+    spin: Number(Q.get('spin') || 40),          // spawn yaw rate, deg/s
+    push: Number(Q.get('push') || 0.9),         // spawn sideways push, m/s
+    drop: Number(Q.get('drop') || 2.0)          // spawn height, metres
+};
+const HUD = document.getElementById('hud');
+const ERR = document.getElementById('err');
+const fail = (e) => { ERR.textContent = String(e && e.stack || e); console.error(e); window.RAG && (window.RAG.error = String(e && e.message || e)); };
+
+// ------------------------------------------------------------------ the scene
+const canvas = document.getElementById('c');
+const app = new pc.Application(canvas, {});
+app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.graphicsDevice.maxPixelRatio = Math.min(1.5, window.devicePixelRatio || 1);
+app.start();
+app.scene.ambientLight = new pc.Color(0.34, 0.38, 0.44);
+
+const camera = new pc.Entity('Camera');
+camera.addComponent('camera', { clearColor: new pc.Color(0.05, 0.065, 0.085), fov: 55, nearClip: 0.05, farClip: 80 });
+const CAM = Q.get('cam') || 'wide';
+if (CAM === 'close') { camera.setPosition(1.5, 1.0, 1.75); camera.lookAt(new pc.Vec3(0, 0.28, 0)); }
+else if (CAM === 'top') { camera.setPosition(0.9, 2.4, 1.6); camera.lookAt(new pc.Vec3(0, 0.1, 0)); }
+else { camera.setPosition(2.35, 1.45, 2.75); camera.lookAt(new pc.Vec3(0, 0.45, -0.25)); }
+app.root.addChild(camera);
+
+const sun = new pc.Entity('Sun');
+sun.addComponent('light', { type: 'directional', color: new pc.Color(1, 0.97, 0.92), intensity: 1.15, castShadows: false });
+sun.setEulerAngles(48, 38, 0);
+app.root.addChild(sun);
+
+function mat(color, gloss) {
+    const m = new pc.StandardMaterial();
+    m.diffuse = color;
+    m.gloss = gloss === undefined ? 0.35 : gloss;
+    m.useMetalness = false;
+    m.update();
+    return m;
+}
+const matFloor = mat(new pc.Color(0.20, 0.21, 0.23), 0.15);
+const matWall = mat(new pc.Color(0.42, 0.40, 0.36), 0.2);
+const matStep = mat(new pc.Color(0.55, 0.34, 0.18), 0.25);
+const matLedge = mat(new pc.Color(0.32, 0.40, 0.48), 0.3);
+
+// world AABBs the ragdoll collides with (same shape the game hands its player)
+const world = [];
+function solid(name, pos, size, material) {
+    const e = new pc.Entity(name);
+    e.addComponent('render', { type: 'box', material, castShadows: false, receiveShadows: false });
+    e.setPosition(pos[0], pos[1], pos[2]);
+    e.setLocalScale(size[0], size[1], size[2]);
+    app.root.addChild(e);
+    world.push({
+        min: { x: pos[0] - size[0] / 2, y: pos[1] - size[1] / 2, z: pos[2] - size[2] / 2 },
+        max: { x: pos[0] + size[0] / 2, y: pos[1] + size[1] / 2, z: pos[2] + size[2] / 2 }
+    });
+    return e;
+}
+solid('floor', [0, -0.1, 0], [14, 0.2, 14], matFloor);          // top face at y = 0
+solid('wall', [0, 0.9, -2.0], [5.0, 1.8, 0.3], matWall);         // a wall to fall against
+solid('step', [1.6, 0.175, 0.9], [1.5, 0.35, 1.5], matStep);     // a step to drape over
+solid('ledge', [-1.9, 0.55, 0.2], [1.1, 0.22, 2.6], matLedge);   // a narrow ledge to go over
+
+// --------------------------------------------------------------- the character
+const BONE = {
+    hips: /Bip01_Pelvis_00$/,
+    spine1: /Bip01_Spine_01$/,
+    spine2: /Bip01_Spine2_03$/,
+    spine4: /Bip01_Spine4_04$/,
+    neck: /Bip01_Neck1_05$/,
+    head: /Bip01_Head1_06$/,
+    rClav: /Bip01_R_Clavicle_08$/,
+    rShoulder: /Bip01_R_UpperArm_09$/,
+    rElbow: /Bip01_R_Forearm_010$/,
+    rWrist: /Bip01_R_Hand_011$/,
+    lClav: /Bip01_L_Clavicle_032$/,
+    lShoulder: /Bip01_L_UpperArm_033$/,
+    lElbow: /Bip01_L_Forearm_034$/,
+    lWrist: /Bip01_L_Hand_035$/,
+    rHip: /Bip01_R_Thigh_071$/,
+    rKnee: /Bip01_R_Calf_072$/,
+    rAnkle: /Bip01_R_Foot_073$/,
+    rToe: /Bip01_R_Toe0_074$/,
+    lHip: /Bip01_L_Thigh_075$/,
+    lKnee: /Bip01_L_Calf_076$/,
+    lAnkle: /Bip01_L_Foot_077$/,
+    lToe: /Bip01_L_Toe0_078$/
+};
+
+// body table: which bone each simulated body drives, and the joint it reaches to.
+// lengths come from the bind pose at runtime, nothing is hand-measured.
+const BODY_TABLE = [
+    { key: 'hips', bone: 'hips', to: 'spine1', parent: null, radius: 0.125, mass: 12, limits: { axis: [0, 1, 0], cone: 0.45, twistMin: -0.3, twistMax: 0.3 } },
+    { key: 'spine1', bone: 'spine1', to: 'spine2', parent: 'hips', radius: 0.115, mass: 8, limits: { axis: [0, 1, 0], cone: 0.4, twistMin: -0.3, twistMax: 0.3 } },
+    { key: 'chest', bone: 'spine2', to: 'neck', parent: 'spine1', radius: 0.145, mass: 14, limits: { axis: [0, 1, 0], cone: 0.35, twistMin: -0.25, twistMax: 0.25 } },
+    { key: 'head', bone: 'head', to: null, parent: 'chest', radius: 0.105, mass: 5, limits: { axis: [0, 1, 0], cone: 0.6, twistMin: -0.5, twistMax: 0.5 } },
+    { key: 'rUpperArm', bone: 'rShoulder', to: 'rElbow', parent: 'chest', radius: 0.055, mass: 2.2, limits: { axis: 'bone', cone: 1.7, twistMin: -0.9, twistMax: 0.9 } },
+    { key: 'rForearm', bone: 'rElbow', to: 'rWrist', parent: 'rUpperArm', radius: 0.047, mass: 1.4, limits: { axis: 'hinge', cone: 0.22, twistMin: -0.12, twistMax: 2.3 } },
+    { key: 'lUpperArm', bone: 'lShoulder', to: 'lElbow', parent: 'chest', radius: 0.055, mass: 2.2, limits: { axis: 'bone', cone: 1.7, twistMin: -0.9, twistMax: 0.9 } },
+    { key: 'lForearm', bone: 'lElbow', to: 'lWrist', parent: 'lUpperArm', radius: 0.047, mass: 1.4, limits: { axis: 'hinge', cone: 0.22, twistMin: -0.12, twistMax: 2.3 } },
+    { key: 'rThigh', bone: 'rHip', to: 'rKnee', parent: 'hips', radius: 0.085, mass: 6, limits: { axis: 'bone', cone: 1.3, twistMin: -0.7, twistMax: 0.7 } },
+    { key: 'rShin', bone: 'rKnee', to: 'rAnkle', parent: 'rThigh', radius: 0.062, mass: 3.2, limits: { axis: [1, 0, 0], cone: 0.2, twistMin: -0.1, twistMax: 2.4 } },
+    { key: 'rFoot', bone: 'rAnkle', to: 'rToe', parent: 'rShin', radius: 0.055, mass: 1.1, limits: { axis: 'bone', cone: 0.5, twistMin: -0.4, twistMax: 0.4 } },
+    { key: 'lThigh', bone: 'lHip', to: 'lKnee', parent: 'hips', radius: 0.085, mass: 6, limits: { axis: 'bone', cone: 1.3, twistMin: -0.7, twistMax: 0.7 } },
+    { key: 'lShin', bone: 'lKnee', to: 'lAnkle', parent: 'lThigh', radius: 0.062, mass: 3.2, limits: { axis: [1, 0, 0], cone: 0.2, twistMin: -0.1, twistMax: 2.4 } },
+    { key: 'lFoot', bone: 'lAnkle', to: 'lToe', parent: 'lShin', radius: 0.055, mass: 1.1, limits: { axis: 'bone', cone: 0.5, twistMin: -0.4, twistMax: 0.4 } }
+];
+const DRIVEN = BODY_TABLE.map((b) => b.bone);
+
+const norm = (v) => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
+const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+
+// walk the loaded container and record every node's bind world transform.
+// The engine's own world matrices are used: the chain carries a -90 deg X
+// rotation above the skeleton, so accumulating translations by hand is wrong.
+function indexModel(entity) {
+    entity.syncHierarchy();
+    const nodes = [];
+    const byName = {};
+    const byEntity = new Map();
+    const walk = (e) => {
+        const m = e.getWorldTransform();
+        const p = m.getTranslation();
+        const q = e.getRotation();
+        const lq = e.getLocalRotation();
+        const rec = { entity: e, name: e.name, world: { x: p.x, y: p.y, z: p.z }, quat: { x: q.x, y: q.y, z: q.z, w: q.w }, local: { x: lq.x, y: lq.y, z: lq.z, w: lq.w } };
+        nodes.push(rec);
+        byEntity.set(e, rec);
+        if (e.name && !(e.name in byName)) byName[e.name] = rec;
+        for (const c of e.children) walk(c);
+    };
+    walk(entity);
+    return { nodes, byName, byEntity };
+}
+
+function findBone(index, re) {
+    for (const n of index.nodes) if (re.test(n.name)) return n;
+    return null;
+}
+
+// build the ragdoll body definitions from the bind pose
+function buildDefs(index) {
+    const P = {};
+    for (const k of Object.keys(BONE)) {
+        const rec = findBone(index, BONE[k]);
+        if (!rec) throw new Error('bone not found: ' + k);
+        P[k] = rec;
+    }
+    const defs = [];
+    const idx = {};
+    for (const spec of BODY_TABLE) {
+        const bone = P[spec.bone];
+        const to = spec.to ? P[spec.to] : null;
+        const b = to ? sub(to.world, bone.world) : { x: 0, y: 0.23, z: 0 };
+        const d = {
+            name: spec.key,
+            bone: bone.name,
+            mass: spec.mass,
+            radius: spec.radius,
+            a: [0, 0, 0],
+            b: [b.x, b.y, b.z],
+            parent: spec.parent ? idx[spec.parent] : -1,
+            bindPos: bone.world,
+            bindQuat: bone.quat
+        };
+        if (d.parent >= 0) {
+            const pSpec = BODY_TABLE.find((s) => s.key === spec.parent);
+            const pBone = P[pSpec.bone];
+            const jointWorld = bone.world;             // the child's bone origin is the joint
+            const rel = sub(jointWorld, pBone.world);
+            d.anchorParent = [rel.x, rel.y, rel.z];
+            d.anchorChild = [0, 0, 0];
+            // limits: axis in the parent's bind frame
+            const lim = Object.assign({}, spec.limits);
+            if (lim.axis === 'bone') {
+                const dir = norm(b);                    // the parent's own segment direction
+                lim.axis = [dir.x, dir.y, dir.z];
+            } else if (lim.axis === 'hinge') {
+                // hinge normal = perpendicular to the parent and child segments
+                const pDir = norm(sub(to.world, bone.world));
+                const pSpec2 = BODY_TABLE.find((s) => s.key === spec.parent);
+                const gp = P[pSpec2.bone];
+                const parentDir = norm(sub(bone.world, gp.world));
+                const h = norm(cross(parentDir, pDir));
+                lim.axis = [h.x, h.y, h.z];
+            }
+            d.limits = lim;
+        }
+        idx[spec.key] = defs.length;
+        defs.push(d);
+    }
+    return { defs, P };
+}
+
+// ------------------------------------------------------------------ one ragdoll
+class Instance {
+    constructor(entity, index, defs, P, spawn) {
+        this.entity = entity;
+        this.index = index;
+        this.defs = defs;
+        this.P = P;
+        this.spawn = spawn;
+        this.phys = new Ragdoll(defs, world);
+        this.phys.iterations = TUNE.iters;
+        this.phys.substeps = TUNE.substeps;
+        this.phys.relax = TUNE.relax;
+        if (TUNE.inert !== 0.25) {
+            for (const b of this.phys.bodies) b.invILocal = b.invILocal.map((v) => v * TUNE.inert / 0.25);
+            this.phys.updateInertia();
+        }
+        const pos = [], quat = [];
+        // a death is never a body dropped perfectly upright: tilt it and give it
+        // some momentum, so the fall reads as a fall
+        const ta = TUNE.tilt * Math.PI / 180;
+        const tq = { x: Math.sin(ta / 2), y: 0, z: 0, w: Math.cos(ta / 2) };
+        for (const d of defs) {
+            const rx = d.bindPos.x - defs[0].bindPos.x;
+            const ry = d.bindPos.y - defs[0].bindPos.y;
+            const rz = d.bindPos.z - defs[0].bindPos.z;
+            // rotate the offset about X, then offset by the pelvis
+            const cy = ry * Math.cos(ta) - rz * Math.sin(ta);
+            const cz = ry * Math.sin(ta) + rz * Math.cos(ta);
+            pos.push({
+                x: defs[0].bindPos.x + rx + spawn.x,
+                y: defs[0].bindPos.y + cy + spawn.y,
+                z: defs[0].bindPos.z + cz + spawn.z
+            });
+            quat.push({ x: tq.x, y: tq.y, z: tq.z, w: tq.w });
+        }
+        this.phys.setBindPose(pos, quat);
+        // bind world quaternion per driven bone, and the bone entity per body
+        this.bodyBones = defs.map((d) => index.byName[d.bone]);
+        // per driven bone: its entity, its bind world quat, and the nearest driven
+        // ancestor (or null). Only these fourteen nodes are touched per frame.
+        this.driveList = defs.map((d, i) => {
+            const rec = index.byName[d.bone];
+            let anc = -1;
+            let node = rec.entity._parent;
+            while (node && anc < 0) {
+                const j = this.bodyBones.findIndex((b) => b.entity === node);
+                if (j >= 0) anc = j;
+                node = node._parent;
+            }
+            const parentRec = index.byEntity.get(rec.entity._parent);
+            return {
+                entity: rec.entity,
+                bind: rec.quat,
+                parentBind: parentRec ? parentRec.quat : { x: 0, y: 0, z: 0, w: 1 },
+                ancestor: anc
+            };
+        });
+        this.baseEntityPos = { x: 0, y: 0, z: 0 };
+        this.pelvisBind = { x: P.hips.world.x, y: P.hips.world.y, z: P.hips.world.z };
+        // a small shove so the fall is not a straight drop
+        this.phys.addVelocity(2, TUNE.push, 0, -TUNE.push * 0.5);
+        if (TUNE.spin) this.phys.bodies[0].w.y = TUNE.spin * Math.PI / 180;
+        entity.setPosition(spawn.x, spawn.y, spawn.z);
+    }
+
+    // drive the skeleton from the simulated bodies
+    writeBones() {
+        const hips = this.phys.bodies[0];
+        // the model is translated so its pelvis sits on the simulated pelvis
+        this.entity.setPosition(
+            hips.p.x - this.pelvisBind.x,
+            hips.p.y - this.pelvisBind.y,
+            hips.p.z - this.pelvisBind.z
+        );
+        const bodies = this.phys.bodies;
+        for (let i = 0; i < this.driveList.length; i++) {
+            const d = this.driveList[i];
+            const b = bodies[i];
+            const worldQ = qMul(b.q, d.bind, { x: 0, y: 0, z: 0, w: 1 });
+            const parentWorldQ = d.ancestor >= 0
+                ? qMul(bodies[d.ancestor].q, d.parentBind, { x: 0, y: 0, z: 0, w: 1 })
+                : d.parentBind;
+            const local = qMul({ x: -parentWorldQ.x, y: -parentWorldQ.y, z: -parentWorldQ.z, w: parentWorldQ.w }, worldQ, { x: 0, y: 0, z: 0, w: 1 });
+            d.entity.setLocalRotation(local.x, local.y, local.z, local.w);
+        }
+    }
+}
+
+// ------------------------------------------------------------------ bootstrap
+let instances = [];
+let ready = false;
+let stepMsSum = 0, stepMsCount = 0, stepMsMax = 0;
+const SPAWNS = [];
+for (let i = 0; i < DROPS; i++) {
+    const ang = (i / Math.max(1, DROPS)) * Math.PI * 2;
+    SPAWNS.push({ x: DROPS === 1 ? 0 : Math.cos(ang) * 1.5, y: TUNE.drop, z: DROPS === 1 ? 0 : Math.sin(ang) * 1.2 });
+}
+
+window.RAG = {
+    ready: false, error: null, boneCount: 0, drivenBones: DRIVEN.length,
+    bones: Object.keys(BONE),
+    physics: 'pbd-custom', engine: 'none',
+    stepMs: () => (stepMsCount ? stepMsSum / stepMsCount : 0),
+    stepMaxMs: () => stepMsMax,
+    frames: () => stepMsCount,
+    world: world.map((b) => ({ min: b.min, max: b.max })),
+    snapshot,
+    bench,
+    // deterministic stepping for a test harness: no reliance on the frame rate
+    pause() { paused = true; },
+    resume() { paused = false; },
+    simulate(seconds, dt) {
+        const h = dt || 1 / 60;
+        const n = Math.max(1, Math.round(seconds / h));
+        const t0 = performance.now();
+        for (let i = 0; i < n; i++) {
+            for (const inst of instances) { inst.phys.step(h); inst.writeBones(); }
+        }
+        const ms = performance.now() - t0;
+        return { frames: n, ms: +ms.toFixed(1), msPerFrame: +(ms / n).toFixed(3) };
+    }
+};
+
+app.assets.loadFromUrl('./assets/velikan.glb?v=251', 'container', (err, asset) => {
+    try {
+        if (err || !asset) throw err || new Error('glb failed to load');
+        const base = asset.resource.instantiateRenderEntity();
+        base.setLocalScale(0.0254, 0.0254, 0.0254);
+        base.setPosition(0, 0, 0);
+        app.root.addChild(base);
+        base.syncHierarchy();
+        const index = indexModel(base);
+        const { defs, P } = buildDefs(index);
+        const boneTotal = index.nodes.filter((n) => /ValveBiped|_rootJoint/.test(n.name)).length;
+        window.RAG.boneCount = boneTotal;
+        window.RAG.bodyCount = defs.length;
+        window.RAG.defs = defs.map((d) => ({
+            name: d.name, bone: d.bone, mass: d.mass, radius: d.radius,
+            length: Math.hypot(d.b[0], d.b[1], d.b[2]), parent: d.parent < 0 ? null : defs[d.parent].name
+        }));
+        window.RAG.bindPositions = {};
+        for (const k of Object.keys(P)) window.RAG.bindPositions[k] = { x: P[k].world.x, y: P[k].world.y, z: P[k].world.z };
+
+        // the visible copies: the base becomes instance 0, clones after it
+        const entities = [base];
+        for (let i = 1; i < DROPS; i++) {
+            const c = base.clone();
+            app.root.addChild(c);
+            entities.push(c);
+        }
+        for (let i = 0; i < entities.length; i++) {
+            const e = entities[i];
+            e.syncHierarchy();
+            const idx = i === 0 ? index : indexModel(e);
+            instances.push(new Instance(e, idx, defs, P, SPAWNS[i]));
+        }
+        ready = true;
+        window.RAG.ready = true;
+        updateHud();
+    } catch (e) { fail(e); }
+});
+
+let paused = false;
+app.on('update', (dt) => {
+    if (!ready || paused) return;
+    const t0 = performance.now();
+    for (const inst of instances) {
+        inst.phys.step(Math.min(dt, 1 / 30));
+        inst.writeBones();
+    }
+    const t1 = performance.now();
+    stepMsSum += t1 - t0; stepMsCount++;
+    if (t1 - t0 > stepMsMax) stepMsMax = t1 - t0;
+    if ((stepMsCount & 15) === 0) updateHud();
+});
+
+function updateHud() {
+    const p = instances[0] ? instances[0].phys.bodies[0].p : { y: 0 };
+    const sleeping = instances.filter((i) => i.phys.sleeping).length;
+    HUD.innerHTML = '<b>RAGDOLL PROTOTYPE</b><br>' +
+        '<span class="k">bodies</span> ' + (instances[0] ? instances[0].phys.bodies.length : 0) +
+        ' <span class="k">ragdolls</span> ' + instances.length +
+        ' <span class="k">asleep</span> ' + sleeping + '<br>' +
+        '<span class="k">pelvis y</span> ' + p.y.toFixed(3) + ' m<br>' +
+        '<span class="k">physics</span> ' + (stepMsCount ? (stepMsSum / stepMsCount).toFixed(2) : '0') + ' ms/frame (max ' + stepMsMax.toFixed(2) + ')<br>' +
+        '<span class="k">frames</span> ' + stepMsCount;
+}
+
+// ------------------------------------------------------------------ diagnostics
+// The proof is numbers, not pixels: bone world positions out of the engine's own
+// world transforms after a hierarchy sync, plus the physics body transforms.
+function snapshot() {
+    const out = { t: performance.now(), ragdolls: [], stepMs: stepMsCount ? stepMsSum / stepMsCount : 0, stepMaxMs: stepMsMax, frames: stepMsCount };
+    for (const inst of instances) {
+        inst.entity.syncHierarchy();
+        const bones = {};
+        for (const k of Object.keys(BONE)) {
+            const rec = findBone(inst.index, BONE[k]);
+            if (!rec) continue;
+            const m = rec.entity.getWorldTransform();
+            const p = m.getTranslation();
+            bones[k] = { x: +p.x.toFixed(4), y: +p.y.toFixed(4), z: +p.z.toFixed(4) };
+        }
+        const bodies = inst.phys.bodies.map((b) => ({
+            name: b.name, p: { x: +b.p.x.toFixed(4), y: +b.p.y.toFixed(4), z: +b.p.z.toFixed(4) },
+            q: { x: +b.q.x.toFixed(3), y: +b.q.y.toFixed(3), z: +b.q.z.toFixed(3), w: +b.q.w.toFixed(3) },
+            speed: +Math.hypot(b.v.x, b.v.y, b.v.z).toFixed(3)
+        }));
+        // joint separation: child body origin vs the parent's distal joint point
+        let jointErr = 0;
+        for (const j of inst.phys.joints) {
+            const A = inst.phys.bodies[j.p], B = inst.phys.bodies[j.c];
+            const ra = qRot(A.q, j.ap, { x: 0, y: 0, z: 0 });
+            const rb = qRot(B.q, j.ac, { x: 0, y: 0, z: 0 });
+            const d = Math.hypot((A.p.x + ra.x) - (B.p.x + rb.x), (A.p.y + ra.y) - (B.p.y + rb.y), (A.p.z + ra.z) - (B.p.z + rb.z));
+            jointErr = Math.max(jointErr, d);
+        }
+        out.ragdolls.push({
+            bones, bodies,
+            pelvisY: +inst.phys.bodies[0].p.y.toFixed(4),
+            headY: +bones.head.y.toFixed(4),
+            lowestBone: Math.min(...Object.values(bones).map((b) => b.y)),
+            jointErrMax: +jointErr.toFixed(4),
+            penetration: +inst.phys.worstPenetration().toFixed(4),
+            sleeping: inst.phys.sleeping
+        });
+    }
+    return out;
+}
+
+// physics-only benchmark: step N ragdolls for F frames, no render
+function bench(n, frames) {
+    const t0 = performance.now();
+    const made = [];
+    for (let i = 0; i < n; i++) {
+        const r = new Ragdoll(instances[0].defs, world);
+        const pos = [], quat = [];
+        for (const d of instances[0].defs) {
+            pos.push({ x: d.bindPos.x + i * 1.2, y: d.bindPos.y + 2, z: d.bindPos.z });
+            quat.push({ x: 0, y: 0, z: 0, w: 1 });
+        }
+        r.setBindPose(pos, quat);
+        made.push(r);
+    }
+    const t1 = performance.now();
+    let max = 0;
+    for (let f = 0; f < frames; f++) {
+        const s = performance.now();
+        for (const r of made) r.step(1 / 60);
+        const d = performance.now() - s;
+        if (d > max) max = d;
+    }
+    const t2 = performance.now();
+    return { n, frames, setupMs: +(t1 - t0).toFixed(2), avgMsPerFrame: +((t2 - t1) / frames).toFixed(3), maxMsPerFrame: +max.toFixed(3), perRagdollMs: +((t2 - t1) / frames / n).toFixed(3) };
+}
+
+// device probe: a fixed JS workload, so the same page reports a comparable number
+// on the phone (S8) and on a desktop, and the physics cost can be scaled by it
+window.RAG.deviceScore = (() => {
+    const t0 = performance.now();
+    let acc = 0;
+    for (let i = 0; i < 3e6; i++) { acc += Math.sqrt(i % 977) * 0.5; if (acc > 1e9) acc = 0; }
+    const ms = performance.now() - t0;
+    return { ms: +ms.toFixed(1), score: +(3e6 / ms / 1000).toFixed(2) };
+})();
+
+window.addEventListener('error', (e) => fail(e.error || e.message));
+</script>
+</body>
+</html>
