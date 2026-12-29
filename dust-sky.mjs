@@ -11,7 +11,9 @@
 import { Asset, Color, EnvLighting } from 'playcanvas';
 
 const SUN_EULER = [-42, 34, 0];          // matches the HDRI sun: elevation 48, azimuth 34 from -Z
-const FOG_COLOR = [0.417, 0.449, 0.546]; // the HDRI's horizon, linear
+// pale blue-white, the sky's own band above the ridge (136,150,169 sampled off the
+// live frame): on snow, distance goes pale toward the sky, not grey
+const FOG_COLOR = [136 / 255, 150 / 255, 169 / 255];
 
 function loadAsset(app, name, url) {
     const asset = new Asset(name, 'texture', { url }, { mipmaps: false });

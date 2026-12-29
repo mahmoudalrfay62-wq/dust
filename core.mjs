@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=250';
+import { Fx } from './fx.mjs?v=251';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -194,9 +194,14 @@ export class Game extends Script {
         // fogged and the mountains at the back read as sharp as the wall beside you.
         // 30 to 160 puts the far half of the compound in haze and makes the range
         // recede, which is the difference between a place and a model on a table.
-        this.app.scene.fog.color = new Color(106 / 255, 114 / 255, 139 / 255);
+        // Pale blue-white, not grey: on snow, distance goes pale toward the sky. The
+        // colour is the sky's own band just above the ridge, sampled off the live
+        // frame (136, 150, 169), so the mountains dissolve into the sky instead of
+        // turning the blue-grey of the old fog. End 140 puts about 40% at 65 m and
+        // 70% at 81 m, where the backdrop actually sits.
+        this.app.scene.fog.color = new Color(136 / 255, 150 / 255, 169 / 255);
         this.app.scene.fog.start = 35;
-        this.app.scene.fog.end = 180;
+        this.app.scene.fog.end = 140;
 
         this.world = new Entity('World');
         this.app.root.addChild(this.world);
