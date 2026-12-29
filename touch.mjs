@@ -986,6 +986,14 @@ export function initTouchControls(mv, wp, app) {
     };
 
     mv.touchMode = true;
+    // the gate clearing in core calls this: nothing may stay held across a pause
+    root.releaseAll = () => {
+        padStop();
+        stopTurn();
+        if (wp.setFiring) wp.setFiring(false);
+        if (mv.setTouchMove) mv.setTouchMove(0, 0, 0);
+    };
+
     root.removeLayer = () => {
         document.removeEventListener('touchstart', blockStart, { capture: true });
         document.removeEventListener('touchmove', blockMove, { capture: true });

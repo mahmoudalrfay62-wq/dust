@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=219';
+import { Fx } from './fx.mjs?v=220';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -1468,6 +1468,17 @@ export class Game extends Script {
         }
     }
 
+    // A respawn re-arms the bots with armBotsQuiet, but the gate clearing did not:
+    // the pause froze them mid-aim, and the instant the phone was upright again they
+    // resumed firing while his thumbs were still off the glass. That is what he
+    // described as "the screen flipped and I was dead". Same mechanism, shorter
+    // window: he is re-orienting, not respawning, and the bots did not move.
+    _rearmBotsQuiet(ms) {
+        if (!this._bots || !this._bots.length) return;
+        this._botsQuiet = performance.now() + (ms || 1500);
+        for (const b of this._bots) b.nextFire = Math.max(b.nextFire || 0, this._botsQuiet + 150 + Math.random() * 500);
+    }
+
     armBotsQuiet() {
         if (!this._bots || this._botsArmed) return;
         this._botsArmed = true;
@@ -2088,6 +2099,13 @@ export class Game extends Script {
         }
         const shift = now - (this._pausedAt || now);
         this._pausedAt = 0;
+        // The gate just cleared. Give him 1.5 s before the bots can fire again, and
+        // drop every held input: a WebView that swallowed the touch-up while the
+        // layer was hidden would otherwise leave him running forward on resume.
+        this._rearmBotsQuiet(1500);
+        try { if (this.mv && this.mv.setTouchMove) this.mv.setTouchMove(0, 0, 0); } catch (e) { }
+        try { if (this.wp && this.wp.setFiring) this.wp.setFiring(false); } catch (e) { }
+        try { if (this.touch && this.touch.releaseAll) this.touch.releaseAll(); } catch (e) { }
         // every clock that was running gets its remaining time back
         if (this._dead && this._deadUntil) this._deadUntil += shift;
         if (this._deathCut) this._deathCut.at += shift;
