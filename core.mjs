@@ -427,6 +427,11 @@ export class Game extends Script {
                 quads.push({ x: a.center.x, z: a.center.z, hx: Math.min(hx * 1.12, 10), hz: Math.min(hz * 1.12, 10), h: hgt });
             }
         }
+        // REAL SHADOWS REPLACE THE PAINTED ONES. The sun casts for real since v303, so
+        // these quads are a second shadow system on the same ground - exactly the kind
+        // of doubling that makes a floor read wrong. Built only behind ?paintedshadow=1
+        // so the old look can still be compared, never on the shipped path.
+        if (!/[?&]paintedshadow=1/.test(location.search)) { console.log('structure shadows off: the sun casts for real'); return; }
         if (!quads.length) { console.log('structure shadows none'); return; }
         const pos = [], nrm = [], uvs = [], idx = [];
         const y = floorY + 0.02;
@@ -1203,6 +1208,39 @@ export class Game extends Script {
             this._reloadArm.elbow.setLocalRotation(this._reloadRest.elbow);
             this._reloadOut = false;
         }
+    }
+
+    // ------------------------------------------------------- the shared arm set
+    // HE SAW TWO DIFFERENT PEOPLE: the arms that ship inside the weapon asset are a
+    // different design from his character's, and a pistol would bring a third. The
+    // weapon asset carries BOTH arm sets on the same 349-joint skin - the milsim arms
+    // (viewmodel_arms_otter_3_3, 8,372 verts) with their crowfoot glove, and a base
+    // male arm mesh (base_male_arm_skintone_01, 681 verts) - so the hand can be changed
+    // without touching the animation, because the animation drives bones and every
+    // candidate mesh is skinned to the same bones.
+    applySharedArms() {
+        const root = this.viewmodelEntity;
+        if (!root) return null;
+        // THE GLOVE STAYS. Hiding it as well left the weapon held by a bare forearm
+        // with no hand on it - measured in a still. What carries the wrong design is the
+        // milsim ARM; the glove is the hand, so the arm is swapped and the hand is kept.
+        const wanted = ['viewmodel_arms_otter_3_3'];
+        const keep = ['base_male_arm_skintone_01', 'vm_crowfoot_glove_1_1'];
+        const seen = { hidden: [], shown: [], missing: [] };
+        const walk = (e) => {
+            if (e.render && e.render.meshInstances) {
+                for (const mi of e.render.meshInstances) {
+                    const nm = (mi.material && mi.material.name) || '';
+                    if (wanted.indexOf(nm) >= 0) { e.enabled = false; seen.hidden.push(nm); }
+                    else if (keep.indexOf(nm) >= 0) { e.enabled = true; seen.shown.push(nm); }
+                }
+            }
+            for (const c of e.children) walk(c);
+        };
+        walk(root);
+        for (const k of keep) if (seen.shown.indexOf(k) < 0) seen.missing.push(k);
+        console.log('shared arms ' + JSON.stringify(seen));
+        return seen;
     }
 
     setupMagazine() {
@@ -2372,6 +2410,13 @@ export class Game extends Script {
                     this.viewmodelEntity = entity;
                     this.mountHeldWeapon();
                     this.setupMagazine();
+                    // ONE HAND ACROSS EVERY WEAPON, behind ?arms=base until he has seen
+                    // it: swapping the milsim arm for the base male one leaves a bare
+                    // pale forearm under the glove, which is a look he has to choose,
+                    // not one I should put on his screen unasked.
+                    try {
+                        if (new URLSearchParams(location.search).get('arms') === 'base') this.applySharedArms();
+                    } catch (e) { }
                     // the reload hand: key poses solved once, here, not every frame
                     this.setupReloadArm();
                 }
