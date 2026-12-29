@@ -232,6 +232,13 @@ export class Ragdoll {
         // Every shipped ragdoll is damped this hard; a pure one never sleeps.
         this.contactDamp = 0.85;      // per frame, applied per substep as its root
         this.contactCap = 0.3;        // a contact correction may add at most this much
+        // a hard ceiling on what any single body may carry. A corpse's limbs never
+        // realistically exceed this, and a glitch that would fling one across the
+        // yard stops here instead. A ceiling only ever removes energy.
+        this.maxSpeed = 6;           // m/s
+        this.maxSpin = 12;           // rad/s
+        this.contactFriction = 0.35;  // tangential velocity kept per frame while touching
+        this.contactNormalKeep = 0.95; // normal velocity kept per frame while touching
         this.contactBodies = new Set();
         // straggler rule and the hard backstop: nothing twitches past this long
         // after the corpse first touches the world
@@ -475,11 +482,34 @@ export class Ragdoll {
                 const d = Math.pow(this.contactDamp, 1 / this.substeps);
                 b.v.x *= d; b.v.y *= d; b.v.z *= d;
                 b.w.x *= d; b.w.y *= d; b.w.z *= d;
+                // friction is not damping: it acts on the motion ALONG the surface.
+                // Without it a standing body has nothing stopping it travelling,
+                // which is why a collapse slid metres across the floor.
+                const n = b.lastNormal;
+                if (n) {
+                    const vn = b.v.x * n.x + b.v.y * n.y + b.v.z * n.z;
+                    const tx = b.v.x - n.x * vn, ty = b.v.y - n.y * vn, tz = b.v.z - n.z * vn;
+                    const fk = Math.pow(this.contactFriction, 1 / this.substeps);
+                    const nk = Math.pow(this.contactNormalKeep, 1 / this.substeps);
+                    b.v.x = n.x * vn * nk + tx * fk;
+                    b.v.y = n.y * vn * nk + ty * fk;
+                    b.v.z = n.z * vn * nk + tz * fk;
+                    // and the spin about the normal, so a body does not pirouette
+                    const wn = b.w.x * n.x + b.w.y * n.y + b.w.z * n.z;
+                    b.w.x = n.x * wn * fk + (b.w.x - n.x * wn);
+                    b.w.y = n.y * wn * fk + (b.w.y - n.y * wn);
+                    b.w.z = n.z * wn * fk + (b.w.z - n.z * wn);
+                }
             }
             const ws0 = Math.hypot(b.wx0, b.wy0, b.wz0);
             let ws = Math.hypot(b.w.x, b.w.y, b.w.z);
             const wcap = Math.min(WMAX, ws0 + 4);
             if (ws > wcap && ws > 1e-9) { const k = wcap / ws; b.w.x *= k; b.w.y *= k; b.w.z *= k; }
+            // the absolute ceiling, after every other term has had its say
+            const spA = Math.hypot(b.v.x, b.v.y, b.v.z);
+            if (spA > this.maxSpeed) { const k = this.maxSpeed / spA; b.v.x *= k; b.v.y *= k; b.v.z *= k; }
+            const wsA = Math.hypot(b.w.x, b.w.y, b.w.z);
+            if (wsA > this.maxSpin) { const k = this.maxSpin / wsA; b.w.x *= k; b.w.y *= k; b.w.z *= k; }
             mat3FromQuat(b.q, b.invILocal, b.invIWorld);
         }
         // ---- contact friction and the inelastic normal response
@@ -576,9 +606,83 @@ export class Ragdoll {
         }
     }
 
-    // ---- collisions against world AABBs, three spheres along each capsule
+    // ---- one contact, applied through the contact constraint. Every world path
+    // below funnels into this, so friction and the inelastic normal response are
+    // identical whichever world the ragdoll is standing in.
+    _applyContact(b, cx, cy, cz, nx, ny, nz, depth, collect) {
+        const rr = { x: cx - b.p.x, y: cy - b.p.y, z: cz - b.p.z };
+        // a contact exists even inside the slop: friction and the inelastic
+        // normal response still apply there
+        this.contactBodies.add(b);
+        b.lastNormal = { x: nx, y: ny, z: nz };
+        if (collect) this.contacts.push({ body: b, r: { x: rr.x, y: rr.y, z: rr.z }, n: { x: nx, y: ny, z: nz } });
+        const cd = Math.min(depth - 0.01, 0.04);
+        if (cd <= 0) return;
+        const C = { x: nx * cd, y: ny * cd, z: nz * cd };
+        const K = [b.invMass, 0, 0, 0, b.invMass, 0, 0, 0, b.invMass];
+        addPointMass(K, rr, b.invIWorld, 0);
+        const lam = solve3(K, C, { x: 0, y: 0, z: 0 });
+        b.p.x += lam.x * 0.9; b.p.y += lam.y * 0.9; b.p.z += lam.z * 0.9;
+        rotateByImpulse(b, rr, lam, 0.9);
+    }
+
+    // The game's map is a grid of solid cells, not a box list. Read as a stack of
+    // boxes it is a staircase: a body lying across a cell boundary gets a sideways
+    // push from the seam, and a seam push is energy the solver did not have - that
+    // is what threw a corpse metres across the floor. So the grid is read as a
+    // FLOOR (the top of the highest solid cell under the sphere) plus WALLS (a
+    // horizontal push out of a neighbouring solid cell), and nothing else.
+    _voxelContacts(b, cx, cy, cz, collect) {
+        const v = this.world, c = v.cell, R = b.radius;
+        const ix = Math.floor((cx - v.minX) / c);
+        const iy = Math.floor((cy - v.minY) / c);
+        const iz = Math.floor((cz - v.minZ) / c);
+        if (iy < 0 || iy >= v.ny) return;
+        const solid = (i, k) => i >= 0 && i < v.nx && k >= 0 && k < v.nz
+            && v.data[(iy * v.nz + k) * v.nx + i] === 1;
+        // the sphere's own cell is solid: it is inside a wall, and the floor under
+        // it is that wall's roof. Pushing it up there is how a corpse gets thrown,
+        // so a sphere inside a column only ever leaves by the nearest side.
+        if (solid(ix, iz)) {
+            const x0 = v.minX + ix * c, z0 = v.minZ + iz * c;
+            const ex0 = cx - x0, ex1 = x0 + c - cx, ez0 = cz - z0, ez1 = z0 + c - cz;
+            const m = Math.min(ex0, ex1, ez0, ez1);
+            if (m === ex0) this._applyContact(b, cx, cy, cz, -1, 0, 0, ex0 + R, collect);
+            else if (m === ex1) this._applyContact(b, cx, cy, cz, 1, 0, 0, ex1 + R, collect);
+            else if (m === ez0) this._applyContact(b, cx, cy, cz, 0, 0, -1, ez0 + R, collect);
+            else this._applyContact(b, cx, cy, cz, 0, 0, 1, ez1 + R, collect);
+            return;
+        }
+        const fy = v.floorAt(cx, cy + R, cz, R + c * 1.5);
+        if (fy > -Infinity) {
+            const pen = fy - (cy - R);
+            if (pen > 0) this._applyContact(b, cx, cy, cz, 0, 1, 0, pen, collect);
+        }
+        const top = v.minY + (iy + 1) * c;
+        if (top < cy - R) return;
+        // four neighbours: push back out along the face it overlaps
+        if (solid(ix - 1, iz)) {
+            const pen = (v.minX + (ix - 1) * c + c) - (cx - R);
+            if (pen > 0) this._applyContact(b, cx, cy, cz, 1, 0, 0, pen, collect);
+        }
+        if (solid(ix + 1, iz)) {
+            const pen = (cx + R) - (v.minX + (ix + 1) * c);
+            if (pen > 0) this._applyContact(b, cx, cy, cz, -1, 0, 0, pen, collect);
+        }
+        if (solid(ix, iz - 1)) {
+            const pen = (v.minZ + (iz - 1) * c + c) - (cz - R);
+            if (pen > 0) this._applyContact(b, cx, cy, cz, 0, 0, 1, pen, collect);
+        }
+        if (solid(ix, iz + 1)) {
+            const pen = (cz + R) - (v.minZ + (iz + 1) * c);
+            if (pen > 0) this._applyContact(b, cx, cy, cz, 0, 0, -1, pen, collect);
+        }
+    }
+
+    // ---- collisions against world boxes, three spheres along each capsule
     solveWorld(collect) {
         const world = this.world;
+        const voxel = (world && !Array.isArray(world) && typeof world.isSolid === 'function' && world.data) ? world : null;
         for (const b of this.bodies) {
             for (let k = 0; k < 3; k++) {
                 const t = k / 2;
@@ -587,14 +691,31 @@ export class Ragdoll {
                 const lz = b.a.z + (b.b.z - b.a.z) * t;
                 const r = qRot(b.q, { x: lx, y: ly, z: lz }, { x: 0, y: 0, z: 0 });
                 const cx = b.p.x + r.x, cy = b.p.y + r.y, cz = b.p.z + r.z;
+                if (voxel) { this._voxelContacts(b, cx, cy, cz, collect); continue; }
                 for (let i = 0; i < world.length; i++) {
                     const box = world[i];
+                    // broadphase for a static list: one centre + reach per box,
+                    // cached on the box itself, skips almost all of them.
+                    if (box._rc === undefined || box._rc.x0 !== box.min.x || box._rc.x1 !== box.max.x
+                        || box._rc.y0 !== box.min.y || box._rc.y1 !== box.max.y
+                        || box._rc.z0 !== box.min.z || box._rc.z1 !== box.max.z) {
+                        box._rc = {
+                            x: (box.min.x + box.max.x) * 0.5,
+                            y: (box.min.y + box.max.y) * 0.5,
+                            z: (box.min.z + box.max.z) * 0.5,
+                            r: Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) * 0.5,
+                            x0: box.min.x, x1: box.max.x, y0: box.min.y, y1: box.max.y, z0: box.min.z, z1: box.max.z
+                        };
+                    }
+                    const rc = box._rc;
+                    const reach = rc.r + b.radius;
+                    if (Math.abs(cx - rc.x) > reach || Math.abs(cy - rc.y) > reach || Math.abs(cz - rc.z) > reach) continue;
                     // closest point on the AABB
                     const qx = Math.min(Math.max(cx, box.min.x), box.max.x);
                     const qy = Math.min(Math.max(cy, box.min.y), box.max.y);
                     const qz = Math.min(Math.max(cz, box.min.z), box.max.z);
-                    let dx = cx - qx, dy = cy - qy, dz = cz - qz;
-                    let dist = Math.hypot(dx, dy, dz);
+                    const dx = cx - qx, dy = cy - qy, dz = cz - qz;
+                    const dist = Math.hypot(dx, dy, dz);
                     let nx, ny, nz, depth;
                     if (dist > 1e-6) {
                         if (dist >= b.radius) continue;
@@ -611,20 +732,7 @@ export class Ragdoll {
                         else { nx = 0; ny = 0; nz = cz - box.min.z < box.max.z - cz ? -1 : 1; }
                         depth = m + b.radius;
                     }
-                    // positional correction through the contact constraint
-                    const rr = { x: cx - b.p.x, y: cy - b.p.y, z: cz - b.p.z };
-                    // a contact exists even inside the slop: friction and the
-                    // inelastic normal response still apply there
-                    this.contactBodies.add(b);
-                    if (collect) this.contacts.push({ body: b, r: { x: rr.x, y: rr.y, z: rr.z }, n: { x: nx, y: ny, z: nz } });
-                    const cd = Math.min(depth - 0.01, 0.04);
-                    if (cd <= 0) continue;
-                    const C = { x: nx * cd, y: ny * cd, z: nz * cd };
-                    const K = [b.invMass, 0, 0, 0, b.invMass, 0, 0, 0, b.invMass];
-                    addPointMass(K, rr, b.invIWorld, 0);
-                    const lam = solve3(K, C, { x: 0, y: 0, z: 0 });
-                    b.p.x += lam.x * 0.9; b.p.y += lam.y * 0.9; b.p.z += lam.z * 0.9;
-                    rotateByImpulse(b, rr, lam, 0.9);
+                    this._applyContact(b, cx, cy, cz, nx, ny, nz, depth, collect);
                 }
             }
         }
