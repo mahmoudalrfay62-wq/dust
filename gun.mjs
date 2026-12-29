@@ -136,6 +136,7 @@ export class Weapon extends Script {
         this.pose = { pos: new Vec3(), rot: new Vec3() };
         this.swayT = 0;
         this.bobT = 0;
+        this.strafeRoll = 0;
         this.kickT = 0;
         // weapon lag: the gun trails a turn and settles, the way Call of Duty's
         // viewmodel does, instead of being welded to the camera
@@ -963,14 +964,33 @@ export class Weapon extends Script {
         // roughly twice the camera's vertical amplitude. The old bob ran at 4x the base
         // rate with about 1 mm of travel, which is why it was invisible.
         const bobMove = (grounded ? Math.min(speed / 6.9, 1) : 0) * (ads ? 0.35 : 1);
-        const bobPitchDeg = Math.sin(this.bobT) * 1.0 * bobMove;          // 2.0 deg peak to peak
-        const bobYawDeg = Math.cos(this.bobT * 3) * 0.45 * bobMove;       // 0.9 deg peak to peak at 3x
-        const bobX = Math.cos(this.bobT * 3) * 0.004 * bobMove;
-        const bobY = Math.sin(this.bobT) * 0.008 * bobMove;               // 1.6 cm peak to peak
+        // HE SAID IT DOES NOT MOVE, AND HE IS RIGHT. 1.6 cm peak to peak is about 3.5
+        // percent of the screen height at arm's length, and the pose lerp below then eats
+        // part of it: a first-order follow with rate L passes a sine of rate w at
+        // L / sqrt(L^2 + w^2), which at a 6.9 m/s sprint (w = 2.0 + 6.9*0.75 = 7.18,
+        // L = 12) is 0.858. So the 1.6 cm he was looking at was 1.37 cm. The bob is now
+        // 4.0 cm peak to peak before the same filter, and the amplitude is divided by the
+        // filter's own attenuation so the travel that reaches the screen is the number in
+        // this line rather than whatever the smoothing leaves of it.
+        const bobW = 2.0 + speed * 0.75;
+        const bobLag = this.poseLerp / Math.hypot(this.poseLerp, bobW);
+        const bobGain = 1 / Math.max(0.5, bobLag);
+        const bobPitchDeg = Math.sin(this.bobT) * 1.6 * bobMove * bobGain;  // 3.2 deg peak to peak
+        const bobYawDeg = Math.cos(this.bobT * 3) * 0.7 * bobMove;          // 1.4 deg peak to peak at 3x
+        const bobX = Math.cos(this.bobT * 3) * 0.011 * bobMove * bobGain;
+        const bobY = Math.sin(this.bobT) * 0.020 * bobMove * bobGain;       // 4.0 cm peak to peak
         // idle sway stays, but only just: a completely frozen gun reads as a still
         const swayX = Math.sin(this.swayT * 0.85) * (ads ? 0.0004 : 0.0009);
         const swayY = Math.cos(this.swayT * 0.62) * (ads ? 0.0003 : 0.0007);
         const kick = this.kickT * (ads ? 0.35 : 1);
+        // STRAFE ROLL. Walking sideways should roll the weapon, not just slide it. Same
+        // sign convention as the camera's own strafe tilt so the weapon leans with the
+        // body instead of against it, and it settles rather than snapping when the stick
+        // returns to centre.
+        const strafeAxis = mv ? (mv._strafeAxis || 0) : 0;
+        const strafeAmt = strafeAxis * Math.min(1, speed / 6.9) * (ads ? 0.4 : 1);
+        const strafeTarget = -3.4 * strafeAmt;
+        this.strafeRoll += (strafeTarget - this.strafeRoll) * (dt > 0 ? 1 - Math.exp(-9 * dt) : 1);
 
         // the weapon comes up with the same 0.18 s as the field of view
         const k = 1 - Math.exp(-(ads ? 18 : this.poseLerp) * dt);
@@ -992,8 +1012,8 @@ export class Weapon extends Script {
         );
         this.vm.setLocalEulerAngles(
             r.x + ((rot.x + bobPitchDeg - kick * 0.20 - this.lagPitch * 0.18 * lagMul) - r.x) * k,
-            r.y + ((rot.y + bobYawDeg + this.lagYaw * 0.22 * lagMul) - r.y) * k,
-            r.z + ((rot.z + bobX * 0.8 + 30 * dip + this.lagYaw * 0.12 * lagMul + (this.kickRoll || 0) * kick) - r.z) * k
+            r.y + ((rot.y + bobYawDeg + this.lagYaw * 0.22 * lagMul + this.strafeRoll * 0.15) - r.y) * k,
+            r.z + ((rot.z + bobX * 0.8 + 30 * dip + this.lagYaw * 0.12 * lagMul + (this.kickRoll || 0) * kick + this.strafeRoll) - r.z) * k
         );
     }
 
