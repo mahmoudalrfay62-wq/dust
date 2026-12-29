@@ -214,6 +214,21 @@ export class Weapon extends Script {
         root.addChild(light);
         this.flashLight = light;
 
+        // THE SAME FLASH IN THE WORLD, for third person. The viewmodel is hidden there,
+        // so its flash and light drew nothing at all - the tracer fix moved the tracer
+        // but he still had no muzzle flash. This pair lives in world space and is placed
+        // at the rifle's muzzle for the same 40 ms the viewmodel one lives.
+        const tpFlash = new Entity('TpMuzzleFlash');
+        tpFlash.addComponent('render', { type: 'plane', material: flashMat, castShadows: false });
+        tpFlash.setLocalScale(0.16, 0.16, 0.16);
+        tpFlash.enabled = false;
+        this.app.root.addChild(tpFlash);
+        this.tpFlash = tpFlash;
+        const tpLight = new Entity('TpMuzzleLight');
+        tpLight.addComponent('light', { type: 'omni', color: new Color(1, 0.82, 0.45), intensity: 0, range: 6, castShadows: false });
+        this.app.root.addChild(tpLight);
+        this.tpLight = tpLight;
+
         // hip pose is the default; ADS pose is centred on the optic
         this.hipPos = new Vec3(0.17, -0.165, -0.32);
         this.hipRot = new Vec3(-0.02, 0.06, 0.04);
@@ -526,13 +541,25 @@ export class Weapon extends Script {
         const stanceKick = (mv && mv.recoilMul) ? mv.recoilMul : 1;
         if (mv) mv.addRecoil(this.recoilPitch * (mv.ads ? 0.55 : 1) * stanceKick, (Math.random() - 0.5) * this.recoilYaw * 2 * stanceKick);
         this.flashT = this.flashLife;
-        this.flash.enabled = true;
-        this.flashLight.light.intensity = 2.2;
+        const mz = this._muzzlePoint();
+        const gv = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
+        const inThird = !!(gv && gv.viewMode === 'third');
         const s = 0.12 + Math.random() * 0.08;
-        this.flash.setLocalScale(s, s, s);
-        this.flash.setLocalEulerAngles(0, 0, Math.random() * 360);
+        const roll = Math.random() * 360;
+        if (inThird && this.tpFlash) {
+            this.tpFlash.setPosition(mz.x, mz.y, mz.z);
+            this.tpFlash.setEulerAngles(0, 0, roll);
+            this.tpFlash.setLocalScale(s, s, s);
+            this.tpFlash.enabled = true;
+            if (this.tpLight) { this.tpLight.setPosition(mz.x, mz.y, mz.z); this.tpLight.light.intensity = 2.2; }
+        } else {
+            this.flash.enabled = true;
+            this.flashLight.light.intensity = 2.2;
+            this.flash.setLocalScale(s, s, s);
+            this.flash.setLocalEulerAngles(0, 0, roll);
+        }
         this.kickT = 1;
-        this._puff('smoke', this.flash.getPosition(), { pool: 6, from: 0.10, to: 0.35, alpha: 0.25, life: 0.35, rise: 0.43 });
+        this._puff('smoke', mz, { pool: 6, from: 0.10, to: 0.35, alpha: 0.25, life: 0.35, rise: 0.43 });
         if (this.onShot) this.onShot(this.ammo);
     }
 
@@ -636,6 +663,22 @@ export class Weapon extends Script {
         return this._trMats;
     }
 
+    // where the gun actually is, in either view mode
+    _muzzlePoint() {
+        const g0 = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
+        if (g0 && g0.viewMode === 'third') {
+            const w = g0.heldWeapon || g0.tpRifle;
+            if (w) {
+                const d = new Vec3(0, 1, 0);
+                w.getRotation().transformVector(d, d);
+                const dl = d.length() || 1;
+                const p = w.getPosition();
+                return new Vec3(p.x + d.x / dl * 0.62, p.y + d.y / dl * 0.62, p.z + d.z / dl * 0.62);
+            }
+        }
+        return this.vm.getPosition();
+    }
+
     spawnTracer(endPoint) {
         let tr = this.tracers.find((t) => !t.alive);
         if (!tr) {
@@ -654,18 +697,7 @@ export class Weapon extends Script {
         // viewmodel is hidden and its position is the body centre, which is why every
         // shot read as coming out of his belly. The third-person rifle is held on the
         // hand, and its muzzle sits 0.62 m along its own +Y (measured from the rig).
-        let muzzle = this.vm.getPosition();
-        const g0 = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
-        if (g0 && g0.viewMode === 'third') {
-            const w = g0.heldWeapon || g0.tpRifle;
-            if (w) {
-                const d0 = new Vec3(0, 1, 0);
-                w.getRotation().transformVector(d0, d0);
-                const dl = d0.length() || 1;
-                const p0 = w.getPosition();
-                muzzle = new Vec3(p0.x + d0.x / dl * 0.62, p0.y + d0.y / dl * 0.62, p0.z + d0.z / dl * 0.62);
-            }
-        }
+        const muzzle = this._muzzlePoint();
         const dir = new Vec3(endPoint.x - muzzle.x, endPoint.y - muzzle.y, endPoint.z - muzzle.z);
         const len = dir.length() || 0.001;
         const yaw = Math.atan2(-dir.y, Math.hypot(dir.x, dir.z)) * 180 / Math.PI;
@@ -704,8 +736,14 @@ export class Weapon extends Script {
         // flash decay
         if (this.flashT > 0) {
             this.flashT -= dt;
-            if (this.flashT <= 0) { this.flash.enabled = false; this.flashLight.light.intensity = 0; }
-            else this.flashLight.light.intensity = 2.2 * (this.flashT / this.flashLife);
+            if (this.flashT <= 0) {
+                this.flash.enabled = false; this.flashLight.light.intensity = 0;
+                if (this.tpFlash) this.tpFlash.enabled = false;
+                if (this.tpLight) this.tpLight.light.intensity = 0;
+            } else {
+                this.flashLight.light.intensity = 2.2 * (this.flashT / this.flashLife);
+                if (this.tpLight && this.tpFlash && this.tpFlash.enabled) this.tpLight.light.intensity = 2.2 * (this.flashT / this.flashLife);
+            }
         }
         this.updatePuffs(dt);
         // tracer decay
