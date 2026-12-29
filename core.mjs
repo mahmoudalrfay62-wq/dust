@@ -3543,12 +3543,32 @@ export class Game extends Script {
             try {
                 if (/[?&]diag=1/.test(location.search)) {
                     const el = document.createElement('div');
-                    el.textContent = 'DUST v258';
+                    el.id = 'dust-diag';
+                    el.textContent = 'DUST v259';
                     el.style.cssText = 'position:fixed;left:8px;bottom:44px;z-index:9999;color:#fff;font:12px monospace;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:4px';
                     document.body.appendChild(el);
                     setTimeout(() => { try { el.remove(); } catch (e) { } }, 6000);
                 }
             } catch (e) { }
+        }
+        // ?diag=1: a live readout of the numbers that decide whether the view can
+        // invert - the camera's own world euler, the rig's euler, and the controller's
+        // pitch and tilt. A screenshot with this on names the culprit.
+        if (this._diagOn === undefined) this._diagOn = /[?&]diag=1/.test(location.search);
+        if (this._diagOn && this.mv && this.mv.camera) {
+            let el = document.getElementById('dust-diag');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'dust-diag';
+                el.style.cssText = 'position:fixed;left:8px;bottom:44px;z-index:9999;color:#fff;font:11px monospace;background:rgba(0,0,0,.6);padding:3px 6px;border-radius:4px;white-space:pre';
+                document.body.appendChild(el);
+            }
+            const ce = this.mv.camera.getEulerAngles();
+            const rig = this.mv.camera.parent;
+            const re2 = (rig && rig !== this.mv.entity) ? rig.getEulerAngles() : { x: 0, y: 0, z: 0 };
+            el.textContent = 'v259 cam ' + ce.x.toFixed(1) + '/' + ce.y.toFixed(1) + '/' + ce.z.toFixed(1)
+                + ' rig ' + re2.x.toFixed(1) + '/' + re2.y.toFixed(1) + '/' + re2.z.toFixed(1)
+                + ' pitch ' + (this.mv.pitch * 180 / Math.PI).toFixed(1) + ' tilt ' + (this.mv.tilt * 180 / Math.PI).toFixed(1);
         }
         this._autoRenderScale();
         const nowMs = performance.now();
