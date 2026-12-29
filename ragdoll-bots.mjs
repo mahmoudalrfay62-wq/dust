@@ -235,6 +235,10 @@ export class BotRagdoll {
         // the body that died carries momentum; a corpse that starts at rest looks
         // like it was switched on
         if (o.velocity) this.phys.addVelocity(2, o.velocity.x * 0.5, o.velocity.y * 0.5, o.velocity.z * 0.5);
+        // A death is a collapse, not a switch-off. The knees give first and the
+        // torso follows over them, which is slower than a free fall and reads as
+        // a body losing control. fwd is the way he was facing when he was hit.
+        if (o.collapse !== false) this.collapse(o.fwd || { x: 0, z: 0 }, o.collapse === undefined ? 1 : o.collapse);
         // The bones this ragdoll drives belong to it until it is released, and
         // nobody else knows they need putting back. Capture the exact local
         // transform of every one of them now, so a respawned bot is restored to
@@ -251,6 +255,23 @@ export class BotRagdoll {
         this.pelvisBindWorld = qRot(this.frameQuat, rig.pelvisLocal);
         this.alive = true;
         this.age = 0;
+    }
+
+    // the first tenth of a second: knees buckle, torso tips over them
+    collapse(fwd, k) {
+        const b = this.phys.bodies;
+        const by = {};
+        for (const x of b) by[x.name] = x;
+        for (const n of ['rShin', 'lShin']) if (by[n]) by[n].v.y -= 0.9 * k;
+        for (const n of ['rThigh', 'lThigh']) if (by[n]) by[n].v.y -= 0.35 * k;
+        for (const n of ['hips', 'spine1', 'chest', 'head']) {
+            if (!by[n]) continue;
+            by[n].v.x += fwd.x * 0.75 * k;
+            by[n].v.z += fwd.z * 0.75 * k;
+            by[n].v.y -= 0.25 * k;
+        }
+        // and the torso leans, rather than staying bolt upright while it drops
+        if (by.chest) { by.chest.w.x += fwd.z * 1.2 * k; by.chest.w.z -= fwd.x * 1.2 * k; }
     }
 
     step(dt) {
@@ -437,7 +458,13 @@ export class DeathRagdoll {
             const g = this.game;
             const eye = g.player && g.player.getPosition ? g.player.getPosition() : null;
             const from = bot.holder && bot.holder.getPosition ? bot.holder.getPosition() : null;
-            const r = m.spawn(bot.body, eye, from ? { from } : {});
+            // the way he was facing when he was hit: a body falls over its toes,
+            // not straight down
+            let yaw = 0;
+            try { yaw = bot.deathYaw !== undefined ? bot.deathYaw : bot.holder.getEulerAngles().y; } catch (e) { }
+            const rad = yaw * Math.PI / 180;
+            const fwd = { x: Math.sin(rad), z: Math.cos(rad) };
+            const r = m.spawn(bot.body, eye, from ? { from, fwd } : { fwd });
             if (r) bot.ragdoll = r;
             return r;
         } catch (e) { console.warn('ragdoll: spawn failed', e); return null; }
