@@ -2401,6 +2401,13 @@ export class Game extends Script {
         this._exited = false;
         // the pause card's own gate reads this: no match, no pause card
         this._matchStarted = true;
+        // A NEW MATCH STARTS WITH ITS OWN NUMBERS. Score, kills and deaths are the match's,
+        // not the session's: they were only ever initialised once, so a new match opened on
+        // the last match's total (500 and 3 seen). Health reset and these did not, which made
+        // the HUD present a session total as a match score.
+        this.score = 0;
+        this.kills = 0;
+        this.deaths = 0;
         // A NEW MATCH STARTS AT FULL HEALTH. Health was only reset on respawn, so
         // starting a fresh round carried the last round's damage in (74 seen).
         this.health = 100;
@@ -3440,6 +3447,13 @@ export class Game extends Script {
         this._dead = true;
         this.health = 0;
         this.deaths = (this.deaths || 0) + 1;
+        // THE FEED MUST REPORT HIS DEATH TOO. Every line it ever printed was the player's own
+        // kill with the killer hardcoded to "YOU", so a bot killing him was invisible in the
+        // feed. The killer's real name comes from the hit that did it.
+        try {
+            const by = (this._lastHit && this._lastHit.name) || 'A BOT';
+            if (this.addKill) this.addKill(by, 'YOU');
+        } catch (e) { }
         this.updateHud();
         const el = this.hud && this.hud.dead;
         if (el) {

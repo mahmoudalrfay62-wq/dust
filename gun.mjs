@@ -787,7 +787,18 @@ export class Weapon extends Script {
         if (!a) return;
         // the clip owns these bones while it plays; touching them here is what made the elbow flip
         if (this.reloading) return;
-        const phase = Math.sin(this.bobT) * 2.2 * bobMove;   // degrees, the bob the weapon carries
+        // THE SWING DOES NOT SCALE WITH bobMove ANY MORE. It used to, and bobMove is a speed
+        // fraction that came out at 0.07 on a measured run, so the whole forearm swing was
+        // 0.15 degrees - arithmetically correct and completely invisible. The amplitude is now
+        // a fixed 1.8 degrees gated only by "is he actually moving", which lands the elbow
+        // travel at about 3 degrees peak to peak after the filter below.
+        const g2 = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
+        const mv2 = g2 && g2.mv;
+        const spd2 = mv2 ? (mv2.speed || 0) : 0;
+        const walking = (mv2 ? mv2.onGround !== false : true) && spd2 > 0.6 ? 1 : 0;
+        const adsOn = !!(mv2 && mv2.ads);
+        const amp = 1.8 * walking * (adsOn ? 0.5 : 1);
+        const phase = Math.sin(this.bobT) * amp;   // degrees
         const target = phase + kick * 3.0;                    // plus a compression on every shot
         // SLOWER THAN THE WEAPON, WHICH IS THE WHOLE POINT: at 11 per second against the bob's
         // 7.18 rad/s the hands trail the receiver by about 33 degrees of phase, roughly 0.08 s,
