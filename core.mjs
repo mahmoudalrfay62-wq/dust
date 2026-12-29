@@ -2171,14 +2171,6 @@ export class Game extends Script {
             const d = Math.hypot(dx, dz) || 1;
             const hold = b.holdDist || 11;
             let moved = 0;
-            // no net progress for 3 s means the sticky side is the wrong one, or a corner
-            // has it pinned: try the other side regardless of which one it is holding
-            if (b._lastGap == null || d < b._lastGap - 0.15) { b._lastGap = d; b._stuckAt = now; }
-            else if (now - (b._stuckAt || now) > 3000) {
-                b.slideSide = -(b.slideSide === -1 ? -1 : 1);
-                b._stuckAt = now;
-                b._lastGap = d;
-            }
             // far away they run in, close up they walk: a bot that crawls at one
             // speed reads like a target dummy
             const speed = now < (this._botsQuiet || 0) ? 1.5 : (d > 18 ? 3.5 : 2.3);
@@ -2196,10 +2188,35 @@ export class Game extends Script {
                 // two of three bots stood at a wall vibrating 0.2 m for a whole match.
                 // It picks a side on the first block and keeps it until that side is
                 // blocked too, then flips. The choice lives on the bot, not in here.
-                const held = b.slideSide === -1 ? -1 : 1;
-                const first = held === 1 ? [-sz, sx] : [sz, -sx];
-                const second = held === 1 ? [sz, -sx] : [-sz, sx];
-                const tries = [first, second];
+                // PROJECT the intended step onto the wall tangent instead of rotating it
+                // 90 degrees. A quarter turn throws away all the along-wall progress the
+                // approach direction had, so the bot orbited the wall at a fixed distance
+                // for a whole match. The tangent keeps whatever component of the approach
+                // runs along the wall, which is what closes the gap when the wall is at
+                // an angle. The normal comes from probing the four cardinals from here.
+                const e = 0.45;
+                let nX = 0, nZ = 0;
+                if (botBlocked(hp.x + e, hp.z)) nX -= 1;
+                if (botBlocked(hp.x - e, hp.z)) nX += 1;
+                if (botBlocked(hp.x, hp.z + e)) nZ -= 1;
+                if (botBlocked(hp.x, hp.z - e)) nZ += 1;
+                const nLen = Math.hypot(nX, nZ);
+                let tries = null;
+                if (nLen > 0.1) {
+                    nX /= nLen; nZ /= nLen;
+                    const dot = sx * nX + sz * nZ;
+                    let tx = sx - dot * nX, tz = sz - dot * nZ;
+                    const tLen = Math.hypot(tx, tz);
+                    if (tLen > 1e-3) {
+                        const sLen = Math.hypot(sx, sz) || e;
+                        tx = tx / tLen * sLen; tz = tz / tLen * sLen;
+                        tries = [[tx, tz], [-tx, -tz]];
+                    }
+                }
+                if (!tries) {
+                    const held = b.slideSide === -1 ? -1 : 1;
+                    tries = held === 1 ? [[-sz, sx], [sz, -sx]] : [[sz, -sx], [-sz, sx]];
+                }
                 for (let i = 0; i < 2; i++) {
                     const cx = hp.x + tries[i][0], cz = hp.z + tries[i][1];
                     if (!botBlocked(cx, cz)) {
@@ -2210,7 +2227,38 @@ export class Game extends Script {
                 }
                 return false;
             };
-            if (d > hold + 0.8) {
+            // no net progress for 3 s means the sticky side is the wrong one, or a corner
+            // has it pinned: try the other side regardless of which one it is holding
+            if (b._lastGap == null || d < b._lastGap - 0.15) { b._lastGap = d; b._stuckAt = now; }
+            else if (now - (b._stuckAt || now) > 3000) {
+                // ESCALATE, do not flip. Reversing the slide just retraced the arc it had
+                // already walked, which turned a slow orbit into a standing vibration.
+                // Instead: find the freest direction away from the player and back out
+                // along it for a beat, then re-approach. A bot in a recess whose only
+                // exit points away from him is only ever moved by this.
+                let best = null, bestScore = -2;
+                for (let i = 0; i < 8; i++) {
+                    const a = i * Math.PI / 4;
+                    const ux = Math.cos(a), uz = Math.sin(a);
+                    if (botBlocked(hp.x + ux * 1.6, hp.z + uz * 1.6)) continue;
+                    const away = -(ux * dx + uz * dz) / d;
+                    if (away > bestScore) { bestScore = away; best = [ux, uz]; }
+                }
+                b._backoutDir = best || [dx / d, dz / d];
+                b._backoutUntil = now + 700;
+                b._stuckAt = now;
+                b._lastGap = d;
+            }
+            // backing out of a pocket takes priority for its beat
+            let backedOut = false;
+            if (b._backoutUntil && now < b._backoutUntil && b._backoutDir) {
+                const bstep = Math.min(1.6 * dt, 3);
+                if (botMove(hp.x + b._backoutDir[0] * bstep, hp.z + b._backoutDir[1] * bstep)) moved = bstep;
+                backedOut = true;
+            }
+            if (backedOut) {
+                /* done for this tick */
+            } else if (d > hold + 0.8) {
                 // close the gap
                 const step = Math.min(speed * dt, d - hold);
                 if (botMove(hp.x + (dx / d) * step, hp.z + (dz / d) * step)) moved = step;
