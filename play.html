@@ -312,11 +312,11 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v319';
+import { initOnline } from './online.mjs?v320';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v319';
-import { PlayerMovement } from './player-movement.mjs?v319';
-import { Weapon } from './gun.mjs?v319';
+import { Game } from './core.mjs?v320';
+import { PlayerMovement } from './player-movement.mjs?v320';
+import { Weapon } from './gun.mjs?v320';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -349,6 +349,35 @@ try { initSettings(game); } catch (e) { console.error('settings', e); }
 try { window.DUST_ONLINE = initOnline(game); } catch (e) { console.error('online', e); }
 
 app.start();
+
+// A THROWN ERROR IN A PER-FRAME PATH IS SILENT UNLESS SOMEBODY LOOKS.
+// v316 shipped an undefined constant inside a bot's walk: it threw on every frame a bot
+// walked, for three builds, and the only trace was red text at the bottom of the page
+// that nobody read. This counts uncaught errors and keeps the number in view, and it
+// only ever goes up - a counter that resets itself is a counter nobody trusts.
+// The throw already aborts the rest of that frame, which is the behaviour we want: a
+// half-updated frame is worse than a skipped one.
+(function () {
+  let n = 0, first = '';
+  const show = (msg) => {
+    try {
+      const el = document.getElementById('err');
+      if (el) el.textContent = 'errors: ' + n + (first ? '  |  ' + first : '');
+    } catch (e) { }
+  };
+  window.addEventListener('error', (e) => {
+    n++;
+    if (!first) first = String((e && e.message) || 'unknown').slice(0, 120);
+    console.error('uncaught #' + n + ': ' + first);
+    show(first);
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    n++;
+    if (!first) first = 'promise: ' + String((e && e.reason && e.reason.message) || e.reason || 'unknown').slice(0, 110);
+    console.error('unhandled rejection #' + n + ': ' + first);
+    show(first);
+  });
+})();
 
 // The build is CPU-bound and the map is heavy. While the title card is up the
 // canvas is hidden behind it anyway, so rendering is paused: on a software

@@ -571,6 +571,8 @@ export class Weapon extends Script {
             this.flash.setLocalScale(s, s, s);
             this.flash.setLocalEulerAngles(0, 0, roll);
         }
+        // the first shot after a reload gets the bolt; every shot gets the kick
+        if (this._boltArmed) { this._boltArmed = false; try { this._setupBolt(); this._playBolt(); } catch (e) { } }
         this.kickT = 1;
         this.kickRoll = (Math.random() - 0.5) * 0.10;
         this._puff('smoke', mz, { pool: 6, from: 0.10, to: 0.35, alpha: 0.25, life: 0.35, rise: 0.43 });
@@ -681,6 +683,66 @@ export class Weapon extends Script {
     // when it fits the viewmodel, so the node exists - the fire path simply never asked
     // it for a position and used the Viewmodel node instead, which sits at the hand.
     // That is why the flash and the tracer came out below his hand.
+    // THE BOLT, FROM THE ASSET'S OWN CURVE. fennec.glb clip 1 is named "fire" but it is
+    // not a recoil: its only large motion is j_bolt_0151 rotating 65.3 degrees inside the
+    // first 0.083 s, and the curve ends at 0.167 s. Everything after that is the trigger
+    // finger settling. So it is played where a charging handle belongs - ONCE, on the
+    // first shot after a reload - and the per-shot kick stays with the weapon's own
+    // recoil. Playing this per round would cycle the bolt at his rate of fire.
+    // ------------------------------------------------------------ bolt (clip 1)
+    // Clip 1 of the weapon rig is named "fire" but it is a bolt animation, not a
+    // recoil: node j_bolt_0151 turns 65.33 degrees about -Y at 0.083 s and is back at
+    // rest by 0.167 s, and the weapon root never moves. Per-shot motion comes from the
+    // kick instead. The three keys below are read out of assets/fennec.glb, animation 1
+    // ("fire"), node 241 (j_bolt_0151), channel rotation - the asset's own numbers, not
+    // a shape somebody drew by hand.
+    static BOLT_KEYS = { times: [0, 0.0833, 0.1667], quats: [[0, 0, 0, 1], [0, -0.539707, 0, 0.841853], [0, 0, 0, 1]] };
+
+    _setupBolt() {
+        if (this._boltTried) return;
+        this._boltTried = true;
+        try {
+            const g = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
+            let bone = null;
+            const walk = (n) => { if (bone || !n) return; if (n.name === 'j_bolt_0151') { bone = n; return; } const c2 = n.children; if (c2) for (let i = 0; i < c2.length; i++) walk(c2[i]); };
+            if (g && g.vmGroup) walk(g.vmGroup);
+            if (!bone) walk(this.vm);
+            if (!bone) { console.log('BOLT: j_bolt_0151 not found in the viewmodel'); return; }
+            const K = this.constructor.BOLT_KEYS;
+            this._bolt = { times: K.times, quats: K.quats, bone, end: K.times[K.times.length - 1], rest: bone.getLocalRotation().clone() };
+            console.log('BOLT: ready, ' + K.times.length + ' keys to ' + this._bolt.end.toFixed(3) + ' s');
+        } catch (e) { console.log('BOLT: setup failed ' + (e && e.message)); }
+    }
+
+    _playBolt() {
+        if (!this._bolt) return;
+        this._boltT = 0.0001;
+    }
+
+    _advanceBolt(dt) {
+        const b = this._bolt;
+        if (!b || !this._boltT) return;
+        if (!b.times || !b.times.length) { this._boltT = 0; return; }
+        this._boltT += dt;
+        const t = Math.min(b.end, this._boltT);
+        const T = b.times;
+        let i = 0;
+        while (i < T.length - 1 && T[i + 1] < t) i++;
+        const t0 = T[i], t1 = T[Math.min(i + 1, T.length - 1)];
+        const u = t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 1;
+        const q0 = b.quats[i], q1 = b.quats[Math.min(i + 1, b.quats.length - 1)];
+        // the animated value is the turn away from rest, so it goes on top of the bone's
+        // own rest rotation - at t=0 this is exactly rest and nothing snaps
+        const D = b.bone.getLocalRotation().constructor;
+        const d = new D(q0[0] + (q1[0] - q0[0]) * u, q0[1] + (q1[1] - q0[1]) * u, q0[2] + (q1[2] - q0[2]) * u, q0[3] + (q1[3] - q0[3]) * u);
+        d.normalize();
+        const q = new D();
+        q.mul2(b.rest, d);
+        q.normalize();
+        b.bone.setLocalRotation(q);
+        if (this._boltT >= b.end) { this._boltT = 0; b.bone.setLocalRotation(b.rest); }
+    }
+
     _muzzleNode() {
         if (this._mzNode) return this._mzNode;
         let found = null;
@@ -858,6 +920,8 @@ export class Weapon extends Script {
             this.ammo = this.magazine;
             this.reloading = false;
             this._reloadUntil = 0;
+            // the first shot out of a fresh mag cycles the charging handle
+            this._boltArmed = true;
             if (this.onReloaded) this.onReloaded(this.ammo);
         }
         if (this.reloading) {
@@ -867,6 +931,7 @@ export class Weapon extends Script {
 
         // idle sway, walk bob and a recoil kick on the viewmodel itself
         this.swayT += dt;
+        try { this._advanceBolt(dt); } catch (e) { }
         this.kickT *= Math.exp(-9 * dt);
         const speed = mv ? mv.speed : 0;
         const grounded = mv ? mv.onGround : true;
