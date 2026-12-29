@@ -312,11 +312,11 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v321';
+import { initOnline } from './online.mjs?v322';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v321';
-import { PlayerMovement } from './player-movement.mjs?v321';
-import { Weapon } from './gun.mjs?v321';
+import { Game } from './core.mjs?v322';
+import { PlayerMovement } from './player-movement.mjs?v322';
+import { Weapon } from './gun.mjs?v322';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -357,6 +357,12 @@ app.start();
 // only ever goes up - a counter that resets itself is a counter nobody trusts.
 // The throw already aborts the rest of that frame, which is the behaviour we want: a
 // half-updated frame is worse than a skipped one.
+// A STALE BUILD MUST SAY SO. Pages serves play.html with cache-control max-age=600, and a
+// browser that has an entry for one exact url can keep serving it long after that. He spent
+// hours judging builds that were already fixed, from a link whose ?v= was old. So the page
+// compares the build it loaded against version.json on the server and, if the server is
+// newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
+const BUILD = 322;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -371,6 +377,23 @@ app.start();
     console.error('uncaught #' + n + ': ' + first);
     show(first);
   });
+  // one line, above everything, only when the server has a newer build
+  const stale = (server) => {
+    try {
+      const bar = document.createElement('div');
+      bar.id = 'stale';
+      bar.textContent = 'A newer build is ready (v' + server + ') - tap to reload';
+      bar.style.cssText = 'position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:400;' +
+        'background:#e8442a;color:#fff;font:600 13px/1.6 system-ui,sans-serif;padding:6px 14px;' +
+        'border-radius:0 0 8px 8px;cursor:pointer;pointer-events:auto;white-space:nowrap;';
+      bar.onclick = () => { location.href = './play.html?v=' + server; };
+      document.body.appendChild(bar);
+    } catch (e) { }
+  };
+  fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
+    .then((r) => r.json())
+    .then((d) => { const v = parseInt(d && d.v, 10); if (v > BUILD) stale(v); })
+    .catch(() => { });
   window.addEventListener('unhandledrejection', (e) => {
     n++;
     if (!first) first = 'promise: ' + String((e && e.reason && e.reason.message) || e.reason || 'unknown').slice(0, 110);
