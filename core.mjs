@@ -4,8 +4,8 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v290';
-import { buildReloadPoses, poseAt } from './reload-anim.mjs?v290';
+import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v291';
+import { buildReloadPoses, poseAt } from './reload-anim.mjs?v291';
 import { Fx } from './fx.mjs?v=251';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 import { DeathRagdoll } from './ragdoll-bots.mjs?v=2';
@@ -1092,30 +1092,40 @@ export class Game extends Script {
 
     buildReloadPosesNow() {
         if (this._reloadPoses || !this._reloadArm) return;
+        // WAIT FOR THE RIG TO BE PLACED. Measured twice: building on the first frame
+        // after the viewmodel is created reads the bones in a local space (wrist at
+        // (0.30, -4.46, -11.73) instead of (-17.87, 3.95, -6.59)), so every pose is
+        // solved against a target 17 m away and still reports "converged". The aim
+        // solve lands within the first second; build after it.
         const arm = this._reloadArm;
         const w0 = arm.wrist.getPosition();
-        // the tree carries more than one Object_37 (one per bone set); take the one
-        // that belongs to the live rig, i.e. the one nearest the wrist we drive
-        let best = null, bestD = Infinity;
-        const walk = (n) => {
-            if (n.name === 'Object_37') {
-                const p = n.getPosition();
-                const d = Math.hypot(p.x - w0.x, p.y - w0.y, p.z - w0.z);
-                if (d < bestD) { bestD = d; best = p; }
-            }
-            n.children.forEach(walk);
-        };
-        walk(this.app.root);
-        if (!best || bestD > 1.0) return;
+        // STABILITY CHECK, not a frame count and not a coordinate guess. Before the rig
+        // is placed the bones pass through several spaces: a local one (wrist x ~ 0.3),
+        // a half-applied one (x ~ -17.7 but y/z wrong), then the real one. Measured:
+        // building during the half-applied frame solved against a target at
+        // (-17.7, -1.8, -17.4) and still reported "converged". So build only once the
+        // wrist has not moved for five frames.
+        const lw = this._reloadLastWrist;
+        const moved = lw ? Math.hypot(w0.x - lw[0], w0.y - lw[1], w0.z - lw[2]) : Infinity;
+        this._reloadLastWrist = [w0.x, w0.y, w0.z];
+        this._reloadStill = moved < 1e-4 ? (this._reloadStill || 0) + 1 : 0;
+        if (this._reloadStill < 5) return;
+        // THE TARGET IS AN OFFSET FROM THE WRIST, NOT A LOOKUP OF THE MAG NODE.
+        // Two attempts to read the magazine's world position here produced points in a
+        // different space than the bones report (the rig is nested under a scaled group
+        // and its node positions do not always refresh), so the solve ran against a
+        // target 17 m away and still "converged". The mag's offset from the left wrist
+        // was measured once on v289: 0.343 m toward the player, 0.131 m up. Adding that
+        // to whatever the wrist reports is self-consistent in any space.
+        const MAG_OFF = { x: -0.016, y: 0.131, z: 0.343 };
         this._reloadRest = restPose(arm);
-        // the hand follows the mag DOWN and slightly toward the player. The mag's own
-        // local drop vector cannot be carried into world space reliably here (the bone
-        // chain has scale and there is no world-rotation getter), so this direction is
-        // authored, not measured - and it is the one authored number in the sequence.
-        const built = buildReloadPoses(arm, this._reloadRest, [best.x, best.y, best.z], [0, -0.30, 0.10]);
+        const magW = [w0.x + MAG_OFF.x, w0.y + MAG_OFF.y, w0.z + MAG_OFF.z];
+        // the hand follows the mag DOWN and slightly toward the player; authored, since
+        // the mag's own drop vector cannot be carried into world space reliably here
+        const built = buildReloadPoses(arm, this._reloadRest, magW, [0, -0.30, 0.10]);
         this._reloadPoses = built.poses;
         this._reloadReport = built.report;
-        this._reloadMagWorld = [+best.x.toFixed(3), +best.y.toFixed(3), +best.z.toFixed(3)];
+        this._reloadMagWorld = magW.map((v) => +v.toFixed(3));
         try { console.log('RELOAD POSES ' + JSON.stringify({ mag: this._reloadMagWorld, report: this._reloadReport })); } catch (e) { }
     }
 
