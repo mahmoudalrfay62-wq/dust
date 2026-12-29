@@ -263,6 +263,9 @@
      ammo counter read through the blur and the card looked like it was floating over a live
      match instead of pausing one. */
   body.paused #fps-hud, body.paused #touch-toggle, body.paused #view-toggle, body.paused #menu-toggle { opacity: 0 !important; pointer-events: none; }
+  /* THE FRONT END IS NOT A HUD: while the main screen is up the touch buttons and the
+     ammo counter must not sit on top of it, which they did the first time exit ran. */
+  body.frontend #fps-hud, body.frontend #touch-toggle, body.frontend #view-toggle, body.frontend #menu-toggle { opacity: 0 !important; pointer-events: none; }
   #fps-hud, #touch-toggle, #view-toggle, #menu-toggle { transition: opacity .18s ease; }
   /* the main screen's .item styles are scoped to #boot, so the pause card needs its own */
   #pause .item { display: block; width: 100%; padding: 11px 14px; border-radius: 8px; cursor: pointer;
@@ -294,9 +297,9 @@
 import { initSettings } from './settings.mjs?v277';
 import { initOnline } from './online.mjs?v277';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v308';
-import { PlayerMovement } from './player-movement.mjs?v308';
-import { Weapon } from './gun.mjs?v308';
+import { Game } from './core.mjs?v309';
+import { PlayerMovement } from './player-movement.mjs?v309';
+import { Weapon } from './gun.mjs?v309';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -621,7 +624,9 @@ for (const b of modes) {
     for (const o of modes) o.classList.toggle('on', o === b);
   });
 }
+try { document.body.classList.add('frontend'); } catch (e) { }
 const startMatch = (mode) => {
+  try { document.body.classList.remove('frontend'); } catch (e) { }
   const g = window.DUST && window.DUST.game;
   if (g && g.startMatch) { try { g.startMatch(mode); } catch (e) { console.warn('startMatch', e && e.message); } }
 };
@@ -650,7 +655,7 @@ if (pExit) {
     if (g && g.exitToMenu) { try { g.exitToMenu(); } catch (err) { } }
     const b2 = document.getElementById('boot');
     if (b2) { b2.classList.remove('hidden'); b2.style.display = ''; }
-    try { document.body.classList.remove('paused'); } catch (err) { }
+    try { document.body.classList.remove('paused'); document.body.classList.add('frontend'); } catch (err) { }
     if (loadingEl) loadingEl.classList.add('gone');
     try { if (document.exitPointerLock) document.exitPointerLock(); } catch (err) { }
   };

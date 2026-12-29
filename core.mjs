@@ -1544,8 +1544,13 @@ export class Game extends Script {
         const sun = new Entity('Sun');
         // THE KEY LIGHT IS A SETTING SUN: warm, low, and the only strong light in the
         // scene. Elevation 13 degrees rakes the geometry instead of washing it.
+        // THE SHADOW PASS HAS TO FIT IN A PHONE FRAME. Measured with the old settings
+        // (1024 map, 45 m distance, every world mesh casting) a single render took
+        // 1,142 ms on a machine that was healthy when the number was taken, against 5-6 ms
+        // with shadows off. A low sun still reads at a 512 map over 25 m, and past that
+        // distance the fog has taken over anyway.
         sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.78, 0.60), intensity: 1.95,
-            castShadows: true, shadowResolution: 1024, shadowDistance: 45, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
+            castShadows: true, shadowResolution: 512, shadowDistance: 25, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
         sun.setEulerAngles(-SUNSET.elev, SUNSET.az, 0);
         this.world.addChild(sun);
         this.sun = sun;
@@ -4358,12 +4363,18 @@ export class Game extends Script {
         if (this._shadowsOn && !this._shadowPass) {
             this._shadowPass = true;
             try {
-                let n = 0;
+                // NOT EVERYTHING CASTS. 435 world render components went into the depth
+                // pass because the map is one big static mesh tree; what actually needs to
+                // throw a shadow is the things that stand on the yard and the bodies. The
+                // map shell, the mountains, the sky and the floor are skipped.
+                let n = 0, skipped = 0;
+                const STRUCT = /cargo|container|truck|van|vehicle|trailer|silo|tank|shed|warehouse|building|hut|tower|barrel|drum|wall|fence|stairs|platform|rail|pipe|character|bot|velikan|victor|player/i;
                 this.world.findComponents('render').forEach((rc) => {
-                    if (rc.entity.name === 'Ground') return;
+                    const nm = (rc.entity && rc.entity.name) || '';
+                    if (!STRUCT.test(nm) || /Floor|Sky|Mountain|ContactShadow|StructShadow/i.test(nm)) { rc.castShadows = false; skipped++; return; }
                     rc.castShadows = true; n++;
                 });
-                console.log('shadows: casting on', n, 'world render components');
+                console.log('shadows: casting on', n, 'world render components,', skipped, 'skipped');
             } catch (e) { console.warn('shadow pass failed', e && e.message); }
         }
         this._autoRenderScale();
