@@ -2194,6 +2194,7 @@ export class Game extends Script {
                 // for a whole match. The tangent keeps whatever component of the approach
                 // runs along the wall, which is what closes the gap when the wall is at
                 // an angle. The normal comes from probing the four cardinals from here.
+                const held = b.slideSide === -1 ? -1 : 1;
                 const e = 0.45;
                 let nX = 0, nZ = 0;
                 if (botBlocked(hp.x + e, hp.z)) nX -= 1;
@@ -2214,7 +2215,6 @@ export class Game extends Script {
                     }
                 }
                 if (!tries) {
-                    const held = b.slideSide === -1 ? -1 : 1;
                     tries = held === 1 ? [[-sz, sx], [sz, -sx]] : [[sz, -sx], [-sz, sx]];
                 }
                 for (let i = 0; i < 2; i++) {
