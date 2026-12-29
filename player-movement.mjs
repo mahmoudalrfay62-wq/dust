@@ -442,7 +442,17 @@ export class PlayerMovement extends Script {
             // 0 in first person, which leaves that path exactly as it was
             const rig = this.camera.parent;
             const rigPitch = (rig && rig !== this.entity) ? rig.getEulerAngles().x : 0;
-            this.camera.setEulerAngles((this.pitch + this.kick) * R2D + rigPitch, (this.yaw + this.kickYaw) * R2D, this.tilt * R2D);
+            // THE FINAL PITCH AND ROLL ARE BOUNDED HERE, at the one place the camera
+            // is turned. Every term feeding them is already clamped or lerped, but the
+            // view has been flipping upside down mid-match, and a view that passes
+            // vertical inverts: at 90 degrees the camera's up vector has no horizontal
+            // component, so anything that pushes past it snaps the picture over while
+            // the DOM HUD stays exactly where it is. Bounding the sum makes that
+            // impossible no matter which term misbehaves.
+            const PITCH_LIMIT = 83 * Math.PI / 180;
+            const pitchOut = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch + this.kick));
+            const tiltOut = Math.max(-0.9, Math.min(0.9, this.tilt));
+            this.camera.setEulerAngles(pitchOut * R2D + rigPitch, (this.yaw + this.kickYaw) * R2D, tiltOut * R2D);
             const cam = this.camera.camera;
             if (cam) {
                 const sprintAdd = this.state === 'sprint' ? this.sprintFovAdd : 0;

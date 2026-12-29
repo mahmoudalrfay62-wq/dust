@@ -3503,7 +3503,10 @@ export class Game extends Script {
             const f = this._fall, mv = this.mv;
             const p = Math.min(1, (nowMs - f.t0) / 450);
             const e = 1 - (1 - p) * (1 - p);          // fast out, settling
-            mv.pitch = f.pitch + 0.52 * e;            // thrown up, ~30 degrees
+            // bounded: the fall pose is added on top of wherever he was looking, so
+            // an already-steep pitch plus 30 degrees would put the view past vertical
+            const fallPitch = f.pitch + 0.52 * e;
+            mv.pitch = Math.max(-1.45, Math.min(1.45, fallPitch));   // thrown up, ~30 degrees
             mv.tilt = 0.436 * e;                      // rolled, 25 degrees
             // eye is written directly as well as the target height: the controller
             // lerps toward the target at its own rate, which left the camera at knee
