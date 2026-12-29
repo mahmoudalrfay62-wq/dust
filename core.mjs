@@ -2786,6 +2786,12 @@ export class Game extends Script {
             if (this._fall && this.mv) {
                 this.mv.pitch = 0;
                 this.mv.tilt = 0;
+                // and the recoil kick, or a kick stranded at the moment of death is
+                // carried into the next life on top of a fresh pitch
+                this.mv.kick = 0;
+                this.mv.kickYaw = 0;
+                this.mv.kickVel = 0;
+                this.mv.kickYawVel = 0;
                 this.mv.tiltLerp = this._fall.tiltLerp;
                 this.mv.standEyeHeight = this._fall.eye;
                 this.mv.eye = this._fall.eyeNow;
@@ -3531,6 +3537,18 @@ export class Game extends Script {
         if (!this._warmed && this.wp) {
             this._warmed = true;
             try { this.wp.warmAudio(); } catch (e) { }
+        }
+        if (!this._verShown) {
+            this._verShown = true;
+            try {
+                if (/[?&]diag=1/.test(location.search)) {
+                    const el = document.createElement('div');
+                    el.textContent = 'DUST v258';
+                    el.style.cssText = 'position:fixed;left:8px;bottom:44px;z-index:9999;color:#fff;font:12px monospace;background:rgba(0,0,0,.55);padding:2px 6px;border-radius:4px';
+                    document.body.appendChild(el);
+                    setTimeout(() => { try { el.remove(); } catch (e) { } }, 6000);
+                }
+            } catch (e) { }
         }
         this._autoRenderScale();
         const nowMs = performance.now();

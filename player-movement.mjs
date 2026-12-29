@@ -455,7 +455,18 @@ export class PlayerMovement extends Script {
             const PITCH_LIMIT = 83 * Math.PI / 180;
             const pitchOut = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, this.pitch + this.kick));
             const tiltOut = Math.max(-0.9, Math.min(0.9, this.tilt));
-            this.camera.setEulerAngles(pitchOut * R2D + rigPitch, (this.yaw + this.kickYaw) * R2D, tiltOut * R2D);
+            // THE RIG'S OWN PITCH IS PART OF THE SUM and it is not a small number: in
+            // third person it is -6, but getEulerAngles can represent the same rotation
+            // as something near +/-180, and adding that to the pitch threw the camera
+            // past vertical while the DOM HUD stayed level - the live flip, seen alive
+            // at 56 HP. Bound the TOTAL, not just the controller's share.
+            const totalPitch = Math.max(-88, Math.min(88, pitchOut * R2D + rigPitch));
+            if (Math.abs(totalPitch) > 87 && !this._pitchWarn) {
+                this._pitchWarn = true;
+                console.warn('pitch guard: pitch=' + (pitchOut * R2D).toFixed(2) + ' rigPitch=' + rigPitch.toFixed(2) + ' total=' + totalPitch.toFixed(2));
+            }
+            if (Math.abs(totalPitch) < 80) this._pitchWarn = false;
+            this.camera.setEulerAngles(totalPitch, (this.yaw + this.kickYaw) * R2D, tiltOut * R2D);
             const cam = this.camera.camera;
             if (cam) {
                 const sprintAdd = this.state === 'sprint' ? this.sprintFovAdd : 0;
