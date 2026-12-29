@@ -316,11 +316,11 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v328';
+import { initOnline } from './online.mjs?v329';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v328';
-import { PlayerMovement } from './player-movement.mjs?v328';
-import { Weapon } from './gun.mjs?v328';
+import { Game } from './core.mjs?v329';
+import { PlayerMovement } from './player-movement.mjs?v329';
+import { Weapon } from './gun.mjs?v329';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -366,7 +366,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 328;
+const BUILD = 329;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -834,6 +834,12 @@ if (pExit) {
   pExit.addEventListener('touchend', x, { passive: false });
 }
 window.addEventListener('keydown', (e) => {
+  // TAB OPENS THE SCOREBOARD mid-match, the way it does in every shooter he plays
+  if (e.key === 'Tab' || e.code === 'Tab') {
+    const g = window.DUST && window.DUST.game;
+    if (g && g._matchStarted && !g._matchOver) { e.preventDefault(); if (g.toggleScoreboard) g.toggleScoreboard(); }
+    return;
+  }
   if (e.key === 'Escape') {
     const on = pauseEl && pauseEl.classList.contains('on');
     if (on) openPause(false);              // closing is always allowed

@@ -2452,6 +2452,33 @@ export class Game extends Script {
         if (h.endScore) h.endScore.textContent = this.teamScore.A + ' - ' + this.teamScore.B;
     }
 
+    // THE SCOREBOARD. CoD opens it mid-match and it tells him who is in the fight, not just
+    // what his own score is. Rows come from the bots that actually exist, so it cannot drift
+    // from the match the way a hand-written list would.
+    updateScoreboard() {
+        const h = this.hud;
+        if (!h || !h.boardBody) return;
+        const side = (team, label) => {
+            const rows = ['<div style="letter-spacing:.16em;opacity:.7;margin-bottom:4px;">' + label + '</div>'];
+            if (team === 'A') rows.push('<div>YOU</div>');
+            for (const b of (this._bots || [])) {
+                if ((b.team || 'A') !== team) continue;
+                const dead = b.target && b.target.dead;
+                rows.push('<div style="opacity:' + (dead ? '.45' : '1') + ';">' + b.name + '</div>');
+            }
+            return '<div>' + rows.join('') + '</div>';
+        };
+        h.boardBody.innerHTML = side('A', 'YOUR TEAM') + side('B', 'ENEMY TEAM');
+    }
+
+    toggleScoreboard(on) {
+        const h = this.hud;
+        if (!h || !h.board) return;
+        const show = on === undefined ? h.board.style.display !== 'flex' : !!on;
+        h.board.style.display = show ? 'flex' : 'none';
+        if (show) this.updateScoreboard();
+    }
+
     checkMatchEnd() {
         if (this._matchOver || !this.teamScore) return;
         const over = this.teamScore.A >= MATCH_SCORE_LIMIT || this.teamScore.B >= MATCH_SCORE_LIMIT;
@@ -3323,6 +3350,11 @@ export class Game extends Script {
           <div id="hud-pop" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);font:700 16px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:#ffd9a3;opacity:0;text-shadow:0 1px 4px rgba(0,0,0,.95);pointer-events:none;transition:opacity 240ms ease-out,transform 240ms ease-out;">+100</div>
           <div id="hud-feed" style="position:absolute;top:calc(44px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));font-size:10.5px;line-height:1.55;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.02em;"></div>
           <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div id="hud-dead-by" style="font-size:15px;letter-spacing:.14em;margin-top:12px;color:#ffb59a;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div><div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
+          <div id="scoreboard" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(6,10,16,.86);color:#eaf2fa;z-index:58;">
+            <div style="font-size:13px;letter-spacing:.24em;opacity:.8;margin-bottom:14px;">TEAM DEATHMATCH</div>
+            <div id="scoreboard-body" style="display:flex;gap:34px;font:12px/1.9 ui-monospace,SFMono-Regular,Menlo,monospace;"></div>
+            <div style="font-size:10px;letter-spacing:.18em;opacity:.55;margin-top:18px;">TAP THE SCORE TO CLOSE</div>
+          </div>
           <div id="match-end" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(6,10,16,.82);color:#eaf2fa;z-index:60;">
             <div id="match-end-title" style="font-size:30px;letter-spacing:.2em;font-weight:700;text-shadow:0 2px 8px rgba(0,0,0,.9);">MATCH OVER</div>
             <div id="match-end-score" style="font-size:16px;letter-spacing:.16em;margin-top:14px;color:#bcd2e4;">0 - 0</div>
@@ -3377,6 +3409,8 @@ export class Game extends Script {
             arc: wrap.querySelector('#hud-arc'),
             feed: feed,
             matchLine: wrap.querySelector('#hud-match'),
+            board: wrap.querySelector('#scoreboard'),
+            boardBody: wrap.querySelector('#scoreboard-body'),
             endCard: wrap.querySelector('#match-end'),
             endTitle: wrap.querySelector('#match-end-title'),
             endScore: wrap.querySelector('#match-end-score'),
