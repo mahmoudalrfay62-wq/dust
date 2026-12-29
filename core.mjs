@@ -2114,8 +2114,14 @@ export class Game extends Script {
                     // A near plane does not solve it - the sleeve's visible part reaches
                     // as far forward as the skin does (measured 0.38 m), so clipping
                     // close geometry cuts the arm and leaves the slab.
-                    const KEEP = /weapon|arm_skintone|crowfoot_glove/i;
-                    const DROP = /kneepad|viewmodel_arms/i;
+                    // HE LOOKED AT BOTH AND PICKED THIS ONE. The full arm, sleeve and
+                    // all, is what he wants - "it looked good like that, leave it
+                    // exactly like that" - so the shoulder mesh stays in and the arms
+                    // are frozen from here unless he says otherwise. Measurements that
+                    // argue with his eye lose; that is written down so the next run does
+                    // not re-litigate it.
+                    const KEEP = /weapon|viewmodel_arms|arm_skintone|crowfoot_glove/i;
+                    const DROP = /kneepad/i;
                     const strip = (e) => {
                         if (e.render) {
                             const names = e.render.meshInstances.map((mi) => (mi.material && mi.material.name) || '');
@@ -3984,8 +3990,10 @@ export class Game extends Script {
         }
         if (this._cantDemo) {
             this._cantClock = (this._cantClock || 0) + dt;
-            const phase = this._cantClock % 3;
-            this._cantOn = phase > 0.8 && phase < 2.2;
+            // a 1.2 s cycle, not 3: the capture harness renders about one frame a second,
+            // so a short cycle is the only way a full in-and-out fits in one recording
+            const phase = this._cantClock % 1.2;
+            this._cantOn = phase > 0.25 && phase < 0.95;
         }
         // the phone is upright: the gate is up, so the world holds still. Deadlines
         // are shifted by the paused span on resume, so a reload, a swap or a respawn
