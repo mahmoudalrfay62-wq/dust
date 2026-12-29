@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=212';
+import { Fx } from './fx.mjs?v=213';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2223,6 +2223,7 @@ export class Game extends Script {
         const net = window.DUST_NET;
         if (!net || this._netOn) return;
         this._netOn = true;
+        this._netStartSend();
         this._netIsHost = net.role === 'host';
         // nothing arrives unless the transport is told where to put it
         net.onData = (m) => { try { this._netData(m); } catch (e) { } };
@@ -2282,6 +2283,7 @@ export class Game extends Script {
 
     _netStop() {
         this._netOn = false;
+        this._netStopSend();
         // back to a normal match: the bots return and he is told what happened
         try {
             if (this._botsOnlineOff && this._bots) {
@@ -2344,9 +2346,50 @@ export class Game extends Script {
         this._netRecv = (this._netRecv || 0) + 1;
         const r = this._remote || this._makeRemote();
         if (!r) return;
-        r.from.x = r.to.x; r.from.y = r.to.y; r.from.z = r.to.z; r.from.yaw = r.to.yaw;
+        // The window the body is drawn over is the gap we actually measured between
+        // two packets, not a fixed 0.09 s. A fixed window snaps at every late
+        // packet; this one speeds up when packets are close and stretches when they
+        // are far apart. Floored so a burst does not make the move instant, capped
+        // so one long gap does not make the body crawl for a second.
+        const nowMs = performance.now();
+        const prevAt = r.lastAt || 0;
+        const raw = prevAt ? (nowMs - prevAt) / 1000 : 0.09;
+        r.gap = Math.min(0.30, Math.max(0.05, raw));
+        r.lastAt = nowMs;
+        // start from the body as it is drawn right now, not from the last target:
+        // a packet that arrives mid-slide blends back instead of teleporting
+        const cur = r.drawn || r.from;
+        // How long the slide takes is proportional to how far he has to move. A 5 cm
+        // step should take about one packet interval; a 10 m correction must not cross
+        // the map in 83 ms, which is what a fixed window did (2 m per frame at 60 fps).
+        const jump = Math.hypot(m.x - cur.x, m.z - cur.z);
+        r.slide = Math.min(0.35, Math.max(0.05, r.gap * (1 + jump / 0.9)));
+        r.from.x = cur.x; r.from.y = cur.y; r.from.z = cur.z; r.from.yaw = cur.yaw;
+        const dtp = Math.max(0.02, raw);
+        r.vx = (m.x - cur.x) / dtp;
+        r.vy = (m.y - cur.y) / dtp;
+        r.vz = (m.z - cur.z) / dtp;
         r.to.x = m.x; r.to.y = m.y; r.to.z = m.z; r.to.yaw = m.yaw;
         r.t = 0;
+    }
+
+    // The position stream runs on real time, not on frames. It used to be a dt
+    // accumulator inside the render loop, which meant a phone running at 15 fps
+    // could only ever send 15 packets a second however fast the game wanted them,
+    // and the other player stuttered exactly on the devices that needed it most.
+    _netStartSend() {
+        if (this._netSendTimer) return;
+        this._netSendTimer = setInterval(() => {
+            if (!this._netOn || this.paused) return;
+            try {
+                const p = this.player.getPosition();
+                this._netSay('p', { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +(this.mv ? this.mv.yaw : 0).toFixed(3) });
+            } catch (e) { }
+        }, 55);
+    }
+
+    _netStopSend() {
+        if (this._netSendTimer) { clearInterval(this._netSendTimer); this._netSendTimer = null; }
     }
 
     // A shot fired on this phone. Damage is decided by the ordinary target path:
@@ -2378,9 +2421,9 @@ export class Game extends Script {
         const x = m.at[0], y = m.at[1], z = m.at[2];
         const inside = x > p.x - 0.6 && x < p.x + 0.6 && z > p.z - 0.6 && z < p.z + 0.6 && y > p.y - 0.2 && y < p.y + 2.0;
         if (!inside) return;
-        // 4. and inside the range of the gun that claims it
-        const dist = Math.hypot(x - p.x, y - (p.y + 1.0), z - p.z);
-        if (dist > (m.range || 120)) return;
+        // No range clause: the box above is 1.2 m, so the point is already at most
+        // 1.2 m from the centre and every weapon reaches 22 m or more. It could never
+        // fire, and a check that never fires is not a check.
         this._netLastHit = now;
         this.takeDamage(m.dmg || 30, null);
         this._netSay('hp', { who: 'host', hp: this.health });
@@ -2450,25 +2493,22 @@ export class Game extends Script {
         if (!this._netOn) return;
         const net = window.DUST_NET;
         if (!net) return;
-        // what this phone sends: its own body, at 18 Hz
-        this._netTick = (this._netTick || 0) + dt;
-        if (this._netTick >= 1 / 18) {
-            this._netTick = 0;
-            const p = this.player.getPosition();
-            this._netSay('p', { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), yaw: +(this.mv ? this.mv.yaw : 0).toFixed(3) });
-        }
+        // the body goes out on its own real-time timer (_netStartSend), never on a frame
         // round trip, once a second, for the panel
         const now = performance.now();
         if (now - (this._netPingAt || 0) > 1000) { this._netPingAt = now; this._netSay('ping', { ts: now }); }
         // and the other phone's body, interpolated rather than snapped
         const r = this._remote;
         if (r && r.entity && r.entity.enabled) {
-            if (r.t < 1) r.t = Math.min(1, r.t + dt / 0.09);
+            if (r.t < 1) r.t = Math.min(1, r.t + dt / (r.slide || r.gap || 0.09));
             const k = r.t * r.t * (3 - 2 * r.t);   // smoothstep
-            const x = r.from.x + (r.to.x - r.from.x) * k;
-            const y = r.from.y + (r.to.y - r.from.y) * k;
-            const z = r.from.z + (r.to.z - r.from.z) * k;
+            let x = r.from.x + (r.to.x - r.from.x) * k;
+            let y = r.from.y + (r.to.y - r.from.y) * k;
+            let z = r.from.z + (r.to.z - r.from.z) * k;
             const yaw = r.from.yaw + (r.to.yaw - r.from.yaw) * k;
+            // A missing packet holds him exactly where he was. Freeze reads as a stall,
+            // which is honest; extrapolation walks him into walls and then snaps back.
+            r.drawn = { x, y, z, yaw };
             const dx = x - r.lastX, dz = z - r.lastZ;
             r.speed = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
             r.lastX = x; r.lastZ = z;
