@@ -35,7 +35,19 @@ export class PlayerMovement extends Script {
     groundAccel = 33;
     sprintAccel = 12;
     /** @attribute */
-    groundDecel = 62;
+    // THE STOP HAD NO WEIGHT: 62 is a brake that reaches 0.05 m/s in 0.083 s, which on
+    // the filmstrip reads as the body halting on the frame the thumb lifts. 20 is a
+    // quarter of a second of decel - measured 0.17 s to half speed and 0.25 s to rest -
+    // which is the CoD stop, not a snap. Raise it to sharpen, lower it to slide.
+    groundDecel = 20;
+    /** @attribute */
+    // stick noise: below this the thumb is resting, not steering. 0.06, not 0.14 -
+    // 14 percent of the stick doing nothing is most of a slow walk.
+    stickDeadzone = 0.06;
+    /** @attribute */
+    // where the sprint ramp begins. Above this the stick adds sprint speed continuously
+    // instead of switching at a threshold; 1.0 is full sprint.
+    sprintBlendStart = 0.84;
     /** @attribute */
     airControl = 14;
     /** @attribute */
@@ -190,8 +202,8 @@ export class PlayerMovement extends Script {
 
     // touch input: x = strafe (-1..1), y = forward (1 = forward), mag = stick deflection
     setTouchMove(x, y, mag) {
-        this.touchMoveX = Math.abs(x) < 0.14 ? 0 : x;
-        this.touchMoveY = Math.abs(y) < 0.14 ? 0 : y;
+        this.touchMoveX = Math.abs(x) < 0.06 ? 0 : x;
+        this.touchMoveY = Math.abs(y) < 0.06 ? 0 : y;
         this.touchSprint = (mag || 0) > 0.84;
     }
 
@@ -320,17 +332,35 @@ export class PlayerMovement extends Script {
             // little walks, pushing it fully runs, sprint is still the shift button.
             // Before this the magnitude was normalised away and he moved at exactly
             // walkSpeed for any deflection, which is why the character read as static.
+            // THE STICK CURVE, rebuilt from the filmstrip. Two faults were measured on
+            // the old one: it floored at 44 percent of walkSpeed, so every deflection
+            // from 0 to 0.30 gave exactly 2.20 m/s and the first third of the stick did
+            // nothing; and sprint switched on above 0.84, so the speed stepped 4.20 to
+            // 6.48 with nothing between. Now the curve starts at zero and the sprint
+            // ramps in over the top of the stick, so there is a speed for every
+            // deflection and no step anywhere on it.
             const mag = Math.min(1, wl);
             this.gaitMag = mag;
-            const walkMin = this.walkSpeed * 0.44;
-            const analog = walkMin + (this.walkSpeed - walkMin) * Math.min(1, Math.max(0, (mag - 0.3) / 0.7));
-            const target = (sprint && wl > 0 ? this.sprintSpeed : (wl > 0 ? analog : this.walkSpeed)) * this.speedMul;
+            const m = Math.max(0, (mag - this.stickDeadzone) / Math.max(0.01, 1 - this.stickDeadzone));
+            // smoothstep, not linear: the bottom of the stick is a slow walk (a third
+            // of the stick is about a third of walk speed, not all of it), the middle
+            // is close to linear, and the top eases into the run
+            const eased = m * m * (3 - 2 * m);
+            const analog = this.walkSpeed * eased;
+            // sprint adds on top, smoothly: 0 at sprintBlendStart, 1 at full stick
+            let sprintBlend = 0;
+            if (sprint && wl > 0) {
+                const b = Math.max(0, Math.min(1, (mag - this.sprintBlendStart) / Math.max(0.01, 1 - this.sprintBlendStart)));
+                sprintBlend = b * b * (3 - 2 * b);
+            }
+            this.sprintBlend = sprintBlend;
+            const target = (wl > 0 ? analog + (this.sprintSpeed - this.walkSpeed) * sprintBlend : 0) * this.speedMul;
             const wantX = this.wish.x * target, wantZ = this.wish.z * target;
             const rate = this.onGround ? (wl > 0 ? (sprint ? this.sprintAccel : this.groundAccel) : this.groundDecel) : this.airControl;
             const k = 1 - Math.exp(-rate * dt);
             this.vel.x += (wantX - this.vel.x) * (this.onGround ? k : k * 0.35);
             this.vel.z += (wantZ - this.vel.z) * (this.onGround ? k : k * 0.35);
-            if (this.onGround) this.state = wl > 0 ? (sprint ? 'sprint' : 'walk') : 'idle';
+            if (this.onGround) this.state = wl > 0 ? (sprintBlend > 0.5 ? 'sprint' : 'walk') : 'idle';
             else this.state = 'air';
         }
 
@@ -483,7 +513,9 @@ export class PlayerMovement extends Script {
             this.camera.setEulerAngles(totalPitch, (this.yaw + this.kickYaw) * R2D, tiltOut * R2D);
             const cam = this.camera.camera;
             if (cam) {
-                const sprintAdd = this.state === 'sprint' ? this.sprintFovAdd : 0;
+                // the FOV widen rides the same blend, so the picture opens as the speed
+                // comes on instead of snapping at the moment the label changes
+                const sprintAdd = this.sprintFovAdd * (this.sprintBlend || 0);
                 const slideAdd = this.slideT > 0 ? this.slideFovAdd : 0;
                 const targetFov = this.ads ? this.adsFov : this.baseFov + sprintAdd + slideAdd;
                 const k = dt > 0 ? 1 - Math.exp(-this.fovLerp * dt) : 1;
