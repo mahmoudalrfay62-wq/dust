@@ -41,6 +41,9 @@ const WALK_ARM_SWING_R = 8;    // degrees, the arm carrying the rifle
 // FLIGHT PHASE: the ground moves 0.43 m per step with both feet off the ground at 5 m/s
 // and 0.69 m at 6.9, which is what makes a run read as a run rather than a fast walk, and
 // it is also why the feet cannot skate: during flight nothing is planted to slide.
+// the bot's body radius for collision: under the player's 0.42 m, so a bot fits anywhere
+// he fits, and wide enough that it cannot overlap a wall by half its width
+const BOT_RADIUS = 0.35;
 const WALK_STRIDE_M = 1.85;
 const RUN_FLIGHT_M = 0.43;
 const WALK_BOB = 0.126;        // metres, 7 percent of a 1.8 m body
@@ -2771,12 +2774,23 @@ export class Game extends Script {
                 }
                 if (now > b.respawnAt) {
                     // come back away from him, so he never has one in his face
-                    let best = b.spot, bd = -1;
-                    for (const sp of b.spot.length ? [b.spot] : [b.spot]) { /* keep the spawn */ }
-                    const ang = Math.random() * Math.PI * 2;
-                    const dist = 16 + Math.random() * 8;
-                    best = [p.x + Math.cos(ang) * dist, p.z + Math.sin(ang) * dist];
-                    b.holder.setPosition(best[0], baseY, best[1]);
+                    // A RESPAWN POINT MUST BE CLEAR GROUND. This used to place the bot at
+                    // a random point 16-24 m away with no collision test at all: if that
+                    // landed inside a container the bot then slid out through the wall on
+                    // its next move, which is the "characters walk through walls" report,
+                    // repeated every time that bot died.
+                    let best = null;
+                    for (let k = 0; k < 12 && !best; k++) {
+                        const ang = Math.random() * Math.PI * 2;
+                        const dist = 16 + Math.random() * 8;
+                        const cx = p.x + Math.cos(ang) * dist, cz = p.z + Math.sin(ang) * dist;
+                        const ground = this.voxel ? this.voxel.floorAt(cx, baseY + 2.5, cz, 6) : baseY;
+                        if (!isFinite(ground)) continue;
+                        const clear = (ox, oz) => !(this.voxel && this.voxel.blocks(cx + ox, ground + 0.9, cz + oz, ground));
+                        if (clear(0, 0) && clear(BOT_RADIUS, 0) && clear(-BOT_RADIUS, 0) && clear(0, BOT_RADIUS) && clear(0, -BOT_RADIUS)) best = [cx, cz, ground];
+                    }
+                    if (!best) best = [b.spot[0], b.spot[1], baseY];
+                    b.holder.setPosition(best[0], best[2], best[1]);
                     t.hp = 100;
                     t.dead = false;
                     b.dying = undefined;
@@ -2801,7 +2815,23 @@ export class Game extends Script {
             // way out and ended up inside a container or out the far side of it. Every
             // branch goes through this now: try the step, and if it is solid, slide
             // along the wall with the two perpendicular steps before giving up.
-            const botBlocked = (x, z) => (this.voxel && this.voxel.blocks) ? this.voxel.blocks(x, baseY + 0.9, z, baseY) : false;
+            // THREE FIXES IN ONE TEST.
+            // (a) A BODY, NOT A POINT: one sample at the centre let a bot overlap a wall
+            // by half its width and slip through any gap narrower than its shoulders.
+            // Four samples at BOT_RADIUS around the centre now. 0.35 m is under the
+            // player's own 0.42 m, so anywhere he fits a bot fits.
+            // (b) THE BOT'S OWN HEIGHT, NOT ITS SPAWN HEIGHT: baseY was frozen when the
+            // bot spawned, so on raised ground the sample passed above a low wall and the
+            // bot walked through it. It tests from the feet it is standing on now.
+            const botBlocked = (x, z) => {
+                if (!this.voxel || !this.voxel.blocks) return false;
+                const feet = b.holder.getPosition().y;
+                const R = BOT_RADIUS;
+                return this.voxel.blocks(x + R, feet + 0.9, z, feet)
+                    || this.voxel.blocks(x - R, feet + 0.9, z, feet)
+                    || this.voxel.blocks(x, feet + 0.9, z + R, feet)
+                    || this.voxel.blocks(x, feet + 0.9, z - R, feet);
+            };
             const botMove = (nx, nz) => {
                 if (!botBlocked(nx, nz)) { b.holder.setPosition(nx, baseY, nz); return true; }
                 const sx = nx - hp.x, sz = nz - hp.z;
