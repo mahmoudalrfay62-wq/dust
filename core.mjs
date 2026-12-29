@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=246';
+import { Fx } from './fx.mjs?v=247';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient

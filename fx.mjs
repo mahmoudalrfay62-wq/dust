@@ -1,5 +1,5 @@
 import { Entity, Vec3, Color, ShaderMaterial, MeshInstance, createMesh, Texture, PIXELFORMAT_RGBA8, FILTER_LINEAR, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, BLEND_ADDITIVE, BLEND_NORMAL, PRIMITIVE_TRIANGLES, BoundingBox } from 'playcanvas';
-import { FX_B64 } from './fx-assets.mjs?v=246';
+import { FX_B64 } from './fx-assets.mjs?v=247';
 
 // Hit feedback: puffs on surfaces, a puff on a body, and holes that stay.
 //
@@ -238,7 +238,10 @@ export class Fx {
         // 1.9x linear puts the footprint and the density back where they were
         // 0.85 base for dust and soft: the density comes from the sheet's own alpha,
         // not from the quad. 1.33 put an 88 px cloud on his screen for one bullet.
-        s.size = (scale || 1) * (kind === 'blood' ? 0.55 : (kind === 'dust' || kind === 'soft' ? 0.85 : 0.7));
+        // 0.67 base: the sheet now blooms, so its mid-life core is 0.69 of the quad
+        // instead of a flat 0.55. 0.85 x 0.55/0.69 = 0.67 keeps the mid-life core at
+        // 0.68 m and the cloud at the 60 px ceiling while it expands at birth and death.
+        s.size = (scale || 1) * (kind === 'blood' ? 0.55 : (kind === 'dust' || kind === 'soft' ? 0.67 : 0.7));
         s.grow = kind === 'spark' ? 0.5 : 1.2;
         s.c.set(pos.x + normal.x * 0.04, pos.y + normal.y * 0.04, pos.z + normal.z * 0.04);
         const m = this.mats[kind];
