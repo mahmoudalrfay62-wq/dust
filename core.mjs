@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=247';
+import { Fx } from './fx.mjs?v=248';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -533,36 +533,54 @@ export class Game extends Script {
         return tex;
     }
 
-    _contactQuad() {
+    _contactDisc() {
         if (this._contactMesh) return this._contactMesh;
-        this._contactMesh = createMesh(this.app.graphicsDevice,
-            [-0.5, 0, -0.5, 0.5, 0, -0.5, 0.5, 0, 0.5, -0.5, 0, 0.5],
-            { uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3],
-              normals: [0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0] });
+        // A 20-sided disc with NO texture. The shadow used to carry a sprite in the
+        // opacity slot, and a material with useLighting false and black diffuse and
+        // emissive draws nothing at all once a texture is bound to it. The falloff
+        // is built out of concentric discs instead: no canvas, no alpha channel, no
+        // texture, nothing that can go transparent.
+        const SIDES = 20;
+        const pos = [0, 0, 0], nrm = [0, 1, 0], idx = [];
+        for (let i = 0; i <= SIDES; i++) {
+            const a = (i / SIDES) * Math.PI * 2;
+            pos.push(Math.cos(a) * 0.5, 0, Math.sin(a) * 0.5);
+            nrm.push(0, 1, 0);
+        }
+        for (let i = 1; i <= SIDES; i++) idx.push(0, i, i + 1);
+        this._contactMesh = createMesh(this.app.graphicsDevice, pos, { indices: idx, normals: nrm });
         return this._contactMesh;
     }
 
     _makeContact(size, sharedMat) {
-        const mat = sharedMat || new StandardMaterial();
-        if (!sharedMat) {
-        mat.useLighting = false;
-        mat.diffuse = new Color(0, 0, 0);
-        mat.emissive = new Color(0, 0, 0);
-        mat.opacityMap = this._contactTex();
-        mat.blendType = BLEND_NORMAL;
-        mat.depthWrite = false;
-        mat.cull = CULLFACE_NONE;
-        mat.opacity = 0.55;
-        mat.update();
-        }
         const e = new Entity('ContactShadow');
-        // One quad lying flat, not a box. The box's four side faces were drawing a
-        // thin dark line along each edge of the shadow, which read as a rectangle
-        // drawn in outline on the snow. A quad has no sides to draw.
-        e.addComponent('render', { meshInstances: [new MeshInstance(this._contactQuad(), mat)], castShadows: false, receiveShadows: false });
+        // eight concentric discs, each a little darker than the one outside it, so
+        // the darkness falls off toward the rim in steps small enough to read as a
+        // gradient. The outermost disc is the only one at the rim, so the edge step
+        // is 0.08 of black, not a filled shape.
+        const RAD = [1.0, 0.86, 0.72, 0.58, 0.44, 0.32, 0.22, 0.14];
+        const OP = 0.08;
+        const mats = [];
+        for (let i = 0; i < RAD.length; i++) {
+            const mat = new StandardMaterial();
+            mat.useLighting = false;
+            mat.diffuse = new Color(0, 0, 0);
+            mat.emissive = new Color(0, 0, 0);
+            mat.blendType = BLEND_NORMAL;
+            mat.depthWrite = false;
+            mat.cull = CULLFACE_NONE;
+            mat.opacity = OP;
+            mat.update();
+            const c = new Entity('ContactRing' + i);
+            c.addComponent('render', { meshInstances: [new MeshInstance(this._contactDisc(), mat)], castShadows: false, receiveShadows: false });
+            c.setLocalScale(RAD[i], 1, RAD[i]);
+            c.setLocalPosition(0, i * 0.0015, 0);
+            e.addChild(c);
+            mats.push({ mat, base: OP });
+        }
         e.setLocalScale(size, 1, size);
         this.world.addChild(e);
-        return { e, mat };
+        return { e, mats, mat: mats[0].mat };
     }
 
     setupContactShadows() {
@@ -587,7 +605,8 @@ export class Game extends Script {
                 const d = Math.hypot(camPos.x - p.x, camPos.z - p.z);
                 a = 0.55 * Math.max(0.15, Math.min(1, 1 - d / 45));
             }
-            slot.mat.opacity = a;
+            if (slot.mats) { for (const mm of slot.mats) mm.mat.opacity = mm.base * (a / 0.55); }
+            else slot.mat.opacity = a;
             slot.e.enabled = true;
         };
         // the prop quads are built the moment the map lands, before the voxel
