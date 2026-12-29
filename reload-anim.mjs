@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { pickViewmodelSkin } from './viewmodel-ik.mjs?v293';
-import { initClipPlayback } from './vm-clip.mjs?v294';
+import { initClipPlayback } from './vm-clip.mjs?v296';
 
 const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
 
@@ -32,9 +32,15 @@ function clipFor() {
     // OFF BY DEFAULT: what he sees is unchanged unless the flag is passed. The clip is
     // still being framed (the gun deforms because the weapon mesh shares the left arm's
     // bones), so it stays behind ?reloadclip=1 until that is solved.
+    // ON BY DEFAULT since v296. This is the reload he asked for - the model's own clip -
+    // and it is what the video showed him. The authored-pose reload that ran by default
+    // before is now behind ?reloadposes=1, kept for one day so the two can be compared,
+    // and ?reloadclip=0 is the explicit opt-out. Two reload systems on one arm is how
+    // this project got into trouble; the poses are on their way out.
     try {
         const q = new URLSearchParams(location.search);
-        if (q.get('reloadclip') !== '1') return null;
+        if (q.get('reloadposes') === '1') return null;
+        if (q.get('reloadclip') === '0') return null;
         window.__clipOwn = q.get('clipown') === '1';
     } catch (e) { return null; }
     try {
@@ -51,9 +57,55 @@ function clipFor() {
         try { g._magMesh = null; g._cantOn = false; } catch (e) { }
         CLIP = c;
         CLIP_TRIED = true;
-        try { console.log('RELOAD CLIP ' + JSON.stringify({ clip: c.clip, dur: +c.duration.toFixed(3), curves: c.curves, missing: c.missing, window: c.window.map(v => +v.toFixed(3)), windowLen: +c.windowLen.toFixed(3), scaleTo15: +(c.windowLen / 1.5).toFixed(3), fitRef: c.fit && c.fit.ref, fitD0: c.fit && c.fit.d0.map(v => +v.toFixed(6)), fitDrift: c.fit && +c.fit.drift.toFixed(6), fitRotDriftDeg: c.fit && +(c.fit.rotDrift || 0).toFixed(4), fitEndErr: c.fit && +(c.fit.endErr || 0).toFixed(6), chainLen: c.fit && c.fit.chainLen, aimP: c.fit && c.fit.aimP.map(v => +v.toFixed(4)), a0P: c.fit && c.fit.a0P.map(v => +v.toFixed(4)), a1P: c.fit && c.fit.a1P.map(v => +v.toFixed(4)), dqW: c.fit && +c.fit.dqW.toFixed(5) })); } catch (e) { }
+        try { console.log('RELOAD CLIP ' + JSON.stringify({ clip: c.clip, dur: +c.duration.toFixed(3), curves: c.curves, missing: c.missing, window: c.window.map(v => +v.toFixed(3)), windowLen: +c.windowLen.toFixed(3), scaleTo15: +(c.windowLen / 1.5).toFixed(3), fitRef: c.fit && c.fit.ref, fitD0: c.fit && c.fit.d0.map(v => +v.toFixed(6)), fitDrift: c.fit && +c.fit.drift.toFixed(6), fitRotDriftDeg: c.fit && +(c.fit.rotDrift || 0).toFixed(4), fitEndErr: c.fit && +(c.fit.endErr || 0).toFixed(6), chainLen: c.fit && c.fit.chainLen, aimP: c.fit && c.fit.aimP.map(v => +v.toFixed(4)), a0P: c.fit && c.fit.a0P.map(v => +v.toFixed(4)), a1P: c.fit && c.fit.a1P.map(v => +v.toFixed(4)), dqW: c.fit && +c.fit.dqW.toFixed(5), cantBefore: c.cant && +c.cant.before.toFixed(4), cantAfter: c.cant && +c.cant.after.toFixed(4), cantPeak: c.cant && +c.cant.tPeak.toFixed(3) })); } catch (e) { }
         return CLIP;
     } catch (e) { try { console.log('RELOAD CLIP FAIL ' + (e && e.stack ? String(e.stack).slice(0,700) : String(e))); } catch (e2) { } return null; }
+}
+
+// THE EMPTY RELOAD IS A DIFFERENT CLIP, not a different pose set. Measured on the
+// model's own tracks: /3 (4.042 s, 81 curves, 49 bones) moves the magazine but never
+// touches j_charging_handle_0152 or j_bolt_0151 - that is the tactical reload. /4
+// (4.417 s, 106 curves, 63 bones) moves the mag AND the bolt (2.07 model units), the
+// charging handle (1.39) and the bolt release (0.15) - that is the empty reload.
+// Behind its own flag so the live tactical path is untouched: ?reloadclipempty=1.
+let CLIP_E = null;
+let CLIP_E_TRIED = false;
+function clipForEmpty() {
+    if (CLIP_E || CLIP_E_TRIED) return CLIP_E;
+    try {
+        const q = new URLSearchParams(location.search);
+        // the empty reload keeps its own flag until the tactical one has been accepted
+        if (q.get('reloadclipempty') !== '1') { CLIP_E_TRIED = true; return null; }
+        if (q.get('reloadposes') === '1' || q.get('reloadclip') === '0') { CLIP_E_TRIED = true; return null; }
+    } catch (e) { return null; }
+    try {
+        const g = window.DUST && window.DUST.game;
+        if (!g) return null;
+        const skin = pickViewmodelSkin(g.app, 5);
+        if (!skin) return null;
+        const c = initClipPlayback(g.app, skin, { clip: 4 });
+        if (!c) { CLIP_E_TRIED = true; return null; }
+        try { g._magMesh = null; g._cantOn = false; } catch (e) { }
+        CLIP_E = c;
+        CLIP_E_TRIED = true;
+        try { console.log('RELOAD CLIP EMPTY ' + JSON.stringify({ clip: c.clip, dur: +c.duration.toFixed(3), curves: c.curves, missing: c.missing, window: c.window.map(function (v) { return +v.toFixed(3); }), windowLen: +c.windowLen.toFixed(3), scaleTo15: +(c.windowLen / 1.5).toFixed(3) })); } catch (e) { }
+        return CLIP_E;
+    } catch (e) { CLIP_E_TRIED = true; try { console.log('RELOAD CLIP EMPTY FAIL ' + (e && e.stack ? String(e.stack).slice(0, 500) : String(e))); } catch (e2) { } return null; }
+}
+
+// KNOWN, MEASURED, NOT A BUG IN THE CLIP: on the empty reload the bolt j_bolt_0151 is
+// 0.050 m off rest at the end of the gesture. The clip's moving window ends at 3.809 s
+// of its 4.417 s, so the tail that would bring the bolt home is never played. If anyone
+// ever sees the bolt not returning, that is the cause: a window-edge fix, not a pose fix.
+// (Charging handle and magazine both return exactly; the weapon root never moves.)
+//
+// which clip this reload should play
+function clipActive() {
+    try {
+        const g = window.DUST && window.DUST.game;
+        if (g && g.wp && g.wp.reloadEmpty) { const e = clipForEmpty(); if (e) return e; }
+    } catch (e) { }
+    return clipFor();
 }
 
 function slerpQ(Q, a, b, t) {
@@ -213,7 +265,7 @@ function slowU(u) {
 
 export function poseAt(poses, u, Q, beats) {
     u = slowU(u);
-    const clip = clipFor();
+    const clip = clipActive();
     if (clip) {
         const g = window.DUST && window.DUST.game;
         try { if (g) g._cantOn = false; } catch (e) { }
@@ -240,13 +292,13 @@ export function poseAt(poses, u, Q, beats) {
                 // 0.635 m off rest at u=0, where additive playback is identity). Re-apply
                 // the clip on 'prerender', which fires after every update handler and
                 // before the draw, so the clip has the last word on the arm.
-                window.__clipU = u;
+                window.__clipU = u; window.__clipObj = clip;
                 if (!window.__clipHook) {
                     window.__clipHook = true;
                     try {
                         g.app.on('prerender', function () {
                             if (window.__clipU == null) return;
-                            try { clip.playU(window.__clipU); } catch (e) { }
+                            try { (window.__clipObj || clip).playU(window.__clipU); } catch (e) { }
                         });
                     } catch (e) { }
                 }

@@ -545,7 +545,9 @@ export class Weapon extends Script {
         const mz = this._muzzlePoint();
         const gv = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
         const inThird = !!(gv && gv.viewMode === 'third');
-        const s = 0.12 + Math.random() * 0.08;
+        // a tracer he can see was the point of the muzzle fix; the quad itself read faint
+        // against bright ground, so it is bigger and it keeps a little random size
+        const s = 0.22 + Math.random() * 0.12;
         const roll = Math.random() * 360;
         if (inThird && this.tpFlash) {
             this.tpFlash.setPosition(mz.x, mz.y, mz.z);

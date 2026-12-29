@@ -135,6 +135,10 @@ export function initClipPlayback(app, skin, opts) {
         const u = (t - t0) / Math.max(1e-4, t1 - t0);
         return Math.max(0, Math.min(1, Math.min(u / EASE_FRAC, (1 - u) / EASE_FRAC)));
     };
+    // cant state, declared before applyAt: the window scan calls applyAt before the
+    // solver has run, so these must exist (and stay empty) by then
+    let CANT = null, CANT_CHAIN = null, CANT_WCHAIN = null, CANT_CCAIN = null, CANT_AIM = null, CANT_PEAK = 0, CANT_BONE = null, CANT_REST = null;
+
     const applyAt = (t) => {
         const w = easeW(t);
         for (const c of plan) {
@@ -161,6 +165,40 @@ export function initClipPlayback(app, skin, opts) {
                 if (w < 1 && isArmBone(c.bone.name)) c.bone.setLocalPosition(new V(rp.x + dx * w, rp.y + dy * w, rp.z + dz * w));
                 else c.bone.setLocalPosition(new V(rp.x + dx, rp.y + dy, rp.z + dz));
             }
+        }
+        // THE CANT rides the magazine's own travel and is solved PER FRAME, analytically:
+        // swing the receiver about the bone that carries it (the RH attachment) so that
+        // the mag well points at the hand. The angle is the rotation that turns the
+        // mag-vector onto the wrist-vector about that origin - exact at every instant,
+        // not one angle fitted at one beat. No mag motion, no cant.
+        if (CANT_BONE && CANT_CHAIN && CANT_WCHAIN && CANT_CCAIN && CANT_PEAK > 1e-6) {
+            const mp = relTR(CANT_CHAIN).p;
+            const d = Math.hypot(mp.x - CANT_AIM.x, mp.y - CANT_AIM.y, mp.z - CANT_AIM.z) / CANT_PEAK;
+            const e = Math.min(1, Math.max(0, d));
+            const e2 = e * e * (3 - 2 * e);
+            if (e2 > 0.002) {
+                const wp = relTR(CANT_WCHAIN).p;
+                const cp = relTR(CANT_CCAIN).p;
+                const rx = mp.x - cp.x, ry = mp.y - cp.y, rz = mp.z - cp.z;
+                const wx = wp.x - cp.x, wy = wp.y - cp.y, wz = wp.z - cp.z;
+                const rl = Math.hypot(rx, ry, rz), wl = Math.hypot(wx, wy, wz);
+                if (rl > 1e-6 && wl > 1e-6) {
+                    const dot = Math.min(1, Math.max(-1, (rx * wx + ry * wy + rz * wz) / (rl * wl)));
+                    const ang = Math.acos(dot) * e2 * 180 / Math.PI;
+                    let ax = ry * wz - rz * wy, ay = rz * wx - rx * wz, az = rx * wy - ry * wx;
+                    const al = Math.hypot(ax, ay, az);
+                    if (al > 1e-6 && ang > 0.01) {
+                        ax /= al; ay /= al; az /= al;
+                        const Rc = relTR(CANT_CCAIN).q;
+                        const inv = new Q(Rc.x, Rc.y, Rc.z, Rc.w).invert();
+                        const av = new V(ax, ay, az);
+                        inv.transformVector(av, av);
+                        const q = new Q();
+                        q.setFromAxisAngle(av.normalize(), ang);
+                        CANT_BONE.setLocalRotation(new Q().mul2(CANT_REST, q));
+                    } else CANT_BONE.setLocalRotation(CANT_REST);
+                }
+            } else CANT_BONE.setLocalRotation(CANT_REST);
         }
     };
 
@@ -292,10 +330,63 @@ export function initClipPlayback(app, skin, opts) {
         }
     }
 
+    // THE WEAPON CANT, so the magazine comes to the hand instead of the hand reaching
+    // at empty space. Measured on the clip: at mid-reload the mag bone sits 0.283 m from
+    // the left wrist - the clip moves the mag out of the well but does not bring the well
+    // to the hand. The weapon is rigid, so the only way to close that gap is to swing the
+    // receiver toward the hand about the bone that carries it (the RH attachment, parent
+    // of tag_sling_0150). The best angle is SOLVED here rather than authored: a grid
+    // search over pitch and roll of the carrier, scored by the mag-to-wrist distance in
+    // the viewmodel group's own space, run once at the beat where the mag is furthest out.
+    let cant = null;
+    const carrier = byName['ValveBiped.Anim_Attachment_RH_0149'] || null;
+    const magBone = byName['j_mag1_0167'] || null;
+    const wristBone = byName['j_wrist_le_037'] || null;
+    if (grp && carrier && magBone && wristBone) {
+        const aimMag = relTR(chainTo(magBone, grp)).p;
+        const magChain = chainTo(magBone, grp);
+        const wristChain = chainTo(wristBone, grp);
+        if (magChain && wristChain) {
+            // the beat: where the mag is furthest from the well, sampled across the window
+            let tPeak = t0, best = -1;
+            for (let i = 0; i <= 40; i++) {
+                const t = t0 + (t1 - t0) * i / 40;
+                applyAt(t);
+                const mp = relTR(magChain).p;
+                const d = Math.hypot(mp.x - aimMag.x, mp.y - aimMag.y, mp.z - aimMag.z);
+                if (d > best) { best = d; tPeak = t; }
+            }
+            applyAt(tPeak);
+            const magP = relTR(magChain).p, wristP = relTR(wristChain).p;
+            const before = Math.hypot(magP.x - wristP.x, magP.y - wristP.y, magP.z - wristP.z);
+            const restCarrierQ = carrier.getLocalRotation().clone();
+            const axisQ = (ax, ay, az, deg) => {
+                const q = new Q(); q.setFromAxisAngle(new V(ax, ay, az).normalize(), deg); return q;
+            };
+            let bestQ = null, bestD = before;
+            for (let pitch = -50; pitch <= 50; pitch += 10) {
+                for (let roll = -50; roll <= 50; roll += 10) {
+                    const cand = new Q(); cand.mul2(axisQ(1, 0, 0, pitch), axisQ(0, 0, 1, roll));
+                    carrier.setLocalRotation(new Q().mul2(restCarrierQ, cand));
+                    const mp = relTR(magChain).p, wp2 = relTR(wristChain).p;
+                    const d = Math.hypot(mp.x - wp2.x, mp.y - wp2.y, mp.z - wp2.z);
+                    if (d < bestD) { bestD = d; bestQ = cand; }
+                }
+            }
+            carrier.setLocalRotation(restCarrierQ);
+            restore();
+            if (bestQ) cant = { q: bestQ, before: before, after: bestD, tPeak: tPeak };
+            CANT = cant; CANT_CHAIN = magChain; CANT_AIM = aimMag; CANT_PEAK = best;
+            CANT_BONE = carrier; CANT_REST = restCarrierQ;
+            CANT_WCHAIN = wristChain; CANT_CCAIN = chainTo(carrier, grp);
+        }
+    }
+
     state.ready = true;
     state.tried = true;
     return {
         fit: fit,
+        cant: cant,
         setOwnership: function (on, vmGroup) {
             if (!vmGroup) return;
             if (on) {
