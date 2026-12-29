@@ -2489,7 +2489,12 @@ export class Game extends Script {
         this.paused = false;
         this._menuOpen = false;
         if (this._bots && this._bots.length) {
-            for (const b of this._bots) { try { if (b.entity) b.entity.enabled = (this.mode !== 'practice'); } catch (e) { } }
+            // b.HOLDER, not b.entity: the bot object carries its holder entity under
+            // `holder` (the target object is the one with `entity`), so every write to
+            // b.entity.enabled was a silent no-op - practice never hid the bots and an
+            // exit never hid them either. Caught by asking the page what the holders
+            // actually had, not by reading the line.
+            for (const b of this._bots) { try { if (b.holder) b.holder.enabled = (this.mode !== 'practice'); } catch (e) { } }
         } else if (this._botsWanted !== false && this.mode !== 'practice') {
             this.spawnBots();
         }
@@ -2501,7 +2506,7 @@ export class Game extends Script {
         this._exited = true;
         this._matchStarted = false;
         this.paused = true;
-        for (const b of (this._bots || [])) { try { if (b.entity) b.entity.enabled = false; } catch (e) { } }
+        for (const b of (this._bots || [])) { try { if (b.holder) b.holder.enabled = false; } catch (e) { } }
         try { if (this.wp && this.wp.reloading) { this.wp.reloading = false; this.wp.reloadT = 0; } } catch (e) { }
         try { console.log('match exit'); } catch (e) { }
     }
@@ -4320,7 +4325,7 @@ export class Game extends Script {
             this._botsWarmed = true;
             try {
                 if (!this._bots) this.spawnBots();
-                for (const b of (this._bots || [])) { if (b.entity) b.entity.enabled = true; }
+                for (const b of (this._bots || [])) { if (b.holder) b.holder.enabled = true; }
                 this._warmBotsUntil = performance.now() + 1200;
                 console.log('bot warmup: drawing them once behind the loading screen');
             } catch (e) { console.warn('bot warmup skipped', e && e.message); }
@@ -4328,7 +4333,7 @@ export class Game extends Script {
         if (this._warmBotsUntil && performance.now() > this._warmBotsUntil) {
             this._warmBotsUntil = 0;
             const live = !!this._matchStarted && this.mode !== 'practice';
-            for (const b of (this._bots || [])) { try { if (b.entity) b.entity.enabled = live; } catch (e) { } }
+            for (const b of (this._bots || [])) { try { if (b.holder) b.holder.enabled = live; } catch (e) { } }
             console.log('bot warmup done, bots ' + (live ? 'live' : 'hidden'));
         }
         // the death turn: ease the yaw toward the killer for a third of a second.
