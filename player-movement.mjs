@@ -75,7 +75,7 @@ export class PlayerMovement extends Script {
     /** @attribute */
     // 0.18 s to settle: current Call of Duty measures about 150 ms to aim, and
     // 10 here was a 2009-era 300 ms
-    fovLerp = 17;
+    fovLerp = 25;   // about 120 ms to settle, eased, not a linear slide
     /** @attribute */
     mouseSensitivity = 0.0022;
     /** @attribute */

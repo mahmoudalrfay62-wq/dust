@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v=197';
+import { Sfx } from './sfx.mjs?v=198';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -42,9 +42,12 @@ export class Weapon extends Script {
     // Range is the distance the round keeps full damage; past it the damage falls
     // off to half at twice the range.
     WEAPONS = [
-        { id: 'M4', name: 'M4', damage: 34, rpm: 640, mag: 30, spread: 0.012, adsSpread: 0.0022, rp: 0.009, ry: 0.0035, reloadT: 1.10, swap: 0.55, range: 45 },
-        { id: 'AX50', name: 'AX-50', damage: 120, rpm: 55, mag: 5, spread: 0.030, adsSpread: 0.0009, rp: 0.028, ry: 0.008, reloadT: 2.20, swap: 0.85, range: 120 },
-        { id: 'G19', name: 'G19', damage: 26, rpm: 480, mag: 15, spread: 0.016, adsSpread: 0.0035, rp: 0.006, ry: 0.003, reloadT: 0.85, swap: 0.35, range: 22 }
+        // zoom is a fraction of his own field of view, not an absolute number, so the
+        // FOV setting keeps meaning the hip-fire field of view: 0.73 of 85 is 62 for
+        // the rifle, 0.53 of 85 is 45 for the sniper, 0.85 of 85 is 72 for the pistol
+        { id: 'M4', name: 'M4', damage: 34, rpm: 640, mag: 30, spread: 0.012, adsSpread: 0.0022, rp: 0.009, ry: 0.0035, reloadT: 1.10, swap: 0.55, range: 45, zoom: 0.73 },
+        { id: 'AX50', name: 'AX-50', damage: 120, rpm: 55, mag: 5, spread: 0.030, adsSpread: 0.0009, rp: 0.028, ry: 0.008, reloadT: 2.20, swap: 0.85, range: 120, zoom: 0.53 },
+        { id: 'G19', name: 'G19', damage: 26, rpm: 480, mag: 15, spread: 0.016, adsSpread: 0.0035, rp: 0.006, ry: 0.003, reloadT: 0.85, swap: 0.35, range: 22, zoom: 0.85 }
     ];
 
     // put a weapon in his hands: its numbers become the live ones and it comes up
@@ -71,7 +74,12 @@ export class Weapon extends Script {
         if (this._reloadTimer) { clearTimeout(this._reloadTimer); this._reloadTimer = null; }
         // ADS belongs to the gun he was holding. The new one comes up at the hip:
         // otherwise a swap, a death or a pause leaves him scoped into the next gun.
-        if (this.movement) this.movement.ads = false;
+        if (this.movement) {
+            this.movement.ads = false;
+            // and the zoom is this gun's: the sniper closes in far more than the SMG
+            const base = this.movement.baseFov || 78;
+            this.movement.adsFov = base * (w.zoom || 0.75);
+        }
         if (this.onWeaponChange) this.onWeaponChange(w);
     }
 

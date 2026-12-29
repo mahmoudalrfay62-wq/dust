@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=197';
+import { Fx } from './fx.mjs?v=198';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2591,7 +2591,12 @@ export class Game extends Script {
         if (!cam || !cam.camera) return;
         cam.camera.fov = Math.max(50, Math.min(100, Number(deg) || 72));
         // the movement script re-derives fov every frame from baseFov, so set both
-        if (this.mv) this.mv.baseFov = cam.camera.fov;
+        if (this.mv) {
+            this.mv.baseFov = cam.camera.fov;
+            // the ADS zoom is a fraction of his number, so it has to follow it
+            const w = this.wp && this.wp.WEAPONS ? this.wp.WEAPONS[this.wp.wi] : null;
+            this.mv.adsFov = this.mv.baseFov * ((w && w.zoom) || 0.75);
+        }
         if (cam.camera.calculateProjection) cam.camera.calculateProjection();
     }
 
