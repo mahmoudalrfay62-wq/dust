@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=244';
+import { Fx } from './fx.mjs?v=245';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -2265,7 +2265,22 @@ export class Game extends Script {
         if (el) {
             el.style.display = 'flex';
             const nm = el.querySelector('#hud-dead-by');
-            if (nm) nm.textContent = (this._lastHit && this._lastHit.name) ? ('KILLED BY ' + this._lastHit.name) : '';
+            if (nm) {
+                // same construction as the feed row: two isolated runs
+                const label = (this._lastHit && this._lastHit.name) || '';
+                nm.textContent = '';
+                if (label) {
+                    const a = document.createElement('span');
+                    a.textContent = 'KILLED BY';
+                    a.setAttribute('dir', 'ltr');
+                    a.style.cssText = 'display:inline-block;unicode-bidi:isolate;';
+                    const b2 = document.createElement('span');
+                    b2.textContent = label;
+                    b2.setAttribute('dir', 'auto');
+                    b2.style.cssText = 'display:inline-block;unicode-bidi:isolate;margin-left:4px;';
+                    nm.appendChild(a); nm.appendChild(b2);
+                }
+            }
         }
         // the weapon goes with him, the ammo with it; score, minimap and the
         // killfeed stay up, which is what CoD does
@@ -2871,7 +2886,19 @@ export class Game extends Script {
         const feed = this.hud && this.hud.feed;
         if (!feed) return;
         const row = document.createElement('div');
-        row.textContent = killer + '  killed  ' + victim;
+        // Two runs, not one text node. A single node lets the bidi algorithm reorder
+        // a mixed-script or space-terminated name inside the line, and then the
+        // painted order stops matching the layout. Each run carries its own
+        // direction and is isolated, so prefix-then-name is always what paints.
+        const pre = document.createElement('span');
+        pre.textContent = killer + '  killed';
+        pre.setAttribute('dir', 'ltr');
+        pre.style.cssText = 'display:inline-block;unicode-bidi:isolate;';
+        const who = document.createElement('span');
+        who.textContent = victim;
+        who.setAttribute('dir', 'auto');
+        who.style.cssText = 'display:inline-block;unicode-bidi:isolate;margin-left:4px;';
+        row.appendChild(pre); row.appendChild(who);
         // the map is snow white, so a bare white row disappears into it: give
         // every feed line its own dark plate the way the rest of the HUD needs
         row.style.cssText = 'display:block;width:max-content;margin-bottom:3px;opacity:1;background:rgba(10,14,20,.62);border:1px solid rgba(150,180,210,.35);' +
