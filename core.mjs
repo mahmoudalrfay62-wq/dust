@@ -879,12 +879,122 @@ export class Game extends Script {
             this.vmGroup.setLocalScale(sc, sc, sc);
             this.vmGroup.setLocalPosition(px, py, pz);
             this.viewmodelFit = { scale: sc, size: [mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]] };
+            this.aimViewmodel(entity);
             return true;
         };
         // mesh instances only carry a world AABB once a frame has rendered
         let tries = 0;
         const tick = () => { if (apply() || ++tries > 40) return; setTimeout(tick, 100); };
         setTimeout(tick, 120);
+    }
+
+    // -------------------------------------------------- viewmodel aim solve
+    // THE FRAME HE ACTUALLY SEES. The box fit above only sets a size and a rough
+    // position; on the live build that left the rifle low and to the right with the
+    // barrel climbing 14.5 degrees out of level, so the muzzle pointed up and away
+    // instead of receding toward the middle of the screen. This puts the barrel on a
+    // measured direction and the muzzle on a measured point, in the viewmodel camera's
+    // own space, and it measures after every write because this build's frame
+    // conventions are not the textbook ones.
+    aimViewmodel(entity) {
+        if (!this.vmCamera || !this.vmGroup) return;
+        const group = this.vmGroup;
+        const Quat = group.getRotation().constructor;
+        const Vec3 = group.getPosition().constructor;
+        const camSpace = (e) => {
+            const inv = this.vmCamera.getWorldTransform().clone().invert();
+            const t = e.getWorldTransform().getTranslation();
+            const v = new Vec3(t.x, t.y, t.z);
+            inv.transformPoint(v, v);
+            return v;
+        };
+        const tags = {};
+        const find = (n) => { if (/^tag_/.test(n.name)) tags[n.name] = n; n.children.forEach(find); };
+        find(group);
+        const muzzleE = tags['tag_flash_0153'];
+        if (!muzzleE) return;
+        // the rifle's body centre in camera space, from its own meshes
+        const box = () => {
+            const inv = this.vmCamera.getWorldTransform().clone().invert();
+            const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+            const walk = (n) => {
+                if (n.render && n.render.enabled) {
+                    for (const mi of n.render.meshInstances) {
+                        if (!/weapon/i.test((mi.material && mi.material.name) || '')) continue;
+                        const a = mi.aabb; if (!a) continue;
+                        for (let k = 0; k < 8; k++) {
+                            const v = new Vec3(a.center.x + ((k & 1) ? a.halfExtents.x : -a.halfExtents.x),
+                                               a.center.y + ((k & 2) ? a.halfExtents.y : -a.halfExtents.y),
+                                               a.center.z + ((k & 4) ? a.halfExtents.z : -a.halfExtents.z));
+                            inv.transformPoint(v, v);
+                            mn[0] = Math.min(mn[0], v.x); mx[0] = Math.max(mx[0], v.x);
+                            mn[1] = Math.min(mn[1], v.y); mx[1] = Math.max(mx[1], v.y);
+                            mn[2] = Math.min(mn[2], v.z); mx[2] = Math.max(mx[2], v.z);
+                        }
+                    }
+                }
+                n.children.forEach(walk);
+            };
+            walk(group);
+            return { mn, mx };
+        };
+        // the parent's world rotation, composed up the chain
+        const chainQ = () => {
+            const chain = []; let e = group.parent; while (e) { chain.push(e); e = e.parent; }
+            const q = new Quat(); q.set(0, 0, 0, 1);
+            for (let i = chain.length - 1; i >= 0; i--) q.mul(chain[i].getRotation());
+            return q;
+        };
+        // target: barrel a couple of degrees down, muzzle just right of and just below
+        // the centre of the screen, which is where a Call of Duty viewmodel points
+        const targetAxis = new Vec3(0.01, 0.10, -1); targetAxis.normalize();
+        const targetMuzzle = new Vec3(0.18, -0.20, -0.88);
+
+        for (let pass = 0; pass < 3; pass++) {
+            const b = box();
+            const c = new Vec3((b.mn[0] + b.mx[0]) / 2, (b.mn[1] + b.mx[1]) / 2, (b.mn[2] + b.mx[2]) / 2);
+            const m = camSpace(muzzleE);
+            const axis = new Vec3(m.x - c.x, m.y - c.y, m.z - c.z); axis.normalize();
+            const dot = Math.max(-1, Math.min(1, axis.dot(targetAxis)));
+            if (dot > 0.9995) break;
+            const cx = axis.y * targetAxis.z - axis.z * targetAxis.y;
+            const cy = axis.z * targetAxis.x - axis.x * targetAxis.z;
+            const cz = axis.x * targetAxis.y - axis.y * targetAxis.x;
+            const cl = Math.hypot(cx, cy, cz);
+            if (cl < 1e-6) break;
+            const q = new Quat();
+            q.setFromAxisAngle(new Vec3(cx / cl, cy / cl, cz / cl), Math.acos(dot) * 180 / Math.PI);
+            const P = chainQ();
+            const invP = new Quat(P.x, P.y, P.z, P.w).invert();
+            const lc = new Quat(); lc.mul2(invP, q); lc.mul2(lc, P);
+            const cur = group.getLocalRotation();
+            const nw = new Quat(); nw.mul2(lc, cur);
+            group.setLocalRotation(nw);
+            this.app.render();
+        }
+        // then put the muzzle on the target point
+        const m2 = camSpace(muzzleE);
+        const gp = group.getLocalPosition();
+        group.setLocalPosition(gp.x + (targetMuzzle.x - m2.x), gp.y + (targetMuzzle.y - m2.y), gp.z + (targetMuzzle.z - m2.z));
+        this.app.render();
+        // record what it actually measures, so a still can print it
+        const b2 = box();
+        const c2 = new Vec3((b2.mn[0] + b2.mx[0]) / 2, (b2.mn[1] + b2.mx[1]) / 2, (b2.mn[2] + b2.mx[2]) / 2);
+        const m3 = camSpace(muzzleE);
+        const a3 = new Vec3(m3.x - c2.x, m3.y - c2.y, m3.z - c2.z); a3.normalize();
+        const sight = tags['tag_sight_on_0199'], mag = tags['tag_mag_attach_0166'];
+        let upY = null;
+        if (sight && mag) {
+            const s3 = camSpace(sight), g3 = camSpace(mag);
+            const u = new Vec3(s3.x - g3.x, s3.y - g3.y, s3.z - g3.z); u.normalize();
+            upY = +u.y.toFixed(3);
+        }
+        this.viewmodelAim = {
+            barrel: [+a3.x.toFixed(3), +a3.y.toFixed(3), +a3.z.toFixed(3)],
+            pitchDeg: +(Math.asin(a3.y) * 180 / Math.PI).toFixed(1),
+            muzzle: [+m3.x.toFixed(3), +m3.y.toFixed(3), +m3.z.toFixed(3)],
+            upY: upY
+        };
     }
 
     // ----------------------------------------------------- reload magazine
