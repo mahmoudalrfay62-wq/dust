@@ -201,7 +201,6 @@ export class Game extends Script {
         // a probe handle for the numbers, only in the two modes that exist to be
         // measured: ?ragdoll=1 and ?diag=1
         if (this.ragdollOn || /[?&]diag=1/.test(location.search)) window.__dustGame = this;
-        this.colliders = [];
         this.solids = [];
         this.targets = [];
         this._nades = [];
@@ -275,7 +274,7 @@ export class Game extends Script {
             min: new Vec3(pos[0] - scale[0] / 2, pos[1] - scale[1] / 2, pos[2] - scale[2] / 2),
             max: new Vec3(pos[0] + scale[0] / 2, pos[1] + scale[1] / 2, pos[2] + scale[2] / 2)
         };
-        if (opts && opts.solid !== false) { this.solids.push(b); this.colliders.push(b); }
+        if (opts && opts.solid !== false) { this.solids.push(b); }
         return { entity: e, box: b };
     }
 
@@ -1981,114 +1980,8 @@ export class Game extends Script {
             'floor', floorY.toFixed(2), 'spawn', spawn.x.toFixed(1), spawn.z.toFixed(1));
     }
 
-    buildMapColliders(entity) {
-        const boxes = [];
-        const scale = new Vec3();
-        const center = new Vec3();
-        const renders = entity.findComponents('render');
-        for (let i = 0; i < renders.length; i++) {
-            const r = renders[i];
-            for (let m = 0; m < r.meshInstances.length; m++) {
-                const mi = r.meshInstances[m];
-                if (!mi || !mi.aabb) continue;
-                // mi.aabb is already in world space
-                const hx = mi.aabb.halfExtents.x;
-                const hy = mi.aabb.halfExtents.y;
-                const hz = mi.aabb.halfExtents.z;
-                center.copy(mi.aabb.center);
-                if (hy < 0.25 || (hx < 0.25 && hz < 0.25)) continue;      // railings, wires, clutter
-                boxes.push({
-                    min: new Vec3(center.x - hx, center.y - hy, center.z - hz),
-                    max: new Vec3(center.x + hx, center.y + hy, center.z + hz),
-                    vol: (hx * 2) * (hy * 2) * (hz * 2)
-                });
-            }
-        }
-        // overall bounds: floor height and the playable footprint
-        let minY = Infinity, maxY = -Infinity, minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-        for (const b of boxes) {
-            minX = Math.min(minX, b.min.x); maxX = Math.max(maxX, b.max.x);
-            minZ = Math.min(minZ, b.min.z); maxZ = Math.max(maxZ, b.max.z);
-            minY = Math.min(minY, b.min.y); maxY = Math.max(maxY, b.max.y);
-        }
-        if (!isFinite(minY)) { this.buildBlockout(); return; }
-
-        // the ground and the mountain ring are huge: anything spanning most of the map is scenery
-        const spanX = maxX - minX, spanZ = maxZ - minZ;
-        const kept = boxes.filter((b) => {
-            const sx = b.max.x - b.min.x, sz = b.max.z - b.min.z;
-            return !(sx > spanX * 0.8 && sz > spanZ * 0.8);
-        });
-        kept.sort((a, b) => b.vol - a.vol);
-        const cap = 240;
-        const use = kept.slice(0, cap);
-
-        this.solids.length = 0;
-        this.colliders.length = 0;
-        for (const b of use) {
-            this.solids.push(b);
-            this.colliders.push(b);
-        }
-
-        // the yard floor: the top of the largest flat slab near the middle of the map
-        const midX = (minX + maxX) / 2, midZ = (minZ + maxZ) / 2;
-        // floor = the top of the biggest slab that actually sits under the middle of
-        // the map, so we stand on the yard and not on a container roof
-        let floorY = 0, floorArea = 0;
-        let yard = null;
-        for (const b of boxes) {
-            const sx = b.max.x - b.min.x, sz = b.max.z - b.min.z;
-            const area = sx * sz;
-            if (area < 200) continue;
-            if (b.max.y < -8 || b.max.y > 8) continue;
-            if (sx > spanX * 0.7 && sz > spanZ * 0.7) continue;   // the terrain shell, not the yard
-            if (area > floorArea) { floorArea = area; floorY = b.max.y; yard = b; }
-        }
-        // an explicit floor/spawn in the slot always wins: every map is different
-        if (this.mapSlot.floorY !== undefined) floorY = this.mapSlot.floorY;
-        this.groundY = floorY;
-        this.spawnY = floorY + 0.05;
-        this.mapBounds = { minX, maxX, minZ, maxZ, minY, maxY };
-
-        // spawn on clear ground: walk a coarse grid from the middle of the map
-        const cx = yard ? (yard.min.x + yard.max.x) / 2 : (minX + maxX) / 2;
-        const cz = yard ? (yard.min.z + yard.max.z) / 2 : (minZ + maxZ) / 2;
-        let spawn = null;
-        const step = 3;
-        const free = (x, z) => {
-            const r = 2.2;
-            for (let i = 0; i < use.length; i++) {
-                const b = use[i];
-                if (b.max.y <= floorY + 0.4) continue;                 // walkable ground
-                if (b.min.y >= floorY + 1.9) continue;                 // overhead: catwalks, bridges
-                const dx = Math.max(b.min.x - x, 0, x - b.max.x);
-                const dz = Math.max(b.min.z - z, 0, z - b.max.z);
-                if (dx * dx + dz * dz < r * r) return false;
-            }
-            return true;
-        };
-        for (let ring = 0; ring < 24 && !spawn; ring++) {
-            for (let a = 0; a < 16 && !spawn; a++) {
-                const ang = (a / 16) * Math.PI * 2;
-                const x = cx + Math.cos(ang) * ring * step;
-                const z = cz + Math.sin(ang) * ring * step;
-                if (x < minX + 4 || x > maxX - 4 || z < minZ + 4 || z > maxZ - 4) continue;
-                if (yard && (x < yard.min.x + 3 || x > yard.max.x - 3 || z < yard.min.z + 3 || z > yard.max.z - 3)) continue;
-                if (free(x, z)) spawn = { x, z };
-            }
-        }
-        if (!spawn) spawn = { x: cx, z: cz };
-        if (this.mapSlot.spawn) spawn = { x: this.mapSlot.spawn[0], z: this.mapSlot.spawn[1] };
-
-        this.spawn = spawn;
-        this.player.setPosition(spawn.x, floorY + 0.05, spawn.z);
-        this.mv.setGroundY(floorY);
-        this.mv.vel.set(0, 0, 0);
-        this.placeTargets(spawn, floorY);
-
-        if (this.hud && this.hud.state) this.hud.state.textContent = 'map loaded';
-        console.log('map colliders', use.length, 'of', boxes.length, 'floor', minY.toFixed(2), 'spawn', spawn.x.toFixed(1), spawn.z.toFixed(1));
-    }
+    // buildMapColliders() was here. It filled an AABB list the player never read, and
+    // nothing called it once the map became a voxel grid. Removed with the list.
 
     placeTargets(spawn, floorY) {
         // a fan of plates down range from the spawn, on whatever clear ground is there
@@ -2241,7 +2134,6 @@ export class Game extends Script {
         player.addComponent('script');
         this.mv = player.script.create(PlayerMovement);
         this.mv.setCamera(camera);
-        this.mv.setColliders(this.colliders);
 
         this.viewMode = 'first';
         this.setView = (mode) => {
@@ -2477,7 +2369,12 @@ export class Game extends Script {
                     min: new Vec3(p[0] - sx / 2, p[1] - sy / 2, p[2] - sz / 2),
                     max: new Vec3(p[0] + sx / 2, p[1] + sy / 2, p[2] + sz / 2)
                 };
-                this.solids.push(b); this.colliders.push(b);
+                // PROPS COLLIDE THROUGH THE VOXEL GRID, NOT THROUGH AN AABB LIST. The
+                // old `this.colliders` list is gone: nothing ever created an entry for it,
+                // and the player's movement bypassed it on every frame because the voxel
+                // path returns first. A prop that needs collision has to be baked into
+                // map.vox (see assets/map.vox and the VoxelWorld class).
+                this.solids.push(b);   // solids are what the BULLETS raycast against
             } else if (kind === 'targets') {
                 for (const t of this.targets) {
                     if (t.entity.render) t.entity.render.enabled = false;
@@ -3212,7 +3109,7 @@ export class Game extends Script {
             // GAIT: 0 at a walk, 1 at a run. The stick's magnitude now sets the speed, so
             // the stride and the arm swing have to change with it or a slow walk reads as
             // the same animation played slower. Amplitudes grow with the gait; the cadence
-            // already comes from speed through WALK_RAD_PER_M.
+            // already comes from speed through the measured stride.
             // WALK AND RUN ARE TWO DIFFERENT POSES, not one pose scaled. The old blend
             // only reached full at 5.0 m/s, which the stick could not reach without the
             // sprint switch, so everything under the cliff read as the same walk played
@@ -3301,7 +3198,12 @@ export class Game extends Script {
             b.holder.setPosition(p0.x, baseY + Math.sin(t * 1.1) * 0.008, p0.z);
             return;
         }
-        w.phase += moved * WALK_RAD_PER_M;
+        // THE BOT'S PHASE COMES FROM THE GROUND TOO, and it was still pointing at a
+        // constant that no longer exists: this line threw on every frame a bot walked,
+        // so the bots slid with their legs frozen - which is the "the characters look
+        // like a picture" complaint, on the characters he actually watches. Same stride
+        // the player uses, so a bot's feet do not skate either.
+        w.phase += (Math.PI * 2) * moved / WALK_STRIDE_M;
         const s = Math.sin(w.phase);
         // measured on this rig: the thigh swings about its local Y and the knee
         // bends about its local Z. X is the twist axis and does nothing visible.

@@ -122,7 +122,6 @@ export class PlayerMovement extends Script {
         this.camera = this.camera || this.entity.findByName('Camera');
         this.vel = new Vec3();
         this.wish = new Vec3();
-        this.colliders = this.colliders || [];
         this.keys = {};
         this.yaw = 0;
         this.pitch = 0;
@@ -240,7 +239,6 @@ export class PlayerMovement extends Script {
         this.pitch = math.clamp(this.pitch - dy * scale, -1.45, 1.45);
     }
 
-    setColliders(list) { this.colliders = list; }
 
     // a one-shot camera shake: amp in degrees, dur in ms. PROPOSED values from the
     // movement spec for jump and landing; measured bob is separate and continuous.
@@ -447,7 +445,6 @@ export class PlayerMovement extends Script {
         if (next.y <= gy) { next.y = gy; this.vel.y = 0; if (!this.onGround) this.state = 'ground'; this.onGround = true; }
         else if (next.y > gy + 0.02) this.onGround = false;
 
-        this._resolve(next);
 
         const prev = this.entity.getPosition();
         this.entity.setPosition(next);
@@ -456,35 +453,9 @@ export class PlayerMovement extends Script {
         this._applyCamera(dt, strafing, fx);
     }
 
-    _resolve(p) {
-        const r = 0.36;
-        for (let i = 0; i < this.colliders.length; i++) {
-            const b = this.colliders[i];
-            if (p.y > b.max.y - 0.05) continue;
-            const cx = math.clamp(p.x, b.min.x, b.max.x);
-            const cz = math.clamp(p.z, b.min.z, b.max.z);
-            const dx = p.x - cx, dz = p.z - cz;
-            const d2 = dx * dx + dz * dz;
-            if (d2 > r * r) continue;
-            if (d2 > 1e-6) {
-                const d = Math.sqrt(d2);
-                p.x = cx + (dx / d) * r;
-                p.z = cz + (dz / d) * r;
-            } else {
-                // inside the box: push out on the shallowest axis, but never fling the
-                // player across a big building he was spawned inside
-                const spanX = b.max.x - b.min.x, spanZ = b.max.z - b.min.z;
-                if (Math.max(spanX, spanZ) > 4) continue;
-                const left = p.x - b.min.x, right = b.max.x - p.x;
-                const back = p.z - b.min.z, front = b.max.z - p.z;
-                const m = Math.min(left, right, back, front);
-                if (m === left) p.x = b.min.x - r;
-                else if (m === right) p.x = b.max.x + r;
-                else if (m === back) p.z = b.min.z - r;
-                else p.z = b.max.z + r;
-            }
-        }
-    }
+    // _resolve() was here: the AABB push-out pass. The player collides through the
+    // voxel grid only (see the voxel branch above), and this pass was unreachable
+    // whenever a voxel world was loaded, which is always. Removed with the list.
 
     _applyCamera(dt, strafing, strafeAxis) {
         const targetEye = this.slideT > 0 ? this.slideEyeHeight
