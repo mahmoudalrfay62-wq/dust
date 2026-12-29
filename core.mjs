@@ -843,6 +843,11 @@ export class Game extends Script {
             const walk = (n) => {
                 if (n.render && n.render.enabled) {
                     for (const mi of n.render.meshInstances) {
+                        // FIT ON THE RIFLE ALONE. The arms are part of the same prefab
+                        // and are now drawn, and an arm reaches much further than a
+                        // rifle: measuring them with it shrank the whole viewmodel and
+                        // pushed the gun to the bottom of the screen.
+                        if (!/weapon/i.test((mi.material && mi.material.name) || '')) continue;
                         const a = mi.aabb;
                         if (!a || !a.center || !a.halfExtents) continue;
                         for (let k = 0; k < 8; k++) {
@@ -1916,10 +1921,23 @@ export class Game extends Script {
                     // kneepad meshes hang off nodes with names that do not
                     // mention them, but every weapon mesh carries a
                     // weapon_vm_* material
+                    // THE ARMS ARE PART OF THE WEAPON, and they were being thrown away
+                    // with the junk. This rig ships the rifle, the shooter's two arms, a
+                    // glove and a kneepad from a different outfit in one prefab, all
+                    // skinned to the same bind pose - so the arms land on the grip by
+                    // themselves the moment they are allowed to draw. The old rule here
+                    // was "draw it if the material says weapon", which kept the gun and
+                    // deleted the hands: first person was a rifle floating with nothing
+                    // holding it, which is exactly what he kept pointing at.
+                    // The kneepad stays off: it is not his arm and drawing it reads as a
+                    // bug, not as a body.
+                    const KEEP = /weapon|viewmodel_arms|arm_skintone|crowfoot_glove/i;
+                    const DROP = /kneepad/i;
                     const strip = (e) => {
                         if (e.render) {
-                            const isGun = e.render.meshInstances.some((mi) => mi.material && /weapon/i.test(mi.material.name || ''));
-                            if (!isGun) e.render.enabled = false;
+                            const names = e.render.meshInstances.map((mi) => (mi.material && mi.material.name) || '');
+                            const keep = names.some((n) => KEEP.test(n)) && !names.some((n) => DROP.test(n));
+                            e.render.enabled = keep;
                         }
                         e.children.forEach(strip);
                     };
