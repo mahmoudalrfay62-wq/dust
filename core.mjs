@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=248';
+import { Fx } from './fx.mjs?v=249';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -190,9 +190,13 @@ export class Game extends Script {
 
         this.app.scene.ambientLight = new Color(0.34, 0.37, 0.42);
         this.app.scene.fog.type = 'linear';
-        this.app.scene.fog.color = new Color(200 / 255, 215 / 255, 228 / 255);
-        this.app.scene.fog.start = 120;
-        this.app.scene.fog.end = 420;
+        // The map is about 115 m across, so 120 to 420 meant nothing in it was ever
+        // fogged and the mountains at the back read as sharp as the wall beside you.
+        // 30 to 160 puts the far half of the compound in haze and makes the range
+        // recede, which is the difference between a place and a model on a table.
+        this.app.scene.fog.color = new Color(0.42, 0.45, 0.55);
+        this.app.scene.fog.start = 30;
+        this.app.scene.fog.end = 160;
 
         this.world = new Entity('World');
         this.app.root.addChild(this.world);
@@ -559,7 +563,7 @@ export class Game extends Script {
         // gradient. The outermost disc is the only one at the rim, so the edge step
         // is 0.08 of black, not a filled shape.
         const RAD = [1.0, 0.86, 0.72, 0.58, 0.44, 0.32, 0.22, 0.14];
-        const OP = 0.08;
+        const OP = 0.05;   // softer: eight steps of 0.05, about 0.34 of black at the centre
         const mats = [];
         for (let i = 0; i < RAD.length; i++) {
             const mat = new StandardMaterial();
@@ -585,7 +589,7 @@ export class Game extends Script {
 
     setupContactShadows() {
         if (this._contact) return;
-        this._contact = { bots: [], player: this._makeContact(0.9) };
+        this._contact = { bots: [], player: this._makeContact(1.8) };
     }
 
     updateContactShadows() {
@@ -623,7 +627,7 @@ export class Game extends Script {
         const bots = this._bots || [];
         for (let i = 0; i < bots.length; i++) {
             const b = bots[i];
-            if (!this._contact.bots[i]) this._contact.bots[i] = this._makeContact(0.6);
+            if (!this._contact.bots[i]) this._contact.bots[i] = this._makeContact(1.2);
             const holder = b && b.holder;
             const alive = holder && holder.enabled && !(b.target && b.target.dead) && !b.dying;
             if (!alive) { this._contact.bots[i].e.enabled = false; continue; }
