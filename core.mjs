@@ -1232,15 +1232,42 @@ export class Game extends Script {
         this._applyRenderScale();
     }
 
+    // A flipped framebuffer read after a resize is a known symptom on Android: the
+    // drawing buffer is recreated but the viewport is not re-set to match, and the
+    // read comes out mirrored. Everything that changes the size goes through here, in
+    // a fixed order, and only ever at a frame boundary - never inside a render.
     _applyRenderScale() {
+        this.requestResize();
+    }
+
+    requestResize() {
+        this._resizePending = true;
+    }
+
+    _resizeNow() {
         try {
             const dev = this.app.graphicsDevice;
+            if (!dev) return;
             dev.maxPixelRatio = Math.max(0.5, Math.min(1, this._resScale || 1));
             this.app.resizeCanvas();
+            // re-set the viewport explicitly on the fresh buffer, and on every camera
+            const w = dev.width, h = dev.height;
+            if (dev.setViewport) dev.setViewport(0, 0, w, h);
+            const cams = this.app.root.findComponents('camera');
+            for (let i = 0; i < cams.length; i++) {
+                const c = cams[i];
+                if (c && c.camera) { c.camera.aspectRatio = (h ? w / h : 1); }
+                if (c && c.entity && c.entity.camera && c.entity.camera.rect) {
+                    c.entity.camera.rect = new (c.entity.camera.rect.constructor)(0, 0, 1, 1);
+                }
+            }
         } catch (e) { }
     }
 
     _autoRenderScale() {
+        // OFF BY DEFAULT while the flip is hunted: a stable frame rate is worth less
+        // than a screen that does not turn over. ?autores=1 brings it back.
+        if (!/[?&]autores=1/.test(location.search)) return;
         if (this._resMode !== 'auto' || this.paused) return;
         const now = performance.now();
         if (this._resLast) { this._resFt.push(now - this._resLast); if (this._resFt.length > 60) this._resFt.shift(); }
@@ -2792,6 +2819,9 @@ export class Game extends Script {
                 this.mv.kickYaw = 0;
                 this.mv.kickVel = 0;
                 this.mv.kickYawVel = 0;
+                // and the camera's own euler, written outright: a stored angle that is
+                // already under the clamp would never trip it again
+                try { this.mv.camera.setEulerAngles(0, (this.mv.yaw || 0) * 180 / Math.PI, 0); } catch (e) { }
                 this.mv.tiltLerp = this._fall.tiltLerp;
                 this.mv.standEyeHeight = this._fall.eye;
                 this.mv.eye = this._fall.eyeNow;
@@ -3566,10 +3596,15 @@ export class Game extends Script {
             const ce = this.mv.camera.getEulerAngles();
             const rig = this.mv.camera.parent;
             const re2 = (rig && rig !== this.mv.entity) ? rig.getEulerAngles() : { x: 0, y: 0, z: 0 };
-            el.textContent = 'v259 cam ' + ce.x.toFixed(1) + '/' + ce.y.toFixed(1) + '/' + ce.z.toFixed(1)
+            const up = this.mv.camera.up ? this.mv.camera.up : null;
+            const upY = up ? up.y.toFixed(3) : '?';
+            const dev = this.app.graphicsDevice;
+            el.textContent = 'v260 cam ' + ce.x.toFixed(1) + '/' + ce.y.toFixed(1) + '/' + ce.z.toFixed(1) + ' up.y ' + upY
+                + ' dev ' + (dev ? dev.width + 'x' + dev.height : '?') + ' win ' + window.innerWidth + 'x' + window.innerHeight
                 + ' rig ' + re2.x.toFixed(1) + '/' + re2.y.toFixed(1) + '/' + re2.z.toFixed(1)
                 + ' pitch ' + (this.mv.pitch * 180 / Math.PI).toFixed(1) + ' tilt ' + (this.mv.tilt * 180 / Math.PI).toFixed(1);
         }
+        if (this._resizePending) { this._resizePending = false; this._resizeNow(); }
         this._autoRenderScale();
         const nowMs = performance.now();
         if (this._dead && this._fall && this.mv) {

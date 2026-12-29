@@ -443,8 +443,11 @@ export class PlayerMovement extends Script {
             // the world-euler write replaces the rig's own rotation, so carry the
             // rig's tilt (the third-person -6 deg down angle) across by hand; it is
             // 0 in first person, which leaves that path exactly as it was
+            // The rig carries its own pitch in third person (-6) and the camera is its
+            // child, so adding the rig's angle here applied it TWICE and left the
+            // camera at -12. The camera now writes only its own share.
             const rig = this.camera.parent;
-            const rigPitch = (rig && rig !== this.entity) ? rig.getEulerAngles().x : 0;
+            const rigPitch = 0;
             // THE FINAL PITCH AND ROLL ARE BOUNDED HERE, at the one place the camera
             // is turned. Every term feeding them is already clamped or lerped, but the
             // view has been flipping upside down mid-match, and a view that passes
