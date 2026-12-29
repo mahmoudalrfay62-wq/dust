@@ -5,7 +5,7 @@ import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
 import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v291';
-import { buildReloadPoses, poseAt } from './reload-anim.mjs?v299';
+import { buildReloadPoses, poseAt } from './reload-anim.mjs?v300';
 import { Fx } from './fx.mjs?v=251';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 import { DeathRagdoll } from './ragdoll-bots.mjs?v=2';
@@ -1129,6 +1129,13 @@ export class Game extends Script {
         try { console.log('RELOAD POSES ' + JSON.stringify({ mag: this._reloadMagWorld, report: this._reloadReport })); } catch (e) { }
     }
 
+    reloadArmToRest() {
+        const a = this._reloadArm;
+        if (!a || !this._reloadRest) return;
+        a.shoulder.setLocalRotation(this._reloadRest.shoulder);
+        a.elbow.setLocalRotation(this._reloadRest.elbow);
+    }
+
     updateReloadHand() {
         if (!this._reloadArm) return;
         if (!this._reloadPoses) this.buildReloadPosesNow();
@@ -1145,6 +1152,7 @@ export class Game extends Script {
         if (this._reloadFreeze != null) {
             const Qf = this._reloadArm.shoulder.getRotation().constructor;
             const pf = poseAt(this._reloadPoses, this._reloadFreeze, Qf);
+            if (pf && pf.clip) { this.reloadArmToRest(); this._reloadOut = false; return; }
             this._reloadArm.shoulder.setRotation(pf.shoulder);
             this._reloadArm.elbow.setRotation(pf.elbow);
             this._reloadOut = false;
@@ -1155,8 +1163,10 @@ export class Game extends Script {
             const u = Math.min(1, Math.max(0, (performance.now() - (wp.reloadStart || 0)) / dur));
             const Q = this._reloadArm.shoulder.getRotation().constructor;
             const p = poseAt(this._reloadPoses, u, Q);
-            this._reloadArm.shoulder.setRotation(p.shoulder);
-            this._reloadArm.elbow.setRotation(p.elbow);
+            // THE CLIP OWNS THE WEAPON, NOT THE ARM. When it drives, the arm is left at
+            // rest and rides the group transform - no procedural pose is applied at all.
+            if (p && p.clip) this.reloadArmToRest();
+            else { this._reloadArm.shoulder.setRotation(p.shoulder); this._reloadArm.elbow.setRotation(p.elbow); }
             // THE CANT IS DRIVEN BY THE RELOAD EVENT, NOT BY A DEMO CLOCK. An audit of
             // v289 found startReloadCant/endReloadCant had zero call sites: a real
             // reload moved the glove, the mag and the weapon 0.000 m and only the ammo

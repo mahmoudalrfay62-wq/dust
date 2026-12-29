@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { pickViewmodelSkin } from './viewmodel-ik.mjs?v293';
-import { initClipPlayback } from './vm-clip.mjs?v299';
+import { initClipPlayback } from './vm-clip.mjs?v300';
 
 const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
 
@@ -307,14 +307,14 @@ export function poseAt(poses, u, Q, beats) {
             window.__clipU = null;
             try { if (g && g.vmGroup) clip.setOwnership(false, g.vmGroup); } catch (e2) { }
         }
-        const arm = g && g._reloadArm;
-        if (arm) {
-            const out = { shoulder: arm.shoulder.getLocalRotation().clone(), elbow: arm.elbow.getLocalRotation().clone() };
-            if (u >= 0.999) clip.restore();
-            return out;
-        }
-        clip.restore();
-        return null;
+        // THE ARM IS NOT OURS WHEN THE CLIP DRIVES. Measured: this clip's curves animate
+        // weapon bones only - not one arm bone - so every bit of left-arm motion in the
+        // clip path was our own solver running on the same frame as the clip. Two systems
+        // on one frame is what flickered the hand away and folded the elbow over. The clip
+        // path now returns { clip: true } and the caller leaves the arm at rest, travelling
+        // with the weapon, exactly as it sits when the gun is idle.
+        if (u >= 0.999) clip.restore();
+        return { clip: true };
     }
     const BEATS = beatsFor(beats);
     const x = Math.max(0, Math.min(1, u));
