@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=214';
+import { Fx } from './fx.mjs?v=215';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2269,9 +2269,14 @@ export class Game extends Script {
             if (!el) {
                 el = document.createElement('div');
                 el.id = 'dust-toast';
-                el.style.cssText = 'position:fixed;left:50%;top:54%;transform:translate(-50%,-50%);z-index:200;' +
+                // Below the death screen, never on it. At 54% the middle of the toast
+                // sat on the "respawning" line, so a drop while he was dead covered the
+                // one line that told him what was happening. Anchored to the bottom
+                // instead: under the respawn text at every phone height, and above the
+                // FIRE and stick discs.
+                el.style.cssText = 'position:fixed;left:50%;bottom:22%;transform:translateX(-50%);z-index:200;' +
                     'padding:12px 18px;border-radius:6px;background:rgba(8,12,16,.88);border:1px solid rgba(255,120,90,.55);' +
-                    'color:#ffd9cf;font:600 13px/1.5 ui-monospace,Menlo,monospace;text-align:center;max-width:78vw;';
+                    'color:#ffd9cf;font:600 13px/1.5 ui-monospace,Menlo,monospace;text-align:center;max-width:64vw;';
                 document.body.appendChild(el);
             }
             el.textContent = text;
