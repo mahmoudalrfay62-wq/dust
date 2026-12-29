@@ -946,9 +946,15 @@ export function initTouchControls(mv, wp, app) {
     // gesture. touch-action:none alone is not always enough there, so the layer
     // also refuses the default on the way in and on every move. Interactive
     // elements are left alone so their taps still become clicks.
-    const interactive = (el) => !!(el && el.closest && el.closest('button, input, [data-label], #view-toggle, #touch-toggle, #dust-gear'));
+    // The settings screen has to be exempt as a whole. Its switches are plain divs,
+    // so the blanket touchstart blocker cancelled the tap before the browser could
+    // turn it into a click: every switch in SET was dead on a real phone while a
+    // synthetic click in a test still worked. Sliders are inputs and were fine.
+    const interactive = (el) => !!(el && el.closest && el.closest('#dust-settings, button, input, [data-label], #view-toggle, #touch-toggle, #dust-gear'));
     const blockStart = (e) => { if (interactive(e.target)) return; if (e.cancelable) e.preventDefault(); };
-    const blockMove = (e) => { if (e.cancelable) e.preventDefault(); };
+    // the move blocker needs the same exemption as the start blocker: a tap with a
+    // pixel of jitter fires touchmove, and cancelling that kills the click too
+    const blockMove = (e) => { if (interactive(e.target)) return; if (e.cancelable) e.preventDefault(); };
     document.addEventListener('touchstart', blockStart, { passive: false, capture: true });
     document.addEventListener('touchmove', blockMove, { passive: false, capture: true });
     document.addEventListener('gesturestart', blockMove, { passive: false });
