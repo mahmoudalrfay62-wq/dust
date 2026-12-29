@@ -51,6 +51,10 @@ export class Net {
         pc.oniceconnectionstatechange = () => {
             if (pc.iceConnectionState === 'failed') this._set('failed', 'network path failed (strict NAT on one side, no relay available)');
         };
+        // the audio m-line exists from the start. Adding a track later would need a
+        // second offer/answer, and manual signalling has no renegotiation path, so
+        // the mic swaps its track into this transceiver instead.
+        try { this._audioTr = pc.addTransceiver('audio', { direction: 'sendrecv' }); } catch (e) { this._audioTr = null; }
         pc.ontrack = (e) => {
             try { if (this.onVoice) this.onVoice(e.streams[0]); } catch (err) { }
         };
@@ -148,15 +152,32 @@ export class Net {
         if (!on) {
             this.micOn = false;
             if (this._voiceTrack) { try { this._voiceTrack.stop(); } catch (e) { } this._voiceTrack = null; }
+            try { if (this._audioTr) await this._audioTr.sender.replaceTrack(null); } catch (e) { }
             return true;
         }
         if (!Net.micAvailable()) throw new Error('this browser will not give a web page the microphone');
         const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
         const track = stream.getAudioTracks()[0];
         this._voiceTrack = track;
-        this.pc.addTrack(track, stream);
+        // swap the track into the transceiver that was already negotiated
+        if (this._audioTr) { await this._audioTr.sender.replaceTrack(track); this._audioTr.direction = 'sendrecv'; }
+        else this.pc.addTrack(track, stream);
         this.micOn = true;
         return true;
+    }
+
+    // the audio the other phone is sending, taken from the receiver rather than
+    // waiting for an ontrack event (the transceiver is negotiated up front, so the
+    // event has usually already fired by the time anyone turns a mic on)
+    remoteAudio() {
+        if (!this.pc) return null;
+        try {
+            const rec = this.pc.getReceivers().find((r) => r.track && r.track.kind === 'audio');
+            if (!rec || !rec.track) return null;
+            if (this._remoteStream && this._remoteStream.getAudioTracks()[0] === rec.track) return this._remoteStream;
+            this._remoteStream = new MediaStream([rec.track]);
+            return this._remoteStream;
+        } catch (e) { return null; }
     }
 
     close() {

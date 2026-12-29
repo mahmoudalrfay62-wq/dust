@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v=202';
+import { Sfx } from './sfx.mjs?v=206';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -480,6 +480,9 @@ export class Weapon extends Script {
                 if (assisted.tg) { dir = bent; shot = assisted; }
             }
         }
+        // online: the host resolves every hit. This phone reports the shot (guest)
+        // or resolves it against the other body (host) and never both.
+        try { if (this.onShotFired) this.onShotFired(origin, dir); } catch (e) { }
         let bestT = shot.t, bestTarget = shot.tg;
         const hit = new Vec3(origin.x + dir.x * bestT, origin.y + dir.y * bestT, origin.z + dir.z * bestT);
         this.spawnTracer(hit);

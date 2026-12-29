@@ -1,4 +1,4 @@
-import { Net } from './net.mjs?v=202';
+import { Net } from './net.mjs?v=206';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -67,7 +67,7 @@ export function initOnline(game) {
           <textarea id="on-answer" readonly placeholder="the reply code appears here"></textarea>
           <div class="row"><button class="btn" id="on-copy-answer">COPY CODE</button></div>
         </div>
-        <div class="row mic"><button class="btn" id="on-mic">MIC OFF</button><span class="hint" id="on-mic-why"></span></div>
+        <div class="row mic"><button class="btn" id="on-mic">MIC OFF</button><button class="btn" id="on-mute">MUTE THEM</button><span class="hint" id="on-mic-why"></span></div>
         <div class="state" id="on-state">not connected</div>
         <div class="state" id="on-link-info">—</div>
         <div class="hint">Both phones need this page open at the same time. The invite link carries everything; nothing is sent to a server.</div>
@@ -159,6 +159,14 @@ export function initOnline(game) {
         const role = net.role === 'host' ? 'you are HOST (this phone owns the bots and the health)' : 'you are GUEST (the host owns the bots and the health)';
         info.textContent = role + ' · ' + rtt;
     }, 500);
+
+    // and the other phone, muted at our end
+    let muted = false;
+    $('on-mute').addEventListener('click', () => {
+        muted = !muted;
+        $('on-mute').textContent = muted ? 'THEM MUTED' : 'MUTE THEM';
+        try { if (game && game.setPeerMuted) game.setPeerMuted(muted); } catch (e) { }
+    });
 
     $('on-retry').addEventListener('click', () => { net.close(); setState('not connected', ''); });
     const close = () => { el.style.display = 'none'; if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };

@@ -4,7 +4,7 @@ import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from './touch.mjs';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
-import { Fx } from './fx.mjs?v=202';
+import { Fx } from './fx.mjs?v=206';
 import { applyDustSky } from './dust-sky.mjs?v=28';
 
 // One cadence for every pair of legs in the game. A full cycle is 2*pi radians of
@@ -2234,6 +2234,19 @@ export class Game extends Script {
         this._netRtt = null;
         this._netPingAt = 0;
         this._makeRemote();
+        this._guestHp = 100;
+        if (this.wp) this.wp.onShotFired = (o, d) => { try { this._netShotFired(o, d); } catch (e) { } };
+        // their voice arrives on the audio transceiver that was negotiated with the
+        // connection. Poll it for a few seconds after connect: the receiver's track
+        // only becomes live once the other side swaps a microphone into it.
+        net.onVoice = (stream) => { try { this._netVoice(stream); } catch (e) { } };
+        let tries = 0;
+        const grabVoice = () => {
+            if (!this._netOn) return;
+            try { const st = net.remoteAudio && net.remoteAudio(); if (st) this._netVoice(st); } catch (e) { }
+            if (++tries < 40) setTimeout(grabVoice, 1500);
+        };
+        setTimeout(grabVoice, 1200);
         this._netSay('hello', { name: net._name || '' });
         this._netPingAt = performance.now();
         this._netSay('ping', { ts: this._netPingAt });
@@ -2258,6 +2271,8 @@ export class Game extends Script {
         if (m.t === 'hello') { this._netPeer = m.name || this._netPeer; return; }
         if (m.t === 'p') { this._netRemoteState(m); return; }
         if (m.t === 'shot') { this._netRemoteShot(m); return; }
+        if (m.t === 'hp') { this._netHp(m); return; }
+        if (m.t === 'respawn') { this._guestHp = 100; return; }
     }
 
     // the other phone's body, driven by what it sends
@@ -2288,10 +2303,86 @@ export class Game extends Script {
         r.t = 0;
     }
 
+    // A shot fired on this phone. The guest only reports it; the host resolves it
+    // and owns both health values, so the two clients cannot disagree about a kill.
+    _netShotFired(o, d) {
+        if (!this._netOn) return;
+        const dmg = (this.wp && this.wp.damage) || 30;
+        if (!this._netIsHost) {
+            this._netSay('shot', { o: [+o.x.toFixed(2), +o.y.toFixed(2), +o.z.toFixed(2)], d: [+d.x.toFixed(3), +d.y.toFixed(3), +d.z.toFixed(3)], dmg });
+            return;
+        }
+        // host: does that ray hit the other phone's body?
+        const r = this._remote;
+        if (!r) return;
+        const t = this._rayBody(o, d, r.to);
+        if (t == null) return;
+        this._guestHp = Math.max(0, (this._guestHp == null ? 100 : this._guestHp) - dmg);
+        this._netSay('hp', { who: 'guest', hp: this._guestHp });
+    }
+
+    // a ray against a body standing at p: a 0.9 m wide, 1.85 m tall box
+    _rayBody(o, d, p) {
+        const half = 0.45, top = 1.85;
+        let tmin = 0, tmax = 200;
+        const lo = [p.x - half, p.y, p.z - half], hi = [p.x + half, p.y + top, p.z + half];
+        const oo = [o.x, o.y, o.z], dd = [d.x, d.y, d.z];
+        for (let i = 0; i < 3; i++) {
+            if (Math.abs(dd[i]) < 1e-6) { if (oo[i] < lo[i] || oo[i] > hi[i]) return null; continue; }
+            let t1 = (lo[i] - oo[i]) / dd[i], t2 = (hi[i] - oo[i]) / dd[i];
+            if (t1 > t2) { const s = t1; t1 = t2; t2 = s; }
+            tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2);
+            if (tmin > tmax) return null;
+        }
+        return tmin;
+    }
+
+    // the guest's shot arrives here: the host tests it against its own body
+    _netVoice(stream) {
+        if (!stream) return;
+        let el = this._voiceEl;
+        if (!el) {
+            el = document.createElement('audio');
+            el.id = 'dust-voice';
+            el.autoplay = true;
+            el.playsInline = true;
+            el.style.display = 'none';
+            document.body.appendChild(el);
+            this._voiceEl = el;
+        }
+        el.srcObject = stream;
+        el.muted = !!this._peerMuted;
+        try { el.play().catch(() => { }); } catch (e) { }
+    }
+
+    setPeerMuted(on) {
+        this._peerMuted = !!on;
+        if (this._voiceEl) this._voiceEl.muted = this._peerMuted;
+    }
+
+    _netHp(m) {
+        if (!m) return;
+        if (m.who === 'host') { this._peerHp = m.hp; return; }
+        if (m.who !== 'guest') return;
+        const hp = Math.max(0, Math.min(100, m.hp));
+        this.health = hp;
+        this.updateHud();
+        if (hp <= 0 && !this._dead) this.die();
+    }
+
     _netRemoteShot(m) {
-        // a muzzle flash and a report from the other phone's gun, no damage here:
-        // the host owns damage
+        // the other phone fired: the report, and if this phone is the host, the hit
+        // is resolved here against our own body
         try { if (this.sfx) this.sfx.burst({ dur: 0.16, gain: 0.4, f0: 2400, f1: 420, pow: 3.2 }); } catch (e) { }
+        if (!this._netIsHost || !m.o || !m.d) return;
+        const o = { x: m.o[0], y: m.o[1], z: m.o[2] };
+        const d = { x: m.d[0], y: m.d[1], z: m.d[2] };
+        const p = this.player.getPosition();
+        const t = this._rayBody(o, d, p);
+        if (t == null) return;
+        this.takeDamage(m.dmg || 30, null);
+        // the guest needs to see the host's health too, or the two screens disagree
+        this._netSay('hp', { who: 'host', hp: this.health });
     }
 
     _netUpdate(dt) {
