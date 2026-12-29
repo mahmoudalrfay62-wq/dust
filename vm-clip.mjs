@@ -338,6 +338,12 @@ export function initClipPlayback(app, skin, opts) {
     // frame strip - because the clip's own root chain carries a different orientation
     // from our aim solve.
     let fit = null;
+    // THE FIT RUNS WHEN ITS INPUTS EXIST, NOT ONLY AT INIT. On the live page the fit
+    // block never ran - fitRef, fitD0 and offW were all null in the served build's own
+    // log - so the group transform that places the clip's weapon on the approved framing
+    // was missing there while it worked in the harness. computeFit() runs at init and
+    // again the first time we are asked to play, if it did not run.
+    const computeFit = () => {
     // THE REFERENCE IS THE BONE THAT CARRIES THE WEAPON, not the weapon root. Measured:
     // tag_origin_04's transform relative to the group does not change at all under
     // absolute playback - which is why the fit kept reading zero - because the receiver is
@@ -412,6 +418,17 @@ export function initClipPlayback(app, skin, opts) {
                 t0: t0, t1: t1
             };
         }
+    }
+
+        return fit;
+    };
+    fit = computeFit();
+    if (!fit) {
+        try {
+            const g2 = window.DUST && window.DUST.game;
+            const rb2 = byName[refName] || byName['ValveBiped.Anim_Attachment_RH_0149'];
+            window.__fitMissing = !rb2 ? ('refBone:' + refName) : (!((opts && opts.vmGroup) || (g2 && g2.vmGroup)) ? 'vmGroup' : 'none');
+        } catch (e) { }
     }
 
     // THE WEAPON CANT, so the magazine comes to the hand instead of the hand reaching
@@ -513,6 +530,7 @@ export function initClipPlayback(app, skin, opts) {
             }
         },
         applyAbsolute: function (u) {
+            if (!fit) { fit = computeFit(); }
             const span = Math.max(1e-4, t1 - t0);
             const t = t0 + Math.max(0, Math.min(1, u)) * span;
             applyAbsoluteAt(t);

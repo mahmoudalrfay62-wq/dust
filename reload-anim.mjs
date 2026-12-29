@@ -17,7 +17,7 @@
 // ---------------------------------------------------------------------------
 
 import { pickViewmodelSkin } from './viewmodel-ik.mjs?v293';
-import { initClipPlayback } from './vm-clip.mjs?v297';
+import { initClipPlayback } from './vm-clip.mjs?v298';
 
 const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
 
@@ -48,7 +48,7 @@ function clipFor() {
         if (!g) return null;
         const skin = pickViewmodelSkin(g.app, 5);
         if (!skin) return null;
-        const c = initClipPlayback(g.app, skin, { clip: 3 });
+        const c = initClipPlayback(g.app, skin, { clip: (function(){ try { const v = new URLSearchParams(location.search).get('clipidx'); const n = v ? parseInt(v, 10) : 3; return isFinite(n) ? n : 3; } catch (e) { return 3; } })() });
         if (!c) return null;
         // ONE SYSTEM PER BONE. The procedural magazine drop and the reload cant both
         // fight the clip (the clip moves the mag's own bones and the whole weapon), so
