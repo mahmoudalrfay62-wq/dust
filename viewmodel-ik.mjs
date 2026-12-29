@@ -27,8 +27,15 @@ const L = {
     wrist: 'j_wrist_le_037'
 };
 
-export function pickViewmodelSkin(app, vmLayerId) {
+// THE SKIN MUST BE THE ONE ON SCREEN. Measured: this scene carries more than one rig
+// with the same bone names - a bot's weapon is built from the same model - and the old
+// first-match walk returned whichever came first in the tree. The fit then measured a
+// bone 20 m away from the camera and every number it produced was noise. When a group
+// is given, only a skin whose wrist really hangs under that group is acceptable.
+export function pickViewmodelSkin(app, vmLayerId, group) {
     let best = null;
+    let firstAny = null;
+    const under = (node, grp) => { let n = node; while (n) { if (n === grp) return true; n = n.parent; } return false; };
     const walk = (n) => {
         if (n.render && n.render.meshInstances) {
             for (const mi of n.render.meshInstances) {
@@ -39,12 +46,17 @@ export function pickViewmodelSkin(app, vmLayerId) {
                 const bones = mi.skinInstance.bones;
                 const w = bones.find((b) => b.name === L.wrist);
                 if (!w || !w.enabled) continue;
-                if (!best) best = { mi: mi, bones: bones };
+                if (!firstAny) firstAny = { mi: mi, bones: bones };
+                if (group) {
+                    if (!under(w, group)) continue;
+                    if (!best) best = { mi: mi, bones: bones, underGroup: true };
+                } else if (!best) best = { mi: mi, bones: bones, underGroup: null };
             }
         }
         for (const c of n.children || []) walk(c);
     };
     walk(app.root);
+    if (!best && group && firstAny) { firstAny.underGroup = false; return firstAny; }
     return best;
 }
 

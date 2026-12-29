@@ -374,6 +374,28 @@ export function initClipPlayback(app, skin, opts) {
         }
         return { p: new V(px, py, pz), q: q };
     };
+    // THE REFERENCE BONE MUST BELONG TO THE GUN ON SCREEN. This scene carries more than
+    // one rig with these bone names, so a bone found by name can be a bot's weapon 20 m
+    // away; a fit measured against it is noise, and a silent null fit is how that went
+    // unnoticed for two runs. Refuse loudly instead of measuring a stranger.
+    if (!refBone || !grp || !chainTo(refBone, grp)) {
+        try {
+            const anc = [];
+            let n = refBone;
+            for (let i = 0; i < 18 && n; i++) { anc.push(n.name || '?'); n = n.parent; }
+            const gp = grp ? grp.getPosition() : null;
+            const bp = refBone ? refBone.getPosition() : null;
+            window.__fitMissing = !refBone ? ('refBone:' + refName) : (!grp ? 'vmGroup' : 'refNotUnderGroup');
+            console.log('FIT REFUSE ' + JSON.stringify({
+                ref: refName, found: !!refBone, boneName: refBone && refBone.name,
+                boneWorld: bp && [+bp.x.toFixed(3), +bp.y.toFixed(3), +bp.z.toFixed(3)],
+                groupName: grp && grp.name,
+                groupWorld: gp && [+gp.x.toFixed(3), +gp.y.toFixed(3), +gp.z.toFixed(3)],
+                boneAncestors: anc, boneCount: Object.keys(byName).length
+            }));
+        } catch (e) { }
+        return null;
+    }
     if (refBone && grp) {
         const chain = chainTo(refBone, grp);
         if (chain && chain.length) {
