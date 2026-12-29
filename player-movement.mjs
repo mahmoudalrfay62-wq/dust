@@ -49,6 +49,14 @@ export class PlayerMovement extends Script {
     // instead of switching at a threshold; 1.0 is full sprint.
     sprintBlendStart = 0.84;
     /** @attribute */
+    // THE STEP THE MAP EXPECTS. The voxel grid is 0.5 m cells and the map's ledges and
+    // container lips are one cell tall, but the allowance was 0.45 - five centimetres
+    // short of the thing it had to climb. A player who dropped into a recessed pocket
+    // was then walled in by ledges he should have stepped straight onto: measured at
+    // (-24.2, 2.0, -16.9), 7 of 8 headings blocked, and 7 of 8 free once the allowance
+    // reached 0.5. 0.62 clears a whole cell with a margin.
+    stepUp = 0.62;
+    /** @attribute */
     airControl = 14;
     /** @attribute */
     jumpVelocity = 6.1;
@@ -191,10 +199,10 @@ export class PlayerMovement extends Script {
         const r = this.radius;
         const hs = [y + 0.18, y + 0.85, y + 1.55];
         for (let h = 0; h < hs.length; h++) {
-            if (vw.blocks(x, hs[h], z, y)) return true;
+            if (vw.blocks(x, hs[h], z, y, this.stepUp)) return true;
             for (let a = 0; a < 8; a++) {
                 const ang = (a * Math.PI) / 4;
-                if (vw.blocks(x + Math.cos(ang) * r, hs[h], z + Math.sin(ang) * r, y)) return true;
+                if (vw.blocks(x + Math.cos(ang) * r, hs[h], z + Math.sin(ang) * r, y, this.stepUp)) return true;
             }
         }
         return false;
@@ -372,8 +380,21 @@ export class PlayerMovement extends Script {
             // voxel path: axis-separated moves so he slides along walls instead of sticking
             let nx = pos.x + this.vel.x * dt;
             let nz = pos.z + this.vel.z * dt;
-            if (this.blocked(nx, pos.y, pos.z)) { nx = pos.x; this.vel.x *= 0.2; }
-            if (this.blocked(nx, pos.y, nz)) { nz = pos.z; this.vel.z *= 0.2; }
+            // STEP UP, don't stop dead. If the way is blocked, look for a floor within
+            // the allowance and climb onto it. Without this a one-cell ledge is a wall
+            // and a recessed pocket is a trap he cannot walk, back or jump out of.
+            const tryStep = (tx, tz) => {
+                if (!this.blocked(tx, pos.y, tz)) return 0;
+                const up = this.voxel.floorAt(tx, pos.y + this.stepUp + 0.15, tz, 5);
+                if (isFinite(up) && up > pos.y + 0.02 && up - pos.y <= this.stepUp && !this.blocked(tx, up + 0.05, tz)) return up - pos.y;
+                return 0;
+            };
+            const stepX = this.blocked(nx, pos.y, pos.z) ? tryStep(nx, pos.z) : 0;
+            if (this.blocked(nx, pos.y, pos.z) && !stepX) { nx = pos.x; this.vel.x *= 0.2; }
+            const stepZ = this.blocked(nx, pos.y, nz) ? tryStep(nx, nz) : 0;
+            if (this.blocked(nx, pos.y, nz) && !stepZ) { nz = pos.z; this.vel.z *= 0.2; }
+            const stepLift = Math.max(stepX, stepZ);
+            if (stepLift > 0) pos.y += stepLift;
 
             let ny = pos.y + this.vel.y * dt;
             const ground = this.voxel.floorAt(nx, pos.y + 0.6, nz, 4);
