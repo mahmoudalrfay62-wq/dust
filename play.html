@@ -186,12 +186,25 @@
 </head>
 <body>
 <div id="stage"><canvas id="c"></canvas>
+<div id="loading">
+  <div class="lwrap">
+    <div class="lword">DUST</div>
+    <div class="ltag">vertical slice</div>
+    <div class="lbar"><i id="lfill"></i></div>
+    <div class="lwhat" id="lwhat">LOADING</div>
+    <div class="lhint">the map streams in while you wait - the bar is real, not a timer</div>
+  </div>
+</div>
 <div id="boot">
   <div class="menu">
     <div class="title"><span class="dust">DUST</span><span class="tag">vertical slice</span></div>
     <div class="body">
       <div class="stack">
         <button class="item primary" id="m-play">Play</button>
+        <div class="modes" id="m-modes">
+          <button class="mode on" data-mode="dm">Deathmatch<small>bots on the yard</small></button>
+          <button class="mode" data-mode="practice">Practice<small>empty yard, learn the map</small></button>
+        </div>
         <button class="item" id="m-loadout"><span>Loadout</span><span class="val" id="m-loadout-val">M4</span></button>
         <button class="item" id="m-settings"><span>Settings</span></button>
         <button class="item" id="m-online" aria-disabled="true"><span>Online</span><span class="soon">coming soon</span></button>
@@ -214,9 +227,54 @@
     </div>
   </div>
 </div>
+<style>
+  /* the loading screen covers everything until the world exists */
+  #loading { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(120% 90% at 50% 20%, #2a1a16 0%, #120e12 55%, #0a0a0c 100%); color: #f3e6d6;
+    font-family: ui-sans-serif, system-ui, sans-serif; transition: opacity .35s ease; }
+  #loading.gone { opacity: 0; pointer-events: none; }
+  #loading .lwrap { width: min(460px, 78vw); text-align: center; }
+  #loading .lword { font-size: clamp(38px, 9vw, 64px); letter-spacing: .18em; font-weight: 800; color: #ff8a3d; }
+  #loading .ltag { font-size: 11px; letter-spacing: .3em; opacity: .55; margin-bottom: 22px; }
+  #loading .lbar { height: 4px; background: rgba(255,255,255,.10); border-radius: 3px; overflow: hidden; }
+  #loading .lbar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #b35a1e, #ff8a3d); transition: width .25s ease; }
+  #loading .lwhat { margin-top: 12px; font-size: 11px; letter-spacing: .22em; opacity: .8; }
+  #loading .lhint { margin-top: 6px; font-size: 10px; opacity: .4; }
+  /* mode select on the main screen */
+  #boot .modes { display: flex; gap: 8px; margin: 6px 0 2px; }
+  #boot .mode { flex: 1; text-align: left; padding: 8px 10px; border-radius: 8px; cursor: pointer;
+    background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.10); color: #e9e2d8;
+    font: 600 12px/1.25 ui-sans-serif, system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+  #boot .mode small { display: block; margin-top: 3px; font-size: 9px; font-weight: 400; letter-spacing: .02em;
+    text-transform: none; opacity: .55; }
+  #boot .mode.on { border-color: #ff8a3d; background: rgba(255,138,61,.14); box-shadow: inset 0 0 0 1px rgba(255,138,61,.35); }
+  /* in-game menu button and the pause card */
+  #menu-toggle { position: fixed; right: 12px; top: 96px; z-index: 40; padding: 7px 12px; border-radius: 8px;
+    background: rgba(8,12,16,.62); color: #f0e7db; border: 1px solid rgba(255,255,255,.16);
+    font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .14em; }
+  #pause { position: fixed; inset: 0; z-index: 55; display: none; align-items: center; justify-content: center;
+    background: rgba(6,8,10,.72); backdrop-filter: blur(3px); }
+  #pause.on { display: flex; }
+  #pause .pwrap { width: min(320px, 74vw); display: flex; flex-direction: column; gap: 8px; }
+  /* the main screen's .item styles are scoped to #boot, so the pause card needs its own */
+  #pause .item { display: block; width: 100%; padding: 11px 14px; border-radius: 8px; cursor: pointer;
+    background: rgba(20,24,28,.92); color: #efe6da; border: 1px solid rgba(255,255,255,.14);
+    font: 600 13px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .10em; text-transform: uppercase; }
+  #pause .item.primary { background: linear-gradient(180deg, #ff9440, #e2701f); color: #1a1208; border-color: #ffb066; }
+  #pause .ptitle { text-align: center; font: 800 22px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .24em;
+    color: #ff8a3d; margin-bottom: 10px; }
+</style>
 <div id="rotate"><div class="phone"></div><b>Turn your phone</b><div>the game plays in landscape</div></div>
 <div id="touch-toggle">TOUCH</div>
 <div id="view-toggle">VIEW 1ST</div>
+<div id="menu-toggle">MENU</div>
+<div id="pause">
+  <div class="pwrap">
+    <div class="ptitle">PAUSED</div>
+    <button class="item primary" id="p-resume">Resume</button>
+    <button class="item" id="p-exit">Exit to main screen</button>
+  </div>
+</div>
 
 <div id="load">LOADING</div>
 <div id="err"></div>
@@ -228,9 +286,9 @@
 import { initSettings } from './settings.mjs?v277';
 import { initOnline } from './online.mjs?v277';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v305';
-import { PlayerMovement } from './player-movement.mjs?v305';
-import { Weapon } from './gun.mjs?v305';
+import { Game } from './core.mjs?v306';
+import { PlayerMovement } from './player-movement.mjs?v306';
+import { Weapon } from './gun.mjs?v306';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -374,6 +432,7 @@ document.addEventListener('click', (e) => {
   // the front end's own buttons are destinations, not a "tap to play": clicking
   // LOADOUT or SETTINGS used to start the match on top of them
   if (e.target && e.target.closest && e.target.closest('#boot .item') && !e.target.closest('#m-play')) return;
+  startMatch(chosenMode);
   hide();
   goFullscreen();
   if (!touch && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
@@ -387,6 +446,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('touchend', (e) => {
   const t = e.target;
   if (t && t.closest && t.closest('#boot .item')) return;
+  startMatch(chosenMode);
   hide(); goFullscreen();
 }, true);
 
@@ -537,7 +597,61 @@ const stop = (el, fn) => {
   el.addEventListener('click', (e) => { e.stopPropagation(); fn(); syncMenu(); });
   el.addEventListener('touchend', (e) => { e.stopPropagation(); e.preventDefault(); fn(); syncMenu(); }, { passive: false });
 };
-stop(mPlay, () => { hide(); goFullscreen(); });
+// ---------------------------------------------------------------- front end flow
+// LOADING -> MAIN SCREEN (mode select) -> MATCH -> PAUSE -> back to the main screen.
+// Before this he sat in front of the lobby with no indicator and was dropped straight
+// into a round he could not leave.
+const loadingEl = document.getElementById('loading');
+const lfill = document.getElementById('lfill');
+const lwhat = document.getElementById('lwhat');
+let chosenMode = 'dm';
+const modes = Array.from(document.querySelectorAll('#boot .mode'));
+for (const b of modes) {
+  b.addEventListener('click', (e) => {
+    e.stopPropagation(); e.preventDefault();
+    chosenMode = b.getAttribute('data-mode') || 'dm';
+    for (const o of modes) o.classList.toggle('on', o === b);
+  });
+}
+const startMatch = (mode) => {
+  const g = window.DUST && window.DUST.game;
+  if (g && g.startMatch) { try { g.startMatch(mode); } catch (e) { console.warn('startMatch', e && e.message); } }
+};
+const pauseEl = document.getElementById('pause');
+const openPause = (on) => {
+  if (!pauseEl) return;
+  pauseEl.classList.toggle('on', !!on);
+  const g = window.DUST && window.DUST.game;
+  if (g) { try { g._menuOpen = !!on; } catch (e) { } }
+};
+const menuBtn = document.getElementById('menu-toggle');
+if (menuBtn) {
+  const tap = (e) => { e.stopPropagation(); e.preventDefault(); openPause(true); };
+  menuBtn.addEventListener('click', tap);
+  menuBtn.addEventListener('touchend', tap, { passive: false });
+}
+const pResume = document.getElementById('p-resume');
+const pExit = document.getElementById('p-exit');
+if (pResume) { const r = (e) => { e.stopPropagation(); e.preventDefault(); openPause(false); }; pResume.addEventListener('click', r); pResume.addEventListener('touchend', r, { passive: false }); }
+if (pExit) {
+  const x = (e) => {
+    e.stopPropagation(); e.preventDefault();
+    openPause(false);
+    const g = window.DUST && window.DUST.game;
+    if (g && g.exitToMenu) { try { g.exitToMenu(); } catch (err) { } }
+    const b2 = document.getElementById('boot');
+    if (b2) { b2.classList.remove('hidden'); b2.style.display = ''; }
+    if (loadingEl) loadingEl.classList.add('gone');
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (err) { }
+  };
+  pExit.addEventListener('click', x);
+  pExit.addEventListener('touchend', x, { passive: false });
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { const on = pauseEl && pauseEl.classList.contains('on'); openPause(!on); }
+});
+
+stop(mPlay, () => { startMatch(chosenMode); hide(); goFullscreen(); });
 stop(mView, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); });
 stop(mTouch, () => { const el = document.getElementById('touch-toggle'); if (el) el.click(); });
 // CONTROLS used to be wired to the touch toggle, which on a phone only enabled
@@ -554,9 +668,16 @@ const loadTick = setInterval(() => {
     // the map counts too: READY used to appear while the world was still being
     // built and the card sat there for another ten seconds looking stuck
     const ready = !!(game && game.character && game.viewmodelEntity && game.mapReady);
+    // the bar is the real asset count, and the last stretch is the world build, which
+    // is why it holds at 92 until the map reports ready instead of pretending to finish
+    const pct = ready ? 100 : Math.min(92, Math.round((done / total) * 92));
+    if (lfill) lfill.style.width = pct + '%';
+    if (lwhat) lwhat.textContent = ready ? 'READY' : ('LOADING ASSETS  ' + Math.round((done / total) * 100) + '%');
     if (ready) {
       loadEl.textContent = 'READY';
       clearInterval(loadTick);
+      // the loading screen hands over to the MAIN SCREEN, not to the match
+      setTimeout(() => { if (loadingEl) loadingEl.classList.add('gone'); }, 320);
       setTimeout(() => loadEl.classList.add('hide'), 500);
       return;
     }

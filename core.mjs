@@ -2436,7 +2436,9 @@ export class Game extends Script {
                 this.mountHeldWeapon();
                 // bots are the default: he opens one link and lands in a fight.
                 // ?bots=0 is the escape hatch that gives the clean range
-                if (!/[?&]bots=0/.test(location.search)) this.spawnBots();
+                // THE BOTS WAIT FOR THE MODE. He picks Deathmatch or Practice on the
+                // main screen, so nothing is spawned until startMatch says so.
+                this._botsWanted = !/[?&]bots=0/.test(location.search);
             } else if (kind === 'prop' && opts) {
                 const p = opts.position || [0, 0, 0];
                 const s = opts.scale || 1;
@@ -2463,6 +2465,30 @@ export class Game extends Script {
     // and a broken bot can never break the link that ships. Small on purpose:
     // they walk at him, stop, shoot with a hit chance, die to his hits and come
     // back. No navmesh, no cover, no squads.
+    // ------------------------------------------------------------ match lifecycle
+    // One place that starts a round and one that leaves it. Before this there was no
+    // way out of a match at all: no pause, no exit, and the front end was a card he
+    // tapped once on the way into a fight.
+    startMatch(mode) {
+        this.mode = mode || 'dm';
+        this.paused = false;
+        this._menuOpen = false;
+        if (this._bots && this._bots.length) {
+            for (const b of this._bots) { try { if (b.entity) b.entity.enabled = (this.mode !== 'practice'); } catch (e) { } }
+        } else if (this._botsWanted !== false && this.mode !== 'practice') {
+            this.spawnBots();
+        }
+        if (this.armBotsQuiet) this.armBotsQuiet();
+        try { console.log('match start ' + this.mode); } catch (e) { }
+    }
+
+    exitToMenu() {
+        this.paused = true;
+        for (const b of (this._bots || [])) { try { if (b.entity) b.entity.enabled = false; } catch (e) { } }
+        try { if (this.wp && this.wp.reloading) { this.wp.reloading = false; this.wp.reloadT = 0; } } catch (e) { }
+        try { console.log('match exit'); } catch (e) { }
+    }
+
     spawnBots() {
         if (this._bots || !this.character || !this.wp) return;
         this._bots = [];
