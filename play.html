@@ -312,11 +312,11 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v323';
+import { initOnline } from './online.mjs?v324';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v323';
-import { PlayerMovement } from './player-movement.mjs?v323';
-import { Weapon } from './gun.mjs?v323';
+import { Game } from './core.mjs?v324';
+import { PlayerMovement } from './player-movement.mjs?v324';
+import { Weapon } from './gun.mjs?v324';
 import { isTouchDevice } from './touch.mjs?v277';
 
 const errBox = document.getElementById('err');
@@ -519,9 +519,12 @@ document.addEventListener('click', (e) => {
   // PLAY HAS ITS OWN HANDLER (stop(mPlay)) and this listener was starting the match a
   // second time on the same tap: one press logged "match start dm" twice. PLAY is
   // skipped here for the start, and this listener keeps only the pointer lock.
-  const onPlay = !!(e.target && e.target.closest && e.target.closest('#m-play'));
-  if (e.target && e.target.closest && e.target.closest('#boot .item') && !onPlay) return;
-  if (!onPlay) { startMatch(chosenMode); hide(); }
+  // NOTHING BUT PLAY STARTS A MATCH. This listener used to start one on any press that was
+  // not on a panel, which meant the tap that dismissed the loading card dropped him straight
+  // into a match and he never saw the front end at all. The front end exists so he picks a
+  // mode and presses PLAY; every other press here is either a destination of its own or a
+  // press on the background, and neither is a reason to start a game.
+  if (e.target && e.target.closest && e.target.closest('#boot .item')) return;
   goFullscreen();
   if (!touch && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
     // rejected locks are expected without a real user gesture; swallow them so
@@ -529,15 +532,10 @@ document.addEventListener('click', (e) => {
     try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* ignore */ }
   }
 }, true);
-// a tap anywhere used to start the match, which meant tapping LOADOUT or SETTINGS
-// dropped him straight into a game. Only the background or PLAY starts now.
-document.addEventListener('touchend', (e) => {
-  const t = e.target;
-  if (t && t.closest && t.closest('#boot .item')) return;
-  if (t && t.closest && t.closest('#dust-online, #dust-settings, #pause')) return;
-  startMatch(chosenMode);
-  hide(); goFullscreen();
-}, true);
+// THE TOUCH VERSION OF THE SAME FAULT IS GONE. This started a match on every touchend that
+// was not on a panel - including the touch that dismissed the loading card, which is why a
+// phone went straight into a game while a desktop sat on the front end. PLAY is the only
+// way in, on both, and PLAY already asks for fullscreen and pointer lock itself.
 
 // V switches between the first-person weapon and the character behind him
 window.addEventListener('keydown', (e) => {
