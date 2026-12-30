@@ -72,3 +72,9 @@ instead of copying a 2.6 kB invite link between them. Source: https://peerjs.com
 (unpkg build of the `peerjs` npm package, version 1.5.4). The public broker it connects to is
 `0.peerjs.com`, a free shared service we do not own - which is why the old link/code exchange
 stays available behind "trouble connecting".
+
+## Tank model (WAR mode)
+- `tank.glb` - "Tank" by **Quaternius**, from Poly Pizza: https://poly.pizza/m/cW3zvvkMOM (part of the Animated Tank Pack, https://poly.pizza/bundle/Animated-Tank-Pack-0tfvbeAJkU)
+- Licence: **Public Domain (CC0)** - free for personal and commercial use, no attribution required; credited here anyway.
+- Used as the hull of the WAR-mode tanks, with its own `Tank_Turret` and `Tank_Gun` nodes so the turret turns and the barrel stays part of it. Two liveries (Egypt sand, Argentina light blue) by tinting the cloned materials at runtime.
+- Loaded only with `?tankart=1` until a frame of it in a match has been seen; the box tanks remain the default.
