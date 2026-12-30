@@ -641,8 +641,13 @@ export class Game extends Script {
                 // (1.000, 0.011, -0.008) - straight across his body - against a body forward of
                 // (0.128, 0, 0.992). The rotation that takes one onto the other, expressed in the
                 // prop bone's frame, is this. After it the barrel's dot with forward is 1.000.
+                // THE FIRST SOLVE WAS 90 DEGREES OUT. It aligned the barrel with the TOES, and
+                // the toe direction is not the body's facing on this rig: rendered from directly
+                // behind, the rifle lay across his chest instead of pointing away. A further 90
+                // degrees about the same axis puts it forward - from behind the camera now sees
+                // no lateral bar at all, which is what a rifle pointing away looks like.
                 const fix = new Quat();
-                fix.setFromEulerAngles(-0.8, -83.1, 0.7);
+                fix.setFromEulerAngles(-0.8, 6.9, 0.7);
                 rifle.setLocalRotation(fix);
                 this.riggedRifle = rifle;
                 if (this.heldWeapon) this.heldWeapon.enabled = false;

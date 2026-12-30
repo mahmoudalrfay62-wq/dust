@@ -10,7 +10,7 @@
          font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
          padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
 </style>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=431" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=432" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -82,7 +82,7 @@ const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = Assau
     log('B-handProp.R: ' + (prop ? 'found' : 'MISSING'), !prop);
     if (prop) { prop.addChild(rifle); rifle.setLocalPosition(0, 0, 0);
       const extra = parseFloat(new URLSearchParams(location.search).get('fix') || '0') || 0;
-      const fx = new pc.Quat(); fx.setFromEulerAngles(-0.8, -83.1 + extra, 0.7); rifle.setLocalRotation(fx); }
+      const fx = new pc.Quat(); fx.setFromEulerAngles(-0.8, 6.9 + extra, 0.7); rifle.setLocalRotation(fx); }
     // HOW BIG IS THE RIFLE, AND IS THERE A MESH AT ALL. A 33 kB weapon file is plausible, but a
     // weapon that renders at a tenth of its size is not a weapon anyone can see.
     let rifleInfo = null;
