@@ -526,7 +526,13 @@ export class PlayerMovement extends Script {
         }
 
         if (this.camera) {
-            this.camera.setLocalPosition(0, this.eye, 0);
+            // THE FIRST-PERSON EYE HAS TO LEAVE THE BODY WHEN HE IS PRONE. At the prone eye height
+            // (0.34 m) the camera sat inside his own chest, which is the "I am seeing my body inside
+            // my body" report. In prone the eye moves forward of the chest and a little up, so it is
+            // at his head end looking down the weapon instead of inside the torso.
+            const proneFwd = (this.stanceLevel === 2) ? -(0.42 + 0.30 * (this.proneBlend || 0)) : 0;
+            const proneUp = (this.stanceLevel === 2) ? 0.12 * (this.proneBlend || 0) : 0;
+            this.camera.setLocalPosition(0, this.eye + proneUp, proneFwd);
             // setEulerAngles takes DEGREES in this build. We hold pitch, yaw and
             // tilt in radians, so feeding them straight in turned the camera by
             // 0.96 degrees instead of 55 - which reads as "the screen does not move".
