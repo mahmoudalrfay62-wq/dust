@@ -19,7 +19,7 @@
 <canvas id="c"></canvas>
 <div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=378" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=379" } }</script>
 <script type="module">
 // ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
 // side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
@@ -88,7 +88,7 @@ function play(name) {
   [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
 }
 
-app.assets.loadFromUrl('./assets/anims-core.glb?v=378', 'container', (err, asset) => {
+app.assets.loadFromUrl('./assets/anims-core.glb?v=379', 'container', (err, asset) => {
   // a container can come back with a non-null err AND a usable resource, so the
   // resource is what is checked here; treating err as fatal threw away a good set
   if (!asset || !asset.resource) { clipEl.textContent = 'set failed to load' + (err ? ': ' + err.message : ''); return; }
@@ -131,8 +131,14 @@ app.assets.loadFromUrl('./assets/anims-core.glb?v=378', 'container', (err, asset
     // two states registered and no animation. Explicit speed and loop mode, and the
     // one-shot clips are marked as such so a punch does not cycle forever.
     const once = /Punch|Melee|Hit_|Death|Jump_Start|Jump_Land|Slide_Start|Slide_Exit|Pistol_Aim_(Up|Down|Neutral)/.test(label);
+    // THE BINDING NEEDS A NODE PATH THAT EXISTS. assignAnimation splits its first
+    // argument on dots: the part before the first dot is the STATE name and the rest is
+    // the node path the clip is bound to. With the clip name alone the state was bound to
+    // a node called 'Slide_Loop', which is not in the hierarchy, so the evaluator had
+    // nothing to write and every clip silently did nothing - the T-pose. The rig's root
+    // in this GLB is 'Armature' (scene root node 66), so that is the path.
     try {
-      body.anim.assignAnimation(label, t, 1, once ? pc.ANIM_LOOP_ONCE : pc.ANIM_LOOP_REPEAT);
+      body.anim.assignAnimation(label + '.Armature', t, 1, once ? pc.ANIM_LOOP_ONCE : pc.ANIM_LOOP_REPEAT);
     } catch (e) { console.warn('assign failed', label, e && e.message); }
   });
   const list = WANT.filter((n) => have[n]);
