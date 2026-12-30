@@ -1,5 +1,5 @@
 import { Net } from './net.mjs?v519';
-import { Rooms, listRooms, registerRoom, dropRoom } from './rooms.mjs?v537';
+import { Rooms, listRooms, registerRoom, dropRoom } from './rooms.mjs?v540';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -63,16 +63,19 @@ export function initOnline(game) {
         <button class="btn primary" id="on-create" style="min-height:44px">CREATE ROOM</button>
         <div id="on-created" style="display:none;text-align:center">
           <div id="on-digits" style="font:700 40px/1.05 ui-monospace,monospace;letter-spacing:.14em;color:#ffb066">------</div>
-          <div class="hint" id="on-wait">your friend types these six digits</div>
+          <div class="hint" id="on-wait">tap the digits to copy them · SHARE sends them to your friend</div>
+          <div class="row" style="justify-content:center"><button class="btn" id="on-share" style="min-height:36px">SHARE</button></div>
         </div>
         <div style="display:flex;gap:8px;align-items:stretch">
           <input id="on-room" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="123456"
                  style="flex:1;font:700 26px/1.1 ui-monospace,monospace;letter-spacing:.18em;text-align:center;padding:6px 4px">
+          <button class="btn" id="on-paste" style="min-width:74px">PASTE</button>
           <button class="btn primary" id="on-join-room" style="min-width:88px">JOIN</button>
         </div>
         <div id="on-ready" style="display:flex;flex-direction:column;gap:4px;margin-top:2px">
           <button class="btn primary" id="on-ready-btn" disabled style="min-height:52px;font-size:16px;letter-spacing:.18em">START</button>
           <div class="hint" id="on-ready-line">you need a friend in the room first</div>
+          <button class="btn" id="on-mic-door" style="min-height:40px">MIC OFF</button>
         </div>
         <div class="state" id="on-state" style="margin-top:2px">not connected</div>
         <div class="state" id="on-link-info" style="display:none">-</div>
@@ -247,8 +250,15 @@ export function initOnline(game) {
             const go = async (e) => {
                 if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
                 const code = b.getAttribute('data-join');
+                // A ROW CAN VANISH UNDER HIS THUMB: someone else joined it, or the host closed it.
+                // The list stays exactly as it is and the message says what happened - the screen
+                // must not reset under two people tapping at once.
+                b.disabled = true;
+                b.style.opacity = '.5';
                 const f = $('on-room'); if (f) f.value = code;
-                const jb = $('on-join-room'); if (jb) jb.click();
+                const jb = $('on-join-room');
+                try { if (jb) jb.click(); } catch (err) { }
+                setTimeout(() => { b.disabled = false; b.style.opacity = ''; pollList(); }, 6000);
             };
             b.addEventListener('click', go);
             b.addEventListener('touchend', go, { passive: false });
@@ -263,6 +273,77 @@ export function initOnline(game) {
     setInterval(() => { if (panelOpen) pollList(); }, 3000);
     pollList();
 
+    // ONE TAP TO COPY, ONE TAP TO PASTE, ONE TAP TO SEND. He copies the digits one-handed while
+    // talking to his friend, so the whole number is the target and the copy is never silent.
+    const copyChain = async (text) => {
+        // clipboard API -> hidden textarea + execCommand -> select it so a long-press copy works
+        try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return 'api'; } } catch (e) { }
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text; ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;left:-9999px;top:0';
+            document.body.appendChild(ta);
+            ta.select(); ta.setSelectionRange(0, text.length);
+            const ok = document.execCommand && document.execCommand('copy');
+            document.body.removeChild(ta);
+            if (ok) return 'exec';
+        } catch (e) { }
+        try {
+            const d = $('on-digits');
+            if (d) { const r = document.createRange(); r.selectNodeContents(d); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+        } catch (e) { }
+        return 'selected';
+    };
+    const flash = (el) => { if (!el) return; el.style.transition = 'transform .12s ease'; el.style.transform = 'scale(1.08)'; setTimeout(() => { el.style.transform = ''; }, 160); };
+    tap($('on-digits'), async () => {
+        const d = $('on-digits'); const v = d ? d.textContent.trim() : '';
+        if (!v || v === '------') { setState('make a room first', 'bad'); return; }
+        const how = await copyChain(v);
+        flash(d);
+        try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { }
+        setState(how === 'selected' ? 'digits selected - copy them' : 'copied ' + v, 'ok');
+    });
+    tap($('on-paste'), async () => {
+        try {
+            const t = await navigator.clipboard.readText();
+            const f = $('on-room');
+            if (f && t) { f.value = String(t).replace(/\D/g, '').slice(0, 6); setState('pasted', 'ok'); return; }
+        } catch (e) { }
+        setState('long-press the box and paste', '');
+        const f = $('on-room'); if (f) { try { f.focus(); } catch (e) { } }
+    });
+    tap($('on-share'), async () => {
+        const d = $('on-digits'); const v = d ? d.textContent.trim() : '';
+        if (!v || v === '------') { setState('make a room first', 'bad'); return; }
+        const text = 'DUST room ' + v + ' — open ' + location.origin + location.pathname;
+        try {
+            if (navigator.share) { await navigator.share({ title: 'DUST', text }); return; }
+        } catch (e) { }
+        const how = await copyChain(v);
+        flash(d);
+        setState(how === 'selected' ? 'digits selected - copy them' : 'copied ' + v, 'ok');
+    });
+
+    // ONE MIC, ONE LABEL, PERMISSION ON THE TAP. The prompt has to come from this press or the
+    // browser denies it silently and the mic looks broken.
+    const micDoor = $('on-mic-door');
+    const paintMic = () => {
+        if (!micDoor) return;
+        const on = !!(window.DUST_ROOMS && window.DUST_ROOMS.micOn);
+        micDoor.textContent = on ? 'MIC ON ●' : 'MIC OFF';
+        micDoor.style.borderColor = on ? 'rgba(87,208,122,.75)' : '';
+        micDoor.style.color = on ? '#b8f0c8' : '';
+    };
+    tap(micDoor, async () => {
+        const r = window.DUST_ROOMS;
+        if (!r) { setState('join a room first', 'bad'); return; }
+        try {
+            await r.mic(!r.micOn);
+            paintMic();
+            setState(r.micOn ? 'your mic is live' : 'mic off', r.micOn ? 'ok' : '');
+        } catch (e) { setState('mic: ' + (e.message || 'refused'), 'bad'); paintMic(); }
+    });
+    setInterval(paintMic, 1500);
     tap($('on-old-host'), () => { showOld(true); });
     tap($('on-old-join'), () => { showOld(true); });
 

@@ -86,6 +86,7 @@ export class Rooms {
             this._set('failed', t === 'unavailable-id' ? 'that room number is taken - make a new room' : t);
         });
         this.peer.on('connection', (conn) => this._attach(conn));
+        this.peer.on('call', (call) => this._answerCall(call));
         // THE ROOM MUST SURVIVE BEING IDLE. PeerJS disconnects a peer it considers stale, and a
         // host that drops off the broker is unregistered without telling the page: the digits stay
         // on screen while the room is already gone. Reconnect and re-register the same number, so
@@ -108,6 +109,7 @@ export class Rooms {
         const Peer = this._lib();
         this.peer = new Peer(null, { debug: 0 });
         this.peer.on('error', (e) => this._set('failed', (e && e.type) || 'error'));
+        this.peer.on('call', (call) => this._answerCall(call));
         await this._waitOpen(this.peer, OPEN_TIMEOUT);
         const conn = this.peer.connect(ROOM_PREFIX + this.room, { reliable: true });
         if (!conn) throw new Error('the room service refused the call');
@@ -123,10 +125,46 @@ export class Rooms {
         try { if (this.conn && this.conn.open) this.conn.send(obj); } catch (e) { }
     }
 
-    // voice is a later item on his list; the game calls these defensively
+    // ---------------------------------------------------------------- voice
+    // VOICE COMES WITH THE ROOM. PeerJS has its own call API, so the microphone is one more
+    // stream over the connection that is already there - no second system, no second code.
     static micAvailable() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
-    async mic() { throw new Error('voice is not wired to rooms yet'); }
-    remoteAudio() { return null; }
+
+    _answerCall(call) {
+        try { call.answer(); } catch (e) { }
+        call.on('stream', (stream) => {
+            this._remoteStream = stream;
+            try { if (this.onVoice) this.onVoice(stream); } catch (e) { }
+        });
+        this._incomingCall = call;
+    }
+
+    async mic(on) {
+        if (!on) {
+            this.micOn = false;
+            try { if (this._call) this._call.close(); } catch (e) { }
+            try { if (this._voiceTrack) this._voiceTrack.stop(); } catch (e) { }
+            this._voiceTrack = null; this._localStream = null; this._call = null;
+            return true;
+        }
+        if (!Rooms.micAvailable()) throw new Error('this browser will not give the page a microphone');
+        // the permission prompt must come from THIS tap, not from page load, or the browser
+        // denies it silently and the mic looks broken
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+        this._localStream = stream;
+        this._voiceTrack = stream.getAudioTracks()[0];
+        const other = this.conn && this.conn.peer;
+        if (this.peer && other) {
+            try {
+                this._call = this.peer.call(other, stream);
+                this._call.on('stream', (s) => { this._remoteStream = s; try { if (this.onVoice) this.onVoice(s); } catch (e) { } });
+            } catch (e) { }
+        }
+        this.micOn = true;
+        return true;
+    }
+
+    remoteAudio() { return this._remoteStream || null; }
 
     close() {
         try { if (this.conn) this.conn.close(); } catch (e) { }

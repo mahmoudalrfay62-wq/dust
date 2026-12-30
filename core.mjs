@@ -655,6 +655,10 @@ export class Game extends Script {
             const body = bodyAsset.resource.instantiateRenderEntity();
             body.name = 'RiggedSoldier';
             this._riggedBody = body;      // the slide leans the model root; see _fitSlide below
+            // AND RUN THE VIEW STATE NOW. viewMode starts as 'first' and setView only ran on a
+            // toggle, so in a normal first-person match the hide never executed even once - which
+            // is why the arms were there in every frame, in every state, with nothing touched.
+            try { this.setView(this.viewMode || 'first'); } catch (e) { }
             // the procedural body is hidden, not deleted: it is still the default path and the
             // bones other systems read must keep existing until the swap is complete
             if (this.character) this.character.enabled = false;
@@ -3151,32 +3155,48 @@ export class Game extends Script {
             }
         };
         this.toggleView = () => this.setView(this.viewMode === 'first' ? 'third' : 'first');
-        // HIS OWN LIMBS WERE IN THE LENS, and the first attempt missed them: it walked a body
-        // reached by object reference, and the entity that actually draws lives under a
-        // `RiggedSoldier` node that reference did not lead to. The live path is
-        //   Player/RiggedSoldier/Human_DummyModel_M/HumanM_BodyMesh
-        // so this uses no path at all: it walks the whole PLAYER subtree, collects every entity
-        // with mesh instances, skips the Viewmodel and the rifle, and switches those off. It
-        // counts what it did and says so out loud - a hide that finds nothing and stays silent is
-        // exactly the failure that cost us the last three builds.
+        // HIS OWN LIMBS WERE IN THE LENS, and three attempts missed them because every one of
+        // them walked a PATH. The live tree is
+        //   /Untitled/Player/RiggedSoldier/Human_DummyModel_M/HumanM_BodyMesh
+        // with an `Untitled` root above and a `RiggedSoldier` node below, so no path string ever
+        // matched. This matches on the ENTITY NAME and on a direct reference instead, and it says
+        // out loud how many mesh instances it touched and whether each one ended up hidden.
         this._setOwnBodyVisible = (on) => {
-            const SKIP = /viewmodel|vm_|kevrifle|rifle|muzzleflash|muzzlelight/i;
-            let n = 0;
-            const walk = (e, depth) => {
-                if (!e || depth > 12) return;
-                if (e.name && SKIP.test(e.name)) return;              // the rifle and the hands stay
-                if (e.render && e.render.meshInstances && e.render.meshInstances.length) {
-                    for (const mi of e.render.meshInstances) { mi.visible = on; n++; }
+            const SKIP = /viewmodel|vm_|kevrifle|assaultrifle|muzzleflash|muzzlelight/i;
+            const targets = [];
+            const push = (e) => { if (e && e.render && e.render.meshInstances && e.render.meshInstances.length) targets.push(e); };
+            // (a) the body we built, by direct reference - a reference cannot go stale on a rename
+            if (this._riggedBody) {
+                const walkRef = (e) => { if (SKIP.test(e.name || '')) return; if (/HumanM_BodyMesh/i.test(e.name || '')) push(e); e.children.forEach(walkRef); };
+                try { walkRef(this._riggedBody); } catch (e) { }
+            }
+            // (b) the whole scene, by name - belt and braces, in case the body hangs off something else
+            try {
+                this.app.root.find((e) => {
+                    if (!SKIP.test(e.name || '') && /HumanM_BodyMesh/i.test(e.name || '')) push(e);
+                    return false;
+                });
+            } catch (e) { }
+            // (c) the procedural body, which is a different shape
+            try { if (this.character && this.character.render) push(this.character); } catch (e) { }
+            const seen = new Set();
+            let n = 0; const flags = [];
+            for (const e of targets) {
+                for (const mi of e.render.meshInstances) {
+                    if (seen.has(mi)) continue;
+                    seen.add(mi);
+                    mi.visible = on;
+                    n++;
+                    flags.push(mi.visible);
                 }
-                for (const k of e.children) walk(k, depth + 1);
-            };
-            try { walk(this.player, 0); } catch (e) { }
-            try { if (this.character) walk(this.character, 0); } catch (e) { }
+            }
             window.DUST_DIAG = window.DUST_DIAG || {};
             window.DUST_DIAG.ownBodyMeshes = n;
+            window.DUST_DIAG.ownBodyFlags = flags;
             window.DUST_DIAG.ownBodyHidden = on ? 0 : n;
-            if (!on && n === 0) console.warn('ownBodyHidden: 0 meshInstances - nothing hidden, the arms will still draw');
-            else console.log('ownBodyHidden: ' + n + ' meshInstances');
+            // LOUD, BECAUSE FOUR ATTEMPTS SAID THEY WORKED. 0 means the walk found nothing.
+            console.log('ownBodyHidden: ' + n + ' meshInstances, visible=' + JSON.stringify(flags));
+            if (!on && (n === 0 || flags.some((f) => f))) console.warn('ownBodyHidden FAILED: ' + n + ' found, flags ' + JSON.stringify(flags));
             return n;
         };
 
