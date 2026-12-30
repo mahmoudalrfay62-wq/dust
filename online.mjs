@@ -1,4 +1,4 @@
-import { Net } from './net.mjs?v469';
+import { Net } from './net.mjs?v509';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -113,8 +113,9 @@ export function initOnline(game) {
         clearTimeout(connectTimer);
         connectTimer = setTimeout(() => {
             if (net.state === 'connected') return;
-            setState('مش قادر أوصل. اتأكد إن الجهازين على نفس الشبكة وجرب تاني', 'bad');
-            try { net.close(); } catch (e) { }
+            // do NOT close the peer here: that is what turned one slow attempt into a dead
+            // invite ("no invite is open") and forced him to redo the whole exchange
+            setState('مش قادر أوصل. اتأكد إن الجهازين على نفس الشبكة واضغط CONNECT تاني', 'bad');
         }, ms || 12000);
     };
 
@@ -153,7 +154,10 @@ export function initOnline(game) {
             const link = await withTimeout(net.host($('on-host-name').value.trim() || 'player 1'), 8000, 'create invite');
             if (!link) { setState('the relay returned no link — invites are not available yet', 'bad'); return; }
             $('on-link').value = link;
-            setState('invite ready — send the link, then paste their reply code below');
+            // say how many network paths the link carries: a code with none cannot connect and
+            // must never read as "ready"
+            setState('invite ready — ' + (net.offerCand || 0) + ' network path' + ((net.offerCand === 1) ? '' : 's')
+                + ' in the link. Send it, then paste their reply code below');
         } catch (e) { setState('failed — ' + (e.message || 'could not make an invite') + '. Press RETRY.', 'bad'); }
     });
     tap($('on-accept'), async (e) => {
@@ -170,7 +174,8 @@ export function initOnline(game) {
             const code = await withTimeout(net.join($('on-invite').value, $('on-join-name').value.trim() || 'player 2'), 8000, 'join');
             if (!code) { setState('the relay returned no reply code — joining is not available yet', 'bad'); return; }
             $('on-answer').value = code;
-            setState('reply ready — send that code back to the host');
+            setState('reply ready — ' + (net.answerCand || 0) + ' network path' + ((net.answerCand === 1) ? '' : 's')
+                + ' in the code. Send it back to the host');
         } catch (e) { setState('failed — ' + (e.message || 'could not read that invite') + '. Press RETRY.', 'bad'); }
     });
     // A PRESS ALWAYS ANSWERS. A button that silently does nothing is the fault, not a

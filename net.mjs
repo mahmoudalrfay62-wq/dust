@@ -41,7 +41,11 @@ export class Net {
     }
 
     _makePeer() {
-        const pc = new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 2 });
+        // NO TRICKLE. The pasted code is the only transport between the two phones, so every
+        // candidate has to be inside the SDP before it is serialised. Trickle sends candidates
+        // after the description, and there is nowhere for them to go through a copied string:
+        // both codes went out with zero a=candidate lines and ICE had nothing to connect to.
+        const pc = new RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 0, bundlePolicy: 'max-bundle' });
         pc.onconnectionstatechange = () => {
             const s = pc.connectionState;
             if (s === 'connected') this._set('connected');
@@ -86,13 +90,42 @@ export class Net {
 
     send(obj) { this._send(obj); }
 
-    _gather(pc) {
+    // ICE GATHERING HAS TO FINISH BEFORE THE CODE IS MADE. A single-shot SDP cannot carry a
+    // candidate that arrives after it, so a code built mid-gathering is a code with nothing in
+    // it - which is exactly what happened: 1549 characters of offer, zero a=candidate lines.
+    // The clock is long enough for STUN to answer and short enough that nobody stares at it.
+    _gather(pc, ms) {
         return new Promise((resolve) => {
             if (pc.iceGatheringState === 'complete') return resolve();
-            const done = () => resolve();
-            pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') done(); });
-            setTimeout(done, 2500);   // never hang: a partial candidate list usually still connects
+            let done = false;
+            const finish = () => { if (done) return; done = true; resolve(); };
+            pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') finish(); });
+            // a network with no STUN answer still gathers host candidates and then sits at
+            // "gathering" forever on some builds; stop once the count has stopped growing
+            let last = -1, stall = 0;
+            const tick = setInterval(() => {
+                const n = this._candCount(pc.localDescription ? pc.localDescription.sdp : '');
+                if (n === last) { if (++stall >= 6 && n > 0) { clearInterval(tick); finish(); } }
+                else { last = n; stall = 0; }
+            }, 250);
+            setTimeout(() => { clearInterval(tick); finish(); }, ms || 9000);
         });
+    }
+
+    // how many network paths are actually inside this SDP
+    _candCount(sdp) {
+        const m = String(sdp || '').match(/^a=candidate:/gm);
+        return m ? m.length : 0;
+    }
+
+    _mustHaveCandidates(sdp, what) {
+        const n = this._candCount(sdp);
+        if (n === 0) {
+            // A code with no candidates is a silent failure: the other phone cannot reach this
+            // one, the paste looks fine, and nothing on screen says why. Refuse to hand it out.
+            throw new Error('this phone found no network path for the ' + what + ' (0 ICE candidates) — turn Wi-Fi on and press RETRY');
+        }
+        return n;
     }
 
     // host: returns a link to send. Everything is in the fragment.
@@ -105,8 +138,10 @@ export class Net {
         this._attachChannel(pc.createDataChannel('dust', { ordered: true }));
         const offer = await pc.createOffer();
         await pc.setLocalDescription(offer);
-        await this._gather(pc);
-        const payload = enc(JSON.stringify({ v: 1, sdp: pc.localDescription.sdp, name: this._name }));
+        await this._gather(pc, 9000);
+        const sdp = pc.localDescription.sdp;
+        this.offerCand = this._mustHaveCandidates(sdp, 'invite');
+        const payload = enc(JSON.stringify({ v: 1, sdp, name: this._name, c: this.offerCand }));
         const base = location.origin + location.pathname;
         return base + '#dustjoin=' + payload;
     }
@@ -128,18 +163,32 @@ export class Net {
         await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp });
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
-        await this._gather(pc);
-        return enc(JSON.stringify({ v: 1, sdp: pc.localDescription.sdp, name: this._name }));
+        await this._gather(pc, 9000);
+        const sdp = pc.localDescription.sdp;
+        this.answerCand = this._mustHaveCandidates(sdp, 'reply');
+        return enc(JSON.stringify({ v: 1, sdp, name: this._name, c: this.answerCand }));
     }
 
     // host: takes the code the guest sent back
     async acceptAnswer(code) {
-        if (!this.pc) throw new Error('no invite is open');
+        if (!this.pc) throw new Error('no invite is open — press CREATE INVITE again');
+        const raw = String(code || '').trim();
         let ans = null;
-        try { ans = JSON.parse(dec(String(code || '').trim())); } catch (e) { throw new Error('that code is not a reply'); }
+        try { ans = JSON.parse(dec(raw)); } catch (e) { throw new Error('that code is not a reply'); }
         if (!ans || !ans.sdp) throw new Error('that code is not a reply');
+        // ONE FAILED ATTEMPT MUST NOT EAT THE INVITE. Pressing CONNECT a second time with the
+        // same reply used to hit "wrong state" and leave him redoing the whole exchange; if the
+        // answer is already applied, re-arm the connection instead of failing.
+        if (this._answerApplied === raw) {
+            this._set('connecting', 'retrying the connection');
+            try { this.pc.restartIce && this.pc.restartIce(); } catch (e) { }
+            return true;
+        }
         this._set('connecting', 'connecting to the other phone');
         await this.pc.setRemoteDescription({ type: 'answer', sdp: ans.sdp });
+        this._answerApplied = raw;
+        this.peerCand = this._candCount(ans.sdp);
+        return true;
     }
 
     // ---------------------------------------------------------------- voice
