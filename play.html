@@ -287,7 +287,7 @@
   #menu-toggle { position: fixed; right: 12px; top: 96px; z-index: 70; padding: 7px 12px; border-radius: 8px;
     background: rgba(8,12,16,.62); color: #f0e7db; border: 1px solid rgba(255,255,255,.16);
     font: 600 11px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .14em; }
-  #pause { position: fixed; inset: 0; z-index: 110; display: none; align-items: center; justify-content: center;
+  #pause { position: fixed; inset: 0; z-index: 110; display: none; align-items: center; justify-content: center; background: rgba(4,6,9,.72); backdrop-filter: blur(2px);
     /* A SCRIM OVER THE LIVE SCENE, NOT A BLACK FILL: the pause should still look like the
        sunset map behind it, not like a different game. */
     background: rgba(6,8,10,.58); }
@@ -347,7 +347,7 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v338';
+import { initOnline } from './online.mjs?v362';
 import * as pc from 'playcanvas';
 import { Game } from './core.mjs?v338';
 import { PlayerMovement } from './player-movement.mjs?v338';
@@ -400,7 +400,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 361;
+const BUILD = 362;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {

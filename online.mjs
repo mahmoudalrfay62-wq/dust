@@ -11,7 +11,7 @@ const CSS = `
      and CLOSE is the one a player needs to get back out. It is a column now: the head and the
      tabs stay put, the body scrolls inside itself, and CLOSE lives in the head where a thumb
      can always hit it without scrolling anything. */
-  #dust-online { position: fixed; inset: 0; z-index: 170; display: none; background: rgba(6,9,13,.94); color: #dfe9f3;
+  #dust-online { position: fixed; inset: 0; z-index: 170; display: none; background: #070a0f; box-shadow: 0 0 0 100vmax #070a0f; color: #dfe9f3;
     font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 12px 0; box-sizing: border-box;
     flex-direction: column; overflow: hidden; }
   #dust-online .head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex: 0 0 auto; }
