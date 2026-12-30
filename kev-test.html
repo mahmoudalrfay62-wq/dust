@@ -10,13 +10,15 @@
          font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
          padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
 </style>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=452" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=453" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="out">loading...</div>
 <script type="module">
 import * as pc from 'playcanvas';
+import { carryQuat, RIFLE_GRIP_LOCAL, RIFLE_FORE_LOCAL } from './carry.mjs?v=453';
+import { solveTwoBoneIK } from './arm-ik.mjs?v=453';
 
 const log = (s, bad) => {
   const el = document.getElementById('out');
@@ -59,17 +61,17 @@ const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = Assau
 
 (async () => {
   try {
-    const bodyAsset = await loadModel('./kev-soldier.glb?v=452');
+    const bodyAsset = await loadModel('./kev-soldier.glb?v=453');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'KevSoldier';
     app.root.addChild(body);
     log('soldier loaded');
 
-    const clipAsset = await loadModel('./kev-anims.glb?v=452');
+    const clipAsset = await loadModel('./kev-anims.glb?v=453');
     const clips = (clipAsset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
     log('clips: ' + clips.length);
 
-    const rifleAsset = await loadModel('./kev-rifle.glb?v=452');
+    const rifleAsset = await loadModel('./kev-rifle.glb?v=453');
     const rifle = rifleAsset.resource.instantiateRenderEntity();
     rifle.name = 'KevRifle';
 
@@ -158,7 +160,34 @@ const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = Assau
             axes.dotAfter = +l2.dot(want).toFixed(3);
           }
         } catch (e) { log('fix solve failed: ' + e.message, true); }
-        window.__kev = { clips: clips.length, prop: !!prop, rifleInfo, results, fixEuler, axes, q4 };
+        // ---- IK MODE (?ik=1): mount the rifle the way the GAME does, then weld the left hand
+        let ik = null;
+        if (/[?&]ik=1/.test(location.search)) {
+          try {
+            const toe = new pc.Vec3(); toe.sub2(names['B-toe.L'].getPosition(), names['B-foot.L'].getPosition());
+            toe.y = 0; toe.normalize();
+            const q = carryQuat(toe, 5);
+            rifle.setRotation(q);
+            const g = new pc.Vec3(); q.transformVector(new pc.Vec3(RIFLE_GRIP_LOCAL[0], RIFLE_GRIP_LOCAL[1], RIFLE_GRIP_LOCAL[2]), g);
+            const hp = prop.getPosition();
+            rifle.setPosition(hp.x - g.x, hp.y - g.y, hp.z - g.z);
+            const f = new pc.Vec3(); q.transformVector(new pc.Vec3(RIFLE_FORE_LOCAL[0], RIFLE_FORE_LOCAL[1], RIFLE_FORE_LOCAL[2]), f);
+            const rp = rifle.getPosition();
+            const target = new pc.Vec3(rp.x + f.x, rp.y + f.y, rp.z + f.z);
+            const hl = names['B-hand.L'];
+            const before = hl.getPosition().clone().sub(target).length();
+            const res = solveTwoBoneIK(names['B-upperArm.L'], names['B-forearm.L'], hl, target);
+            const after = hl.getPosition().clone().sub(target).length();
+            ik = { before: +before.toFixed(3), after: +after.toFixed(3), res: res ? +res.reached.toFixed(3) : null };
+            log('IK: hand-to-foregrip ' + ik.before + ' m -> ' + ik.after + ' m');
+            // frame the left arm from the side so the still shows the shoulder, the elbow and the hand
+            const chest = names['B-chest'].getPosition();
+            const side = new pc.Vec3(-toe.z, 0, toe.x);
+            cam.setPosition(chest.x + side.x * 1.5 - toe.x * 0.4, chest.y + 0.15, chest.z + side.z * 1.5 - toe.z * 0.4);
+            cam.lookAt(new pc.Vec3(chest.x - toe.x * 0.25, chest.y - 0.05, chest.z - toe.z * 0.25));
+          } catch (e) { log('IK failed: ' + e.message, true); }
+        }
+        window.__kev = { clips: clips.length, prop: !!prop, rifleInfo, results, fixEuler, axes, q4, ik };
         log('--- PROBE ---');
         log(JSON.stringify(results));
         return;
