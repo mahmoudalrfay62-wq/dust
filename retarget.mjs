@@ -192,7 +192,14 @@ export class Retargeter {
             this._q.copy(rec.dstRest).mul(this._q);
             dst.setLocalRotation(this._q);
         }
-        this._aimArms(srcBones);
+        // THE ARM AIM PASS IS OFF. It was tried two ways on the served build and measured:
+        // the local-frame swing put the idle hands 0.67 m BELOW the pelvis against the clip's
+        // 0.00 m, and the per-bone axis alignment put them 0.65 m below. The plain corrected
+        // local rotation - the one this file uses without the aim pass - is the best measured
+        // result so far: feet within 2 cm, hands 0.36 m high. So the aim pass is not called
+        // until the bone-length and hierarchy order of the arm chain has been worked out
+        // properly, which is a bigger job than a timeboxed attempt.
+        // this._aimArms(srcBones);
     }
 
     // Look-at retarget for the arm chain. For each arm bone: the direction from that bone to
