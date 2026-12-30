@@ -264,7 +264,14 @@ export class Retargeter {
         const worldRot = (e) => new pc.Quat().setFromMat4(e.getWorldTransform());
         this.lastAim = {};
         for (const side of ['l', 'r']) {
-            const names = ['clavicle_' + side, 'upperarm_' + side, 'lowerarm_' + side, 'hand_' + side];
+            // THE CLAVICLE IS NOT AIMED. Measured on the served check page: with the clavicle in
+            // the aim chain the soldier's own shoulder line came out 90.0 degrees off its rest
+            // - the right clavicle was being swung 137.6 degrees to point at the clip's shoulder
+            // joint, which drags the whole shoulder girdle round the torso. That is the body the
+            // audit saw facing east while travelling north. The clavicle is a short bone in a
+            // different place on each rig; it belongs to the copy pass, and the aim starts at the
+            // upper arm, where the limb actually is.
+            const names = ['upperarm_' + side, 'lowerarm_' + side, 'hand_' + side];
             const src = names.map((n) => srcBones[n]);
             const dst = names.map((n) => this.pairsBySrc.get(n));
             if (src.some((e) => !e) || dst.some((e) => !e)) continue;
@@ -277,7 +284,7 @@ export class Retargeter {
                 sRot.push(r); sPos.push(p.clone());
             }
             // walk the soldier's chain, aiming each bone at where the clip's next joint is
-            let dRot = worldRot(dst[0].parent);
+            let dRot = worldRot(dst[0].parent);   // the clavicle's frame, unchanged by the aim
             for (let i = 0; i < dst.length - 1; i++) {
                 const want = sPos[i + 1].clone().sub(sPos[i]);
                 // THE BONE'S OWN WORLD ROTATION, not its parent's. This line read the parent's
