@@ -19,7 +19,7 @@
 <canvas id="c"></canvas>
 <div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=375" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=376" } }</script>
 <script type="module">
 // ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
 // side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
@@ -74,17 +74,21 @@ let body = null, current = null, spin = false, yaw = 0;
 function play(name) {
   if (!body || !body.anim) return;
   current = name;
-  const layer = body.anim && body.anim.baseLayer;
-  if (layer) {
-    try { layer.play(name); } catch (e) {
-      try { layer.transition(name, 0.12); } catch (e2) { console.warn('play failed', name, e2 && e2.message); }
-    }
-  }
+  // three ways to start a state, tried in order, because the engine's own play path
+  // varies by version and a layer that silently does nothing leaves the bind pose
+  const a = body.anim, layer = a && a.baseLayer;
+  const tried = [];
+  if (a && typeof a.play === 'function') { try { a.play(name); tried.push('anim.play'); } catch (e) {} }
+  if (layer) { try { layer.play(name); tried.push('layer.play'); } catch (e) {} }
+  if (layer) { try { layer.transition(name, 0.1); tried.push('transition'); } catch (e) {} }
+  const states = layer && layer.states ? layer.states.length : -1;
+  metaEl.textContent = 'states ' + states + ' | playing ' + (a ? a.playing : '?') + ' | ' + tried.join(',');
+  if (!window.__animDiag) { window.__animDiag = 1; console.log('anim diag', JSON.stringify({ states, tried, names: (layer && layer.states ? layer.states.map((x) => x.name).slice(0, 4) : []) })); }
   clipEl.textContent = name;
   [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
 }
 
-app.assets.loadFromUrl('./assets/anims-core.glb?v=375', 'container', (err, asset) => {
+app.assets.loadFromUrl('./assets/anims-core.glb?v=376', 'container', (err, asset) => {
   if (err || !asset) { clipEl.textContent = 'set failed to load'; return; }
   body = asset.resource.instantiateRenderEntity();
   body.name = 'PreviewBody';
