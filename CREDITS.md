@@ -66,7 +66,7 @@ round. Not yet in the build.
   artwork is ours to ship.
 
 ## PeerJS 1.5.4 (MIT)
-`assets/peerjs.min.js` - the client library for the six-digit room path in ONLINE. MIT licence,
+`peerjs.min.js` (repo root - the upload flow puts it there, and Pages serves the root) - the client library for the six-digit room path in ONLINE. MIT licence,
 no account and no card needed: it is what lets two phones find each other by a room number
 instead of copying a 2.6 kB invite link between them. Source: https://peerjs.com
 (unpkg build of the `peerjs` npm package, version 1.5.4). The public broker it connects to is

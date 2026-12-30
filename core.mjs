@@ -336,6 +336,11 @@ export class Game extends Script {
         // arena size, a different crate field (deterministic, so the same variant is the same
         // map every time), and different pillars and barriers. Together with the Industry map
         // that is six layouts, and the only asset cost is the code below.
+        // ?fastload=1 - A CHEAP MATCH FOR AUTOMATED CHECKING. The audit's browser stalls while the
+        // Industry map streams (three times today), which blocks every in-match check. This drops
+        // the streamed map for the procedural arena so a match reaches playable frames fast; it is
+        // for checking, not for playing, and it changes nothing unless the flag is present.
+        if (/[?&]fastload=1/.test(location.search)) { this.mapSlot = null; this.mapName = 'fastload'; }
         const mv = /[?&]mv=(\d)/.exec(location.search);
         if (mv) { this.mapVariant = Math.max(0, Math.min(4, parseInt(mv[1], 10) || 0)); this.mapSlot = null; this.mapName = 'blockout' + (this.mapVariant || ''); }
         this.usingMap = !!(this.mapSlot && this.mapSlot.url);
