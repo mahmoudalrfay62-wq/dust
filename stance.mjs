@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v486';
+import { solveTwoBoneIK } from './arm-ik.mjs?v487';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -108,6 +108,26 @@ export function liftProneHead(pb) {
     q.setFromDirections(up, new Vec3(0, 1, 0));
     q.mul(head.getRotation().clone());
     head.setRotation(q);
+}
+
+/**
+ * PUT THE TOE ON THE DECK. The leg solve places the ANKLE, so the foot's own angle decides where the
+ * toe ends up: the first slide dug it 0.16 m under the deck, the next floated it 0.19 m above. This
+ * aims the foot so the toe lands on the surface under itself, which is measurable rather than
+ * guessed, and it is the same trick as the head: rotate the bone by the vector it has to close.
+ */
+export function plantFoot(pb, side, deck = 0.02) {
+    const foot = pb && pb['B-foot.' + side], toe = pb && pb['B-toe.' + side];
+    if (!foot || !toe) return;
+    const F = foot.getWorldTransform().getTranslation();
+    const T = toe.getWorldTransform().getTranslation();
+    const v1 = new Vec3(T.x - F.x, T.y - F.y, T.z - F.z);
+    const v2 = new Vec3(T.x - F.x, deck - F.y, T.z - F.z);
+    if (v1.length() < 1e-4 || v2.length() < 1e-4) return;
+    const q = new Quat();
+    q.setFromDirections(v1, v2);
+    q.mul(foot.getRotation().clone());
+    foot.setRotation(q);
 }
 
 /**
