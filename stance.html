@@ -30,8 +30,8 @@
 // A frame from here is evidence about the game because nothing here is re-derived: if the pose
 // looks wrong in this page it is wrong in the game.
 import * as pc from 'playcanvas';
-import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward, leanBody, levelHead } from './stance.mjs?v485';
-import { carryQuat, dressRifle } from './carry.mjs?v485';
+import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward, leanBody, levelHead } from './stance.mjs?v486';
+import { carryQuat, dressRifle } from './carry.mjs?v486';
 
 const out = document.getElementById('out');
 const log = (s) => { out.textContent += '\n' + s; };
@@ -41,8 +41,8 @@ const q = new URLSearchParams(location.search);
 if (q.get('debug') === '1') out.classList.add('on');
 const view = (q.get('view') || 'q').toLowerCase();
 // tuning knobs for the slide, so an angle can be tried by URL instead of by push
-const lean = parseFloat(q.get('lean') || '-50');
-const back = parseFloat(q.get('back') || '0.22');
+const lean = parseFloat(q.get('lean') || '45');
+const back = parseFloat(q.get('back') || '0.30');
 const stance = (q.get('stance') || 'stand').toLowerCase();
 const blend = parseFloat(q.get('blend') || '1');
 const proneMode = stance === 'prone';
