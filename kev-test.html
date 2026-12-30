@@ -10,7 +10,7 @@
          font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
          padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
 </style>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=429" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=430" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -172,7 +172,11 @@ const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = Assau
           if (hips && head && prop) {
             const h = hips.getPosition(), t = head.getPosition(), pp = prop.getPosition();
             const mid = new pc.Vec3((pp.x + t.x) / 2, (pp.y + t.y) / 2 - 0.05, (pp.z + t.z) / 2);
-            cam.setPosition(mid.x + 1.15, mid.y + 0.18, mid.z + 1.15);
+            // FROM BEHIND, ALONG THE BODY'S OWN FORWARD. If the rifle is right, from this camera
+            // it points away into the screen and we see his back. If it is 90 degrees out, it
+            // will be lying across his body in the frame - which is the shot the audit took.
+            const toeD = new pc.Vec3(); toeD.sub2(names['B-toe.L'].getPosition(), names['B-foot.L'].getPosition()); toeD.y = 0; toeD.normalize();
+            cam.setPosition(mid.x - toeD.x * 2.2, mid.y + 0.30, mid.z - toeD.z * 2.2);
             cam.lookAt(mid);
             ground.setPosition(0, h.y - 0.9, 0);
           }
