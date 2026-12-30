@@ -1774,7 +1774,7 @@ export class Game extends Script {
         this.mapReady = true;
         const world = this.world;
         const tex = this.concreteTexture();
-        const groundMat = this.mat(new Color(0.82, 0.84, 0.86), { map: tex, tile: this.arenaSize / 2.2, metalness: 0.05, gloss: 0.2 });
+        const groundMat = this.mat(new Color(0.60, 0.61, 0.62), { map: tex, tile: this.arenaSize / 2.2, metalness: 0.05, gloss: 0.2 });
         const ground = new Entity('Ground');
         // THE GROUND CAN TAKE A SHADOW. The sun has cast shadows on already, but the
         // ground was created with receiveShadows false and every structure with
@@ -1888,9 +1888,10 @@ export class Game extends Script {
             // shadows, which is what a phone can afford.
             try {
                 if (this.sun && this.sun.light) {
-                    this.sun.light.shadowUpdateMode = 'once';
+                    this.sun.light.shadowUpdateMode = 'realtime';
+                    console.log('shadow map realtime, casters', castOn);
                 }
-            } catch (e) { console.warn('static shadow mode skipped', e && e.message); }
+            } catch (e) { console.warn('shadow mode skipped', e && e.message); }
         }).catch((e) => {
             console.warn('map failed to load, keeping the blockout:', e && e.message);
             this.usingMap = false;
@@ -2274,7 +2275,7 @@ export class Game extends Script {
         });
         camera.camera.toneMapping = TONEMAP_ACES;
         this.buildSky(camera);
-        this.app.scene.exposure = 0.90;
+        this.app.scene.exposure = 0.72;
         this.loadSkyPack();
         const camRig = new Entity('CameraRig');
         player.addChild(camRig);
@@ -4437,6 +4438,15 @@ export class Game extends Script {
             // he comes back facing the way the spawn faces, not the way the man who
             // shot him was standing
             if (this.mv && this._spawnYaw != null) this.mv.yaw = this._spawnYaw;
+            // ?yaw=NNN&pitch=NNN points the player at a heading at match start, in degrees.
+            // It is a capture tool: a frame that is supposed to show the sun, or a shadow
+            // direction, is worthless if the camera is pointing somewhere else, and hunting
+            // the heading by brightness was a bad idea compared to just being told where it is.
+            try {
+                const q = new URLSearchParams(location.search);
+                if (q.get('yaw') != null) this.mv.yaw = parseFloat(q.get('yaw')) * Math.PI / 180;
+                if (q.get('pitch') != null) this.mv.pitch = Math.max(-1.45, Math.min(1.45, parseFloat(q.get('pitch')) * Math.PI / 180));
+            } catch (e) { }
             this.setCombatHud(true);
             this.health = 100;
             // a full-health player must never still be showing the red damage arc
