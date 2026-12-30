@@ -14,15 +14,15 @@
 <body>
 <canvas id="c"></canvas>
 <div id="out">loading...</div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=395" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=396" } }</script>
 <script type="module">
 // RETARGET CHECK. Not a game page: it exists so the retarget can be proven by NUMBERS on the
 // served build, because the match cannot be rendered or even evaluated on a machine with one
 // core. It loads the soldier and the clip set, drives the clip rig, retargets onto the
 // soldier's ValveBiped skeleton, and prints where the bones actually ended up.
 import * as pc from 'playcanvas';
-import { ClipSet } from './animator.mjs?v=395';
-import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=395';
+import { ClipSet } from './animator.mjs?v=396';
+import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=396';
 
 const out = document.getElementById('out');
 const log = (s, cls) => { out.innerHTML += (cls ? '<span class="' + cls + '">' + s + '</span>' : s) + '\n'; try { console.log('RT ' + s); } catch (e) { } };
@@ -52,14 +52,16 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
 
 (async () => {
   try {
-    const bodyAsset = await loadModel('./assets/velikan.glb?v=395');
+    const bodyAsset = await loadModel('./assets/velikan.glb?v=396');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'Soldier';
     app.root.addChild(body);
     // the soldier faces the camera; the rig ships Z-up, so stand it up the way the game does
-    body.setLocalEulerAngles(-90, 180, 0);
+    // NO EXTRA ROTATION ON THE BODY: the probe compares the soldier's joints against the
+    // clip rig's, and rotating only one of them made a correct retarget look mirrored.
+    // The camera is placed to see the soldier from the side instead.
 
-    const set = await ClipSet.load(app, './assets/anims-core.glb?v=395');
+    const set = await ClipSet.load(app, './assets/anims-core.glb?v=396');
     log('clips: ' + set.names.length);
 
     // the hidden clip rig: the source skeleton the tracks actually address
@@ -95,10 +97,22 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
       if (!pelvis) return { error: 'no pelvis' };
       const P = pelvis.getPosition();
       const rel = (e) => { const p = e.getPosition(); return { x: +(p.x - P.x).toFixed(3), y: +(p.y - P.y).toFixed(3), z: +(p.z - P.z).toFixed(3) }; };
+      // ONE SCALE FOR THE COMPARISON, taken from the pelvis-to-foot drop in the idle clip:
+      // the two models are in different units, and without this every number looks wrong.
+      let scale = 1;
+      if (sfl && fl) {
+        const sy = Math.abs(sfl.getPosition().y - (sPel ? sPel.getPosition().y : 0));
+        const ty = Math.abs(fl.getPosition().y - P.y);
+        if (sy > 1e-4) scale = ty / sy;
+      }
+      const norm = (r) => r ? { x: +(r.x / scale).toFixed(2), y: +(r.y / scale).toFixed(2), z: +(r.z / scale).toFixed(2) } : null;
       return {
+        scale: +scale.toFixed(1),
         pelvis: { x: +P.x.toFixed(3), y: +P.y.toFixed(3), z: +P.z.toFixed(3) },
         handL: hl ? rel(hl) : null, handR: hr ? rel(hr) : null,
         footL: fl ? rel(fl) : null, footR: fr ? rel(fr) : null,
+        // the soldier's offsets in the clip rig's units, next to the clip rig's own
+        soldierNorm: { handL: norm(hl ? rel(hl) : null), handR: norm(hr ? rel(hr) : null), footL: norm(fl ? rel(fl) : null), footR: norm(fr ? rel(fr) : null) },
         src: { handL: srel(shl), handR: srel(shr), footL: srel(sfl), footR: srel(sfr) }
       };
     };
