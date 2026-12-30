@@ -81,7 +81,17 @@ const SKY_SETS = [
     { name: 'sunset', url: './assets/sky-sunset-4k.jpg', elev: 10.5, az: 26.7,
       fog: [0.86, 0.72, 0.62], ambient: [0.055, 0.042, 0.040], sun: [1.0, 0.66, 0.42], sunI: 2.35 }
 ];
-const pickSky = () => SKY_SETS[(Math.random() * SKY_SETS.length) | 0];
+// ?sky=sunset or ?sky=day forces one, which is what a capture needs: a random roll can come
+// up morning twice and then a run is spent with nothing to show.
+const forcedSky = () => {
+    try {
+        const q = new URLSearchParams(location.search).get('sky');
+        if (q === 'sunset') return SKY_SETS[1];
+        if (q === 'day' || q === 'morning') return SKY_SETS[0];
+    } catch (e) { }
+    return null;
+};
+const pickSky = () => forcedSky() || SKY_SETS[(Math.random() * SKY_SETS.length) | 0];
 const SUNSET = { elev: 51.3, az: 34.8 };   // fallback before a set is chosen
 
 // A team deathmatch needs a number to reach and a clock to run out.
@@ -1607,7 +1617,7 @@ export class Game extends Script {
             // atlas from one painted picture, so the light in the sky and the light on
             // the geometry agree. ?sky=day brings the old HDR back for comparison.
             let day = false;
-            try { day = new URLSearchParams(location.search).get('sky') === 'day'; } catch (e) { }
+            try { day = new URLSearchParams(location.search).get('sky') === 'hdr'; } catch (e) { }
             if (!day) {
                 // THE PHOTOGRAPHED SKY IS THE DEFAULT NOW. Everything painted - the gradient
                 // sphere, the lobed cloud clusters and the billboard sun disc - is switched
