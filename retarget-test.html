@@ -14,15 +14,15 @@
 <body>
 <canvas id="c"></canvas>
 <div id="out">loading...</div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=406" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=407" } }</script>
 <script type="module">
 // RETARGET CHECK. Not a game page: it exists so the retarget can be proven by NUMBERS on the
 // served build, because the match cannot be rendered or even evaluated on a machine with one
 // core. It loads the soldier and the clip set, drives the clip rig, retargets onto the
 // soldier's ValveBiped skeleton, and prints where the bones actually ended up.
 import * as pc from 'playcanvas';
-import { ClipSet } from './animator.mjs?v=406';
-import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=406';
+import { ClipSet } from './animator.mjs?v=407';
+import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=407';
 
 const out = document.getElementById('out');
 const log = (s, cls) => { out.innerHTML += (cls ? '<span class="' + cls + '">' + s + '</span>' : s) + '\n'; try { console.log('RT ' + s); } catch (e) { } };
@@ -52,7 +52,7 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
 
 (async () => {
   try {
-    const bodyAsset = await loadModel('./assets/velikan.glb?v=406');
+    const bodyAsset = await loadModel('./assets/velikan.glb?v=407');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'Soldier';
     app.root.addChild(body);
@@ -61,7 +61,7 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
     // clip rig's, and rotating only one of them made a correct retarget look mirrored.
     // The camera is placed to see the soldier from the side instead.
 
-    const set = await ClipSet.load(app, './assets/anims-core.glb?v=406');
+    const set = await ClipSet.load(app, './assets/anims-core.glb?v=407');
     log('clips: ' + set.names.length);
 
     // the hidden clip rig: the source skeleton the tracks actually address
@@ -119,6 +119,12 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
         // identical for three different aim algorithms.
         rtHand: rt.pairsBySrc.get('hand_l') ? { name: rt.pairsBySrc.get('hand_l').name, pos: (() => { const q = rt.pairsBySrc.get('hand_l').getPosition(); return { x: +q.x.toFixed(3), y: +q.y.toFixed(3), z: +q.z.toFixed(3) }; })() } : null,
         measuredHand: hl ? { name: hl.name, pos: (() => { const q = hl.getPosition(); return { x: +q.x.toFixed(3), y: +q.y.toFixed(3), z: +q.z.toFixed(3) }; })() } : null,
+        chain: (() => {
+            const out = {};
+            const add = (tag, e) => { if (!e) return; const p = e.getPosition(); out[tag] = { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2) }; };
+            ['clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l'].forEach((n) => { add('dst_' + n, rt.pairsBySrc.get(n)); add('src_' + n, srcNames[n]); });
+            return out;
+        })(),
         poke: (() => {
             const arm = rt.pairsBySrc.get('upperarm_l');
             if (!arm || !hl) return null;

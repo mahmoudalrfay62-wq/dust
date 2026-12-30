@@ -234,7 +234,13 @@ export class Retargeter {
             let dRot = worldRot(dst[0].parent);
             for (let i = 0; i < dst.length - 1; i++) {
                 const want = sPos[i + 1].clone().sub(sPos[i]);
-                const cur = dRot.clone().transformVector(dst[i + 1].getLocalPosition());
+                // THE BONE'S OWN WORLD ROTATION, not its parent's. This line read the parent's
+                // frame, so the swing was measured against a direction the segment does not
+                // actually point in - the clavicle came out right by luck and the upper arm
+                // and forearm were rotated by the wrong angle, which is why three different
+                // aim algorithms all left the hands hanging at the soldier's side.
+                const boneWorld = dRot.clone().mul(dst[i].getLocalRotation());
+                const cur = boneWorld.clone().transformVector(dst[i + 1].getLocalPosition());
                 if (want.lengthSq() < 1e-10 || cur.lengthSq() < 1e-10) break;
                 want.normalize(); cur.normalize();
                 const dot = Math.max(-1, Math.min(1, cur.dot(want)));
@@ -243,14 +249,14 @@ export class Retargeter {
                     if (axis.lengthSq() > 1e-12) {
                         axis.normalize();
                         const swing = new pc.Quat().setFromAxisAngle(axis, Math.acos(dot) * 180 / Math.PI);
-                        const newWorld = swing.clone().mul(dRot);
+                        const newWorld = swing.clone().mul(boneWorld);
                         this.lastAim[names[i]] = +(Math.acos(dot) * 180 / Math.PI).toFixed(1);
                         dst[i].setLocalRotation(dRot.clone().invert().mul(newWorld));
                         dRot = newWorld;
                         continue;
                     }
                 }
-                dRot = dRot.clone().mul(dst[i].getLocalRotation());
+                dRot = boneWorld;
             }
             // the hand keeps the copy pass's own rotation: its aim has no mapped child to
             // measure against, and the wrist angle is small next to the shoulder and elbow.
