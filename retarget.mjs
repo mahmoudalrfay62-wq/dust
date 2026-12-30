@@ -110,10 +110,37 @@ export class Retargeter {
         for (const [src, dst] of this.res.pairs) {
             const sb = srcBones[src];
             if (!sb || !dst) continue;
+            // PER-BONE AXIS ALIGNMENT. The two rigs bind their arms differently (A-pose here,
+            // T-pose in the clip set), so the same local rotation means a different thing on
+            // each. A is the rotation that takes the source bone's own rest direction - the
+            // local direction toward its child - onto the target bone's. The clip's rotation
+            // is conjugated by it, so a 30 degree lift of the source's upper arm becomes a 30
+            // degree lift of the soldier's upper arm whatever axis either one stores it on.
+            const childOf = (e, names) => {
+                for (const c of e.children) { if (names[c.name]) return c; }
+                return e.children.length ? e.children[0] : null;
+            };
+            const srcChild = childOf(sb, srcBones);
+            const dstChild = childOf(dst, indexByName(dst));
+            let align = new pc.Quat();
+            try {
+                if (srcChild && dstChild) {
+                    const sd = srcChild.getLocalPosition().clone().normalize();
+                    const dd = dstChild.getLocalPosition().clone().normalize();
+                    const dot = Math.max(-1, Math.min(1, sd.dot(dd)));
+                    const axis = new pc.Vec3().cross(sd, dd);
+                    if (axis.length() > 1e-5 && Math.abs(dot) < 0.9999) {
+                        axis.normalize();
+                        align.setFromAxisAngle(axis, Math.acos(dot) * 180 / Math.PI);
+                    }
+                }
+            } catch (e) { }
             this.rest.set(src, {
                 dst,
                 srcRest: sb.getLocalRotation().clone(),
-                dstRest: dst.getLocalRotation().clone()
+                dstRest: dst.getLocalRotation().clone(),
+                align,
+                alignInv: align.clone().invert()
             });
         }
         this._q = new pc.Quat();
@@ -147,7 +174,11 @@ export class Retargeter {
             // q_dst = dstRest * inverse(srcRest) * q_src: the clip's rotation expressed
             // relative to the source bone's rest, then applied on top of the target's rest.
             this._i.copy(rec.srcRest).invert();
-            this._q.copy(rec.dstRest).mul(this._i).mul(sb.getLocalRotation());
+            // delta in the source bone's own frame
+            this._q.copy(this._i).mul(sb.getLocalRotation());
+            // re-expressed on the soldier's bone axis, then put on top of its rest pose
+            if (rec.align) { this._q.copy(rec.align).mul(this._q).mul(rec.alignInv); }
+            this._q.copy(rec.dstRest).mul(this._q);
             dst.setLocalRotation(this._q);
         }
     }
