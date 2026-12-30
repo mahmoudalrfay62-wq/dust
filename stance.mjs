@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v481';
+import { solveTwoBoneIK } from './arm-ik.mjs?v482';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -44,7 +44,7 @@ export function fitCrouchLegs(pb, blend, forward) {
  * Built against stance.html frames, not against theory.
  * @param {Vec3} forward flattened body forward, world space
  */
-export function fitSlideLegs(pb, blend, forward) {
+export function fitSlideLegs(pb, blend, forward, opts) {
     const hips = pb && pb['B-hips'];
     if (!hips) return;
     const L = footOf(pb, 'L'), R = footOf(pb, 'R');
@@ -63,8 +63,11 @@ export function fitSlideLegs(pb, blend, forward) {
     // leg 0.72 m along a forward vector that was itself backwards for this body, so the frame read
     // as a kneeling man with a leg out behind him. The lead foot is out in front, the trailing foot
     // is under and slightly behind the hips, and both are on the deck.
+    const back = (opts && opts.back != null) ? opts.back : 0.22;   // hips behind the lead foot
     const lead = new Vec3(hp.x + ux * 0.80, deck, hp.z + uz * 0.80);
     const trail = new Vec3(hp.x - ux * 0.12, deck, hp.z - uz * 0.12);
+    // the hips slide back over the trailing leg, which is what makes the body long instead of stacked
+    hips.setPosition(hp.x - ux * back, hp.y - SLIDE_DROP * blend, hp.z - uz * back);
     solveTwoBoneIK(pb['B-thigh.L'], pb['B-shin.L'], L, lead, null, new Vec3(0, -1, 0));
     solveTwoBoneIK(pb['B-thigh.R'], pb['B-shin.R'], R, trail, null, new Vec3(0, -1, 0));
 }

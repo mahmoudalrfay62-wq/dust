@@ -30,8 +30,8 @@
 // A frame from here is evidence about the game because nothing here is re-derived: if the pose
 // looks wrong in this page it is wrong in the game.
 import * as pc from 'playcanvas';
-import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward, reclineTorso, levelHead } from './stance.mjs?v481';
-import { carryQuat, dressRifle } from './carry.mjs?v481';
+import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward, reclineTorso, levelHead } from './stance.mjs?v482';
+import { carryQuat, dressRifle } from './carry.mjs?v482';
 
 const out = document.getElementById('out');
 const log = (s) => { out.textContent += '\n' + s; };
@@ -40,6 +40,9 @@ out.textContent = 'booting';
 const q = new URLSearchParams(location.search);
 if (q.get('debug') === '1') out.classList.add('on');
 const view = (q.get('view') || 'q').toLowerCase();
+// tuning knobs for the slide, so an angle can be tried by URL instead of by push
+const lean = parseFloat(q.get('lean') || '-50');
+const back = parseFloat(q.get('back') || '0.22');
 const stance = (q.get('stance') || 'stand').toLowerCase();
 const blend = parseFloat(q.get('blend') || '1');
 const proneMode = stance === 'prone';
@@ -115,7 +118,7 @@ app.start();
     const applyStance = () => {
       if (blend <= 0) return;
       if (stance === 'crouch') fitCrouchLegs(names, blend, fwd);
-      else if (stance === 'slide') { fitSlideLegs(names, blend, fwd); reclineTorso(names, 32 * blend, fwd); levelHead(names); }
+      else if (stance === 'slide') { fitSlideLegs(names, blend, fwd, { back }); reclineTorso(names, lean * blend, fwd); levelHead(names); }
       else if (stance === 'prone') { fitProneLegs(names, fwd); liftProneHead(names); }
     };
 
@@ -129,7 +132,7 @@ app.start();
       const hips = P('B-hips'), head = P('B-head'), knee = P('B-shin.L'), foot = P('B-foot.L'), toe = P('B-toe.L');
       const chest = P('B-chest'), spine = P('B-spine');
       // the deck is y=0 on this page, so every number below IS the height above the ground
-      log('HEIGHTS ' + JSON.stringify({ chest: chest && chest[1], spine: spine && spine[1], hips: hips && hips[1], knee: knee && knee[1], foot: foot && foot[1], toe: toe && toe[1], head: head && head[1] }));
+      log('HEIGHTS ' + JSON.stringify({ headFwd: (head && hips) ? +(head[2] - hips[2]).toFixed(2) : null, chestFwd: (chest && hips) ? +(chest[2] - hips[2]).toFixed(2) : null, chest: chest && chest[1], spine: spine && spine[1], hips: hips && hips[1], knee: knee && knee[1], foot: foot && foot[1], toe: toe && toe[1], head: head && head[1] }));
       log('STATS ' + JSON.stringify({ stance, blend, hips, head, knee, foot, toe,
         hipsFoot: (hips && foot) ? +(foot[1] - hips[1]).toFixed(2) : null,
         hipsKnee: (hips && knee) ? +(knee[1] - hips[1]).toFixed(2) : null }));
