@@ -19,7 +19,7 @@ const add = (a, b, s) => ({ x: a.x + b.x * s, y: a.y + b.y * s, z: a.z + b.z * s
 /**
  * @returns {{reached:number, elbow:[number,number,number], hand:[number,number,number]}|null}
  */
-export function solveTwoBoneIK(upper, fore, hand, target, poleHint) {
+export function solveTwoBoneIK(upper, fore, hand, target, poleHint, forcePole) {
     const S = v3(upper.getPosition());
     const E = v3(fore.getPosition());
     const H = v3(hand.getPosition());
@@ -43,6 +43,13 @@ export function solveTwoBoneIK(upper, fore, hand, target, poleHint) {
     let p = sub(E, S);
     const pd = p.x * u.x + p.y * u.y + p.z * u.z;
     p = { x: p.x - pd * u.x, y: p.y - pd * u.y, z: p.z - pd * u.z };
+    // forcePole: bend the joint toward this direction instead of wherever it currently is. Used by
+    // the prone legs, where the knee has to break downward toward the ground and the clip leaves it
+    // pointing up.
+    if (forcePole) {
+        const hd = forcePole.x * u.x + forcePole.y * u.y + forcePole.z * u.z;
+        p = { x: forcePole.x - hd * u.x, y: forcePole.y - hd * u.y, z: forcePole.z - hd * u.z };
+    }
     if (len(p) < 1e-4) {
         const hint = poleHint || { x: 0, y: -1, z: 0 };
         const hd = hint.x * u.x + hint.y * u.y + hint.z * u.z;
