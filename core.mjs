@@ -6020,6 +6020,103 @@ export class Game extends Script {
         }
     }
 
+    // ------------------------------------------------------------- war mode: tanks
+    // WAR MODE, EGYPT AGAINST ARGENTINA, WITH TANKS. A tank is a hull, a turret and a barrel,
+    // it has health, it is a real hit target for the same raycast the bots use, and the player
+    // can get into one and drive it. It is deliberately simple: the hull follows whoever is
+    // driving it, the turret follows the camera, and the main gun is the weapon he already has.
+    buildTank(x, z, team) {
+        const hull = new Entity('Tank' + (this._tanks ? this._tanks.length : 0));
+        const bodyMat = this.mat(new Color(team === 'EGY' ? 0.30 : 0.36, team === 'EGY' ? 0.34 : 0.30, team === 'EGY' ? 0.22 : 0.24), { metalness: 0.35, gloss: 0.45 });
+        const hullMesh = new Entity('Hull');
+        hullMesh.addComponent('render', { type: 'box', material: bodyMat, castShadows: true, receiveShadows: true });
+        hullMesh.setLocalScale(3.4, 1.1, 5.6);
+        hull.addChild(hullMesh);
+        const turret = new Entity('Turret');
+        turret.addComponent('render', { type: 'box', material: bodyMat, castShadows: true });
+        turret.setLocalScale(2.0, 0.8, 2.6);
+        turret.setLocalPosition(0, 0.95, -0.3);
+        hull.addChild(turret);
+        const barrel = new Entity('Barrel');
+        barrel.addComponent('render', { type: 'box', material: bodyMat, castShadows: true });
+        barrel.setLocalScale(0.26, 0.26, 3.6);
+        barrel.setLocalPosition(0, 1.05, -2.4);
+        hull.addChild(barrel);
+        const ground = this.groundHeightAt(x, z, 2.6);
+        hull.setPosition(x, (isFinite(ground) ? ground : 0) + 0.75, z);
+        this.world.addChild(hull);
+        const t = {
+            entity: hull, turret, barrel, hp: 320, dead: false, flash: 0, team: team || 'EGY',
+            box: { min: new Vec3(0, 0, 0), max: new Vec3(0, 0, 0) }
+        };
+        t.onDeath = () => {
+            t.dead = true;
+            // a wreck, not a vanishing tank: the hull darkens and stays where it died
+            try { hullMesh.render.material = this.mat(new Color(0.10, 0.10, 0.11), { metalness: 0.2, gloss: 0.1 }); } catch (e) { }
+            try { if (this.fx && this.fx.boom) this.fx.boom(hull.getPosition()); } catch (e) { }
+        };
+        if (!this._tanks) this._tanks = [];
+        this._tanks.push(t);
+        if (this.wp && this.wp.targets) this.wp.targets.push(t);
+        return t;
+    }
+
+    spawnTanks() {
+        if (this._tanks && this._tanks.length) return this._tanks;
+        const p = this.player ? this.player.getPosition() : { x: 0, z: 0 };
+        const put = (ang, dist, team) => {
+            const x = p.x + Math.cos(ang) * dist, z = p.z + Math.sin(ang) * dist;
+            const t = this.buildTank(x, z, team);
+            return t;
+        };
+        put(0.6, 14, 'EGY'); put(-0.6, 14, 'EGY');
+        put(2.4, 22, 'ARG'); put(-2.4, 22, 'ARG');
+        return this._tanks;
+    }
+
+    // the player gets in and out with F; while he is in, the hull follows him and the turret
+    // follows his view, so driving and aiming feel like the rest of the game
+    toggleTank() {
+        if (!this._tanks || !this._tanks.length) return false;
+        if (this._tankMounted) { this._tankMounted = null; return true; }
+        const p = this.player ? this.player.getPosition() : null;
+        if (!p) return false;
+        let best = null, bd = 6;
+        for (const t of this._tanks) {
+            if (t.dead) continue;
+            const q = t.entity.getPosition();
+            const d = Math.hypot(q.x - p.x, q.z - p.z);
+            if (d < bd) { bd = d; best = t; }
+        }
+        if (!best) return false;
+        this._tankMounted = best;
+        return true;
+    }
+
+    updateTanks(dt) {
+        if (!this._tanks) return;
+        const cam = this.wp && this.wp.entity;
+        for (const t of this._tanks) {
+            const q = t.entity.getPosition();
+            // the hit box follows the hull: a tank must be shootable where it looks
+            t.box.min.set(q.x - 1.9, q.y - 0.9, q.z - 3.0);
+            t.box.max.set(q.x + 1.9, q.y + 1.5, q.z + 3.0);
+            if (t.dead) continue;
+            if (t === this._tankMounted && this.player) {
+                // driven: the hull takes the driver's ground position and heading
+                const p = this.player.getPosition();
+                const yaw = this.mv ? this.mv.yaw : 0;
+                t.entity.setPosition(p.x, p.y - 0.35, p.z);
+                t.entity.setEulerAngles(0, yaw * 180 / Math.PI, 0);
+            }
+            if (cam && t.turret) {
+                const cp = cam.getPosition();
+                const yaw = Math.atan2(cp.x - q.x, cp.z - q.z) * 180 / Math.PI;
+                try { t.turret.setLocalEulerAngles(0, yaw - t.entity.getEulerAngles().y, 0); } catch (e) { }
+            }
+        }
+    }
+
     // ------------------------------------------------------------- grenades
     // One type: a frag with an arc, a 2.5 s fuse, damage that falls off with
     // distance and a blast he can see. Thrown from the JUMP disc on a long press.
@@ -6653,6 +6750,11 @@ export class Game extends Script {
         // which moved that compile out of the loading screen and into the fight.
         // So the bots are spawned and drawn once here, while the loading card still covers
         // the canvas, and hidden again before the front end appears.
+        if (this.mode === 'war' && this.mapReady && this.player && !this._tanksSpawned) {
+            this._tanksSpawned = true;
+            try { this.spawnTanks(); } catch (e) { console.warn('tanks', e && e.message); }
+        }
+        if (this._tanks && this._tanks.length) { try { this.updateTanks(dt); } catch (e) { } }
         if (!this._botsWarmed && this.mapReady && this.character && this.wp && this._botsWanted !== false) {
             this._botsWarmed = true;
             try {

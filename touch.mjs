@@ -137,6 +137,7 @@ export function initTouchControls(mv, wp, app) {
     // Sourced artwork rather than hand-drawn paths, at his request. Each is the icon's own
     // markup, scaled from its 24x24 box into this layer's 48x48 one.
     const ICON = {
+        tank: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><rect x="5" y="14" width="14" height="5" rx="1.5"/><rect x="9" y="10" width="6" height="4" rx="1"/><path d="M15 11h4"/><circle cx="8" cy="19" r="1.4"/><circle cx="12" cy="19" r="1.4"/><circle cx="16" cy="19" r="1.4"/></g>',
         fire: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" /></g>',
         aim: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><circle cx="12" cy="12" r="10" /> <line x1="22" x2="18" y1="12" y2="12" /> <line x1="6" x2="2" y1="12" y2="12" /> <line x1="12" x2="12" y1="6" y2="2" /> <line x1="12" x2="12" y1="22" y2="18" /></g>',
         jump: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><path d="m5 12 7-7 7 7" /> <path d="M12 19V5" /></g>',
@@ -210,6 +211,16 @@ export function initTouchControls(mv, wp, app) {
     nadeCount.style.cssText = 'position:absolute;right:14%;bottom:10%;font:700 10px ui-monospace,monospace;color:#ffd9a3;text-shadow:0 1px 3px rgba(0,0,0,.9);pointer-events:none;';
     nadeCount.textContent = '2';
     grenade.appendChild(nadeCount);
+    // ONE NEW CONTROL FOR TANKS, NOT A SECOND HUD (the button itself is made above, next to the
+    // other discs, so its handler lives with them).
+    const tankBtn = makeButton('TANK', 0.5, 'tank');
+    // GET IN, GET OUT. One control; the stick drives and FIRE fires, exactly as they already do.
+    const tankTap = (e) => {
+        if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
+        try { const g = window.DUST && window.DUST.game; if (g && g.toggleTank) g.toggleTank(); } catch (err) { }
+    };
+    tankBtn.addEventListener('touchstart', tankTap, { passive: false });
+    tankBtn.addEventListener('click', tankTap);
     const turnL = makeButton('TURN_L', 0.32, 'left');
     const turnR = makeButton('TURN_R', 0.32, 'right');
 
@@ -313,6 +324,12 @@ export function initTouchControls(mv, wp, app) {
         place(slideBtn, stanceS, colB, bpad + jumpS + stanceS + GAP * 2);
         place(reloadBtn, reloadS, colC, bpad);
         place(grenade, nadeS, colC, bpad + reloadS + GAP);
+        // the tank button sits above the grenade in the same column, still inside the chain
+        place(tankBtn, nadeS, colC, bpad + reloadS + nadeS + GAP * 2);
+        try {
+            const gm = window.DUST && window.DUST.game;
+            tankBtn.style.display = (gm && gm.mode === 'war') ? '' : 'none';
+        } catch (e) { tankBtn.style.display = 'none'; }
         // the arrows, when he switches them on: two narrow vertical strips at the far
         // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
         // against the edge points right; the one inside it points left. Nothing about
@@ -586,7 +603,7 @@ export function initTouchControls(mv, wp, app) {
         return sx >= r.left - p && sx <= r.right + p && sy >= r.top - p && sy <= r.bottom + p;
     };
     const overButton = (sx, sy) => {
-        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade];
+        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade, tankBtn];
         if (padEl) list.push(padEl);
         if (typeof gear !== 'undefined' && gear) list.push(gear);
         for (let i = 0; i < list.length; i++) if (list[i] && discAt(list[i], sx, sy, 0)) return true;

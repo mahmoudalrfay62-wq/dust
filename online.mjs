@@ -1,5 +1,5 @@
 import { Net } from './net.mjs?v519';
-import { Rooms } from './rooms.mjs?v524';
+import { Rooms } from './rooms.mjs?v527';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -97,6 +97,10 @@ export function initOnline(game) {
             <div class="row"><button class="btn" id="on-copy-answer">COPY CODE</button></div>
           </div>
         </div>
+        <div id="on-ready" style="display:none">
+          <div class="row"><button class="btn primary" id="on-ready-btn" style="flex:1;min-height:56px;font-size:15px">READY</button></div>
+          <div class="hint" id="on-ready-line">press READY when you are set - the match starts when you both are</div>
+        </div>
         <div class="row mic"><button class="btn" id="on-mic">MIC OFF</button><button class="btn" id="on-mute">MUTE THEM</button><span class="hint" id="on-mic-why"></span></div>
         <div class="state" id="on-state">not connected</div>
         <div class="state" id="on-link-info">-</div>
@@ -111,7 +115,14 @@ export function initOnline(game) {
     window.DUST_NET = net;
     window.DUST_ROOMS = rooms;
     // whatever transport is carrying the match has to be the one the game talks to
-    const useTransport = (t) => { window.DUST_NET = t; t.onData = (m) => { try { if (game && game._netData) game._netData(m); } catch (e) { } }; };
+    const useTransport = (t) => {
+        window.DUST_NET = t;
+        t.onData = (m) => {
+            if (onReadyMsg(m)) return;                    // the ready handshake stays in the panel
+            try { if (game && game._netData) game._netData(m); } catch (e) { }
+        };
+        paintReady();
+    };
 
     const setState = (text, kind) => {
         const s = $('on-state');
@@ -121,7 +132,8 @@ export function initOnline(game) {
     const onTransportState = (state, reason, peer) => {
         // the game needs the same event: it is what starts the state sync
         try { if (game && game.netEvent) game.netEvent(state, reason, peer); } catch (e) { }
-        if (state === 'connected') { clearTimeout(connectTimer); setState('connected to ' + (peer || 'the other phone'), 'ok'); }
+        if (state === 'connected') { clearTimeout(connectTimer); setState('connected to ' + (peer || 'the other phone'), 'ok'); paintReady(); }
+        else if (state === 'failed' || state === 'idle') { ready.peerAsked = false; ready.started = false; window.__dustStarting = false; paintReady(); }
         else if (state === 'connecting') setState('connecting — ' + (reason || ''), '');
         else if (state === 'failed') {
             // A DEAD ROOM MUST NOT BE A DEAD END. If the room does not answer, the old
@@ -134,23 +146,64 @@ export function initOnline(game) {
     net.onState = onTransportState;
     rooms.onState = onTransportState;
 
-    // a connect that never lands must not leave him staring at "connecting" at 3 am
-    let connectTimer = null;
-    // the clock only covers the ICE attempt, never the human part: the host waits
-    // 12 s after it pastes the reply code, the guest gets a minute because it is
-    // sitting there while its friend copies a code by hand
-    const armTimeout = (ms) => {
-        clearTimeout(connectTimer);
-        connectTimer = setTimeout(() => {
-            if (net.state === 'connected') return;
-            // do NOT close the peer here: that is what turned one slow attempt into a dead
-            // invite ("no invite is open") and forced him to redo the whole exchange
-            setState('مش قادر أوصل. اتأكد إن الجهازين على نفس الشبكة واضغط CONNECT تاني', 'bad');
-        }, ms || 12000);
+    // ---------------------------------------------------------------- ready and start
+    // HIS OWN FLOW, because it is the clearer one: THE HOST IS THE ADMIN. The joiner presses
+    // READY, which is a request and starts nothing; the host sees that his friend wants to
+    // start and presses START, which begins the match for both at the same moment. The joiner
+    // is never left on a dead screen - he is told he is waiting on the host by name.
+    const ready = { peerAsked: false, started: false };
+    const isHost = () => !!(window.DUST_NET && window.DUST_NET.role === 'host');
+    const peerLabel = () => (window.DUST_NET && window.DUST_NET.peerName) || 'your friend';
+    const paintReady = () => {
+        const strip = $('on-ready');
+        const connected = !!(window.DUST_NET && window.DUST_NET.state === 'connected');
+        if (strip) strip.style.display = connected ? '' : 'none';
+        const btn = $('on-ready-btn');
+        const line = $('on-ready-line');
+        if (!connected) return;
+        if (btn) {
+            btn.textContent = isHost() ? 'START' : 'READY';
+            btn.className = 'btn primary';
+            btn.disabled = false;
+        }
+        if (line) {
+            if (isHost()) {
+                line.textContent = ready.peerAsked
+                    ? peerLabel() + ' wants to start - press START'
+                    : 'waiting for ' + peerLabel() + ' to be ready';
+            } else {
+                line.textContent = ready.started
+                    ? 'starting'
+                    : 'waiting for ' + peerLabel() + ' to start the match';
+            }
+        }
     };
-
-    // TWO PATHS, NOT A CHOICE OF CODE STRINGS: create a room, or join one. The digits are the
-    // only thing that crosses between the phones.
+    const startBoth = () => {
+        if (window.__dustStarting) return;
+        window.__dustStarting = true;
+        setState('starting the match', 'ok');
+        setTimeout(() => {
+            try { const b = document.getElementById('on-close-top'); if (b) b.click(); } catch (e) { }
+            const play = document.getElementById('m-play');
+            if (play) { try { play.click(); } catch (e) { } }
+            else { try { const g = window.DUST && window.DUST.game; if (g && g.startMatch) g.startMatch('dm'); } catch (e) { } }
+        }, 250);
+    };
+    const onReadyMsg = (m) => {
+        if (!m) return false;
+        if (m.t === 'ready') {          // the joiner asking to start
+            ready.peerAsked = true;
+            paintReady();
+            return true;
+        }
+        if (m.t === 'start') {          // the host starting the match for both
+            ready.started = true;
+            paintReady();
+            startBoth();
+            return true;
+        }
+        return false;
+    };
     const showCreated = (on) => { const e = $('on-created'); if (e) e.style.display = on ? '' : 'none'; };
     const showJoining = (on) => { const e = $('on-joining'); if (e) e.style.display = on ? '' : 'none'; };
     const showOld = (on) => { const e = $('on-old'); if (e) e.style.display = on ? '' : 'none'; const b = $('on-old-body'); if (b && on) b.style.display = ''; };
@@ -197,6 +250,19 @@ export function initOnline(game) {
         rooms._name = (($('on-join-name') && $('on-join-name').value) || 'player 2');
         try { await rooms.joinRoom(v, rooms._name); }
         catch (err) { setState('failed — ' + (err.message || 'no answer') + '. Use the long way below, or press RETRY.', 'bad'); showOld(true); }
+    });
+    tap($('on-ready-btn'), () => {
+        const t = window.DUST_NET;
+        if (isHost()) {
+            // the admin starts it, for both
+            try { if (t && t.send) t.send({ t: 'start' }); } catch (e) { }
+            startBoth();
+        } else {
+            // the joiner asks; the host decides
+            ready.started = false;
+            try { if (t && t.send) t.send({ t: 'ready' }); } catch (e) { }
+            paintReady();
+        }
     });
     tap($('on-old-host'), () => { showOld(true); });
     tap($('on-old-join'), () => { showOld(true); });
