@@ -30,8 +30,8 @@
 // A frame from here is evidence about the game because nothing here is re-derived: if the pose
 // looks wrong in this page it is wrong in the game.
 import * as pc from 'playcanvas';
-import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward } from './stance.mjs?v477';
-import { carryQuat } from './carry.mjs?v477';
+import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward } from './stance.mjs?v478';
+import { carryQuat, dressRifle } from './carry.mjs?v478';
 
 const out = document.getElementById('out');
 const log = (s) => { out.textContent += '\n' + s; };
@@ -104,7 +104,8 @@ app.start();
         rifle = rAsset.resource.instantiateRenderEntity();
         prop.addChild(rifle);
         rifle.setLocalPosition(0, 0, 0);
-        log('rifle on the prop bone');
+        dressRifle(rifle);
+        log('rifle on the prop bone, dressed');
       } else log('rifle MISSING (prop ' + !!prop + ', asset ' + !!rAsset + ')');
     }
 
