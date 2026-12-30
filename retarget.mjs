@@ -111,20 +111,6 @@ export class Retargeter {
         // Measured by the audit on the served build: the body faces 90 degrees off its
         // direction of travel. The fix is to re-base the pelvis on the soldier's own rest
         // orientation, captured here before any clip runs, and applied as one constant.
-        // THE SOLDIER'S OWN REST FACING, captured before a single clip runs. The audit measured
-        // the clip body facing 90 degrees off its direction of travel; to know whether that is
-        // the retarget twisting the body or just the two rigs' rest poses differing, the only
-        // valid reference is this body's own rest shoulder line.
-        this.restShoulders = null;
-        try {
-            const l = this.pairsBySrc.get('clavicle_l'), r = this.pairsBySrc.get('clavicle_r');
-            if (l && r) {
-                const a = l.getPosition(), b = r.getPosition();
-                const v = new pc.Vec3(a.x - b.x, a.y - b.y, a.z - b.z);
-                v.normalize();
-                this.restShoulders = { x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3) };
-            }
-        } catch (e) { }
         this.pelvisRest = null;
         this.pelvisFix = null;
         this.rest = new Map();
@@ -179,6 +165,20 @@ export class Retargeter {
                          'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r'];
         this.pairsBySrc = new Map();
         for (const [src, dst] of this.res.pairs) this.pairsBySrc.set(src, dst);
+        // THE SOLDIER'S OWN REST FACING, captured before a single clip runs. The audit measured
+        // the clip body facing 90 degrees off its direction of travel; to know whether that is
+        // the retarget twisting the body or just the two rigs' rest poses differing, the only
+        // valid reference is this body's own rest shoulder line.
+        this.restShoulders = null;
+        try {
+            const l = this.pairsBySrc.get('clavicle_l'), r = this.pairsBySrc.get('clavicle_r');
+            if (l && r) {
+                const a = l.getPosition(), b = r.getPosition();
+                const v = new pc.Vec3(a.x - b.x, a.y - b.y, a.z - b.z);
+                v.normalize();
+                this.restShoulders = { x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3) };
+            }
+        } catch (e) { }
     }
 
     get coverage() {
