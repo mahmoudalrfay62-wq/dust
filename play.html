@@ -341,17 +341,17 @@
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v360"
+    "dust-touch": "./touch.mjs?v365"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v364';
+import { initSettings } from './settings.mjs?v365';
+import { initOnline } from './online.mjs?v365';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v364';
-import { PlayerMovement } from './player-movement.mjs?v364';
-import { Weapon } from './gun.mjs?v364';
+import { Game } from './core.mjs?v365';
+import { PlayerMovement } from './player-movement.mjs?v365';
+import { Weapon } from './gun.mjs?v365';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -400,7 +400,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 364;
+const BUILD = 365;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
