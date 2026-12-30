@@ -7,8 +7,8 @@
 <style>
   html,body{margin:0;height:100%;background:#12161c;overflow:hidden;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8eef5;}
   #c{display:block;width:100%;height:100%;}
-  #bar{position:fixed;left:0;right:0;bottom:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:5px;background:linear-gradient(180deg,rgba(8,12,17,0),rgba(8,12,17,.88));}
-  #bar button{flex:1 1 22%;min-width:70px;padding:8px 3px;font:600 10px ui-monospace,Menlo,monospace;letter-spacing:.05em;color:#dfe9f3;background:rgba(22,30,40,.92);border:1px solid rgba(120,150,180,.35);border-radius:6px;}
+  #bar{position:fixed;left:0;right:0;bottom:0;max-height:34vh;overflow-y:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:4px;background:linear-gradient(180deg,rgba(8,12,17,.2),rgba(8,12,17,.92));}
+  #bar button{flex:1 1 18%;min-width:58px;padding:6px 2px;font:600 9px ui-monospace,Menlo,monospace;letter-spacing:.05em;color:#dfe9f3;background:rgba(22,30,40,.92);border:1px solid rgba(120,150,180,.35);border-radius:6px;}
   #bar button.on{background:#2c6ea8;border-color:#7fb6e6;color:#fff;}
   #top{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:10px;right:10px;display:flex;justify-content:space-between;align-items:baseline;font-size:11px;letter-spacing:.10em;}
   #clip{font-weight:700;color:#ffd9a3;font-size:13px;}
@@ -19,7 +19,7 @@
 <canvas id="c"></canvas>
 <div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=373" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=374" } }</script>
 <script type="module">
 // ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
 // side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
@@ -79,7 +79,7 @@ function play(name) {
   [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
 }
 
-app.assets.loadFromUrl('./assets/anims-core.glb?v=373', 'container', (err, asset) => {
+app.assets.loadFromUrl('./assets/anims-core.glb?v=374', 'container', (err, asset) => {
   if (err || !asset) { clipEl.textContent = 'set failed to load'; return; }
   body = asset.resource.instantiateRenderEntity();
   body.name = 'PreviewBody';
@@ -95,8 +95,24 @@ app.assets.loadFromUrl('./assets/anims-core.glb?v=373', 'container', (err, asset
     e.children.forEach(fix);
   };
   fix(body);
+  // THE ENGINE NAMES A TRACK AFTER ITS RESOURCE PATH ('anims-core.glb/animation/4'), not
+  // after the clip name in the GLB, so the buttons came up labelled with file paths. The
+  // GLB's own animation order is fixed and is listed here, and the index at the end of the
+  // path is checked against it before a name is used - if the order ever changes the label
+  // falls back to the index instead of lying about which clip is playing.
+  const GLB_CLIPS = ['Crouch_Fwd_Loop','Crouch_Idle_Loop','Death01','Hit_Chest','Hit_Head',
+    'Idle_Loop','Jog_Fwd_Loop','Jump_Land','Jump_Loop','Jump_Start','Pistol_Aim_Down',
+    'Pistol_Aim_Neutral','Pistol_Aim_Up','Pistol_Idle_Loop','Punch_Cross','Punch_Jab',
+    'Sprint_Loop','Walk_Loop','Hit_Knockback','Melee_Hook','Melee_Hook_Rec','Slide_Exit',
+    'Slide_Loop','Slide_Start'];
   const have = {};
-  tracks.forEach((t) => { have[t.name] = t; try { body.anim.assignAnimation(t.name, t); } catch (e) {} });
+  tracks.forEach((t) => {
+    const m = /\/(\d+)$/.exec(t.name || '');
+    const idx = m ? parseInt(m[1], 10) : -1;
+    const label = (idx >= 0 && GLB_CLIPS[idx]) ? GLB_CLIPS[idx] : (t.name || 'clip');
+    have[label] = t;
+    try { body.anim.assignAnimation(label, t); } catch (e) { console.warn('assign failed', label, e && e.message); }
+  });
   const list = WANT.filter((n) => have[n]);
   const extra = Object.keys(have).filter((n) => !WANT.includes(n));
   list.concat(extra).forEach((n) => {
