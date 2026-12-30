@@ -127,7 +127,7 @@ export class Rooms {
                     this._downSince = 0;
                     this._reopenTries = 0;
                     try { registerRoom(this.room, this.peerName, 1); } catch (e) { }   // re-arm the beat
-                    this._set('connecting', 'room ' + this.room + ' is open again');
+                    this._set('ok', 'room ' + this.room + ' is open again');
                 }).catch((e) => {
                     const why = String((e && e.message) || e || '');
                     plog('reopen-fail', { try: attempt, why });
@@ -248,7 +248,7 @@ export class Rooms {
             this._nextTry = 0;
             this._wantRebuild = false;
             this._nudges = 0;
-            if (this._announcedDown) { this._announcedDown = false; this._set('connecting', 'room ' + this.room + ' is open - send those six digits to your friend'); }
+            if (this._announcedDown) { this._announcedDown = false; this._set('ok', 'room ' + this.room + ' is open - send those six digits to your friend'); }
             return;
         }
         if (!this._downSince) this._downSince = now;
@@ -274,7 +274,7 @@ export class Rooms {
             try { p.reconnect(); } catch (e) { plog('reconnect-threw', { why: String((e && e.message) || e) }); }
             this._peerBorn = now;             // give it the grace period to come back
             this._nextTry = now + 4000;
-            this._set('connecting', 'room ' + this.room + ' is open - send those six digits to your friend');
+            this._set('ok', 'room ' + this.room + ' is open - send those six digits to your friend');
             return;
         }
         const wait = Math.min(BACKOFF_CAP, REBUILD_GAP * Math.pow(2, tries));

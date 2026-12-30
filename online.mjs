@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v548';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v548';
+import { Net } from './net.mjs?v549';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v549';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -131,6 +131,10 @@ export function initOnline(game) {
             }
             paintReady();
         }
+        // A HEALTHY ROOM MUST NOT WEAR A "connecting —" PREFIX. The open message was painted as
+        // state 'connecting', so a room that was perfectly fine read "connecting - room 262804 is
+        // open". 'ok' is the state for a good message that is not a connected match.
+        else if (state === 'ok') setState(reason || 'ready', 'ok');
         else if (state === 'connecting') setState('connecting — ' + (reason || ''), '');
         else if (state === 'failed') {
             // A DEAD ROOM MUST NOT BE A DEAD END. If the room does not answer, the old
