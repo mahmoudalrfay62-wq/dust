@@ -54,12 +54,14 @@ export async function applyDustSkyFaces(app, dir = './assets/sky') {
     return app.scene.envAtlas;
 }
 
-// Ambient now comes from the sky, so kill the flat ambient that was standing in for it.
+// THE AMBIENT IS NOT SET HERE. This function used to write 0.070/0.068/0.090, and because
+// it runs when the photo sky finishes loading - after the game's preset has already set the
+// ambient - it won the race and put the match back to near-dark. The preset in core.mjs is
+// the one owner of that value now.
 export function tuneScene(app) {
     // SUNSET PALETTE. The day sky's own fog (pale blue-grey) and a near-black ambient
     // were what this used to write; the map is lit by a low warm sun now, so the haze
     // is warm and the ambient keeps the shadowed faces readable.
-    app.scene.ambientLight = new Color(0.070, 0.068, 0.090);
     app.scene.fog.type = 'linear';
     app.scene.fog.color = new Color(0.74, 0.52, 0.30);
     app.scene.fog.start = 22;

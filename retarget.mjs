@@ -216,6 +216,7 @@ export class Retargeter {
     _aimArms(srcBones) {
         const v3 = (x, y, z) => new pc.Vec3(x, y, z);
         const worldRot = (e) => new pc.Quat().setFromMat4(e.getWorldTransform());
+        this.lastAim = {};
         for (const side of ['l', 'r']) {
             const names = ['clavicle_' + side, 'upperarm_' + side, 'lowerarm_' + side, 'hand_' + side];
             const src = names.map((n) => srcBones[n]);
@@ -243,6 +244,7 @@ export class Retargeter {
                         axis.normalize();
                         const swing = new pc.Quat().setFromAxisAngle(axis, Math.acos(dot) * 180 / Math.PI);
                         const newWorld = swing.clone().mul(dRot);
+                        this.lastAim[names[i]] = +(Math.acos(dot) * 180 / Math.PI).toFixed(1);
                         dst[i].setLocalRotation(dRot.clone().invert().mul(newWorld));
                         dRot = newWorld;
                         continue;
