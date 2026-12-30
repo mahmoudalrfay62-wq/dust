@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v484';
+import { solveTwoBoneIK } from './arm-ik.mjs?v485';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -83,6 +83,31 @@ export function leanBody(root, deg, forward) {
     q.setFromAxisAngle(axis, deg * Math.PI / 180);
     q.mul(root.getLocalRotation().clone());
     root.setLocalRotation(q);
+}
+
+/**
+ * THE WEAPON'S FORWARD IN PRONE IS THE OTHER WAY (measured: the barrel read dot -0.90 against
+ * hips->head before this, +0.87 after).
+ */
+export function proneForward(f) {
+    return new Vec3(-(f ? f.x : 0), 0, -(f ? f.z : -1));
+}
+
+/**
+ * LIFT THE PRONE HEAD so he looks down his sights instead of at the deck.
+ */
+export function liftProneHead(pb) {
+    const head = pb && pb['B-head'];
+    if (!head) return;
+    const m = head.getWorldTransform().data;
+    const up = new Vec3(m[4], m[5], m[6]);
+    const ul = up.length();
+    if (ul < 1e-4) return;
+    up.mulScalar(1 / ul);
+    const q = new Quat();
+    q.setFromDirections(up, new Vec3(0, 1, 0));
+    q.mul(head.getRotation().clone());
+    head.setRotation(q);
 }
 
 /**
