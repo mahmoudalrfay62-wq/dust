@@ -9,6 +9,12 @@
 
 const ROOM_PREFIX = 'dust-room-';
 const OPEN_TIMEOUT = 12000;
+// A broker socket that dies does NOT always emit 'disconnected': PeerJS reports socket-error /
+// socket-closed / network instead, and the peer then sits there dead with `disconnected` false.
+// Every one of these means the same thing - the peer must be rebuilt, not nudged.
+const SOCKET_DEAD = ['socket-error', 'socket-closed', 'socket-closing', 'network', 'server-error'];
+const DOWN_LIMIT = 30000;      // how long the room may be off the broker before it goes down honestly
+const REBUILD_GAP = 5000;      // never rebuild faster than this
 
 export class Rooms {
     constructor() {
@@ -55,6 +61,50 @@ export class Rooms {
         });
     }
 
+    _reopen(force) {
+        if (this._reopening && !force) return;
+        if (this.role !== 'host' || !this.room) return;
+        const now = Date.now();
+        if (now - (this._lastRebuild || 0) < REBUILD_GAP && !force) return;
+        this._lastRebuild = now;
+        if (!this._downSince) this._downSince = now;
+        this._reopening = true;
+        this._reopenTries = (this._reopenTries || 0) + 1;
+        const attempt = this._reopenTries;
+        this._set('connecting', 'reconnecting to the room service (try ' + attempt + ')');
+        const rebuild = () => {
+            try { if (this.peer) this.peer.destroy(); } catch (e) { }
+            try {
+                const Peer = this._lib();
+                this.peer = new Peer(ROOM_PREFIX + this.room, { debug: 0 });
+                this.peer.on('connection', (c) => this._attach(c));
+                this.peer.on('call', (c) => this._answerCall(c));
+                this.peer.on('disconnected', () => { if (this.state !== 'connected') this._reopen(); });
+                this.peer.on('close', () => { if (this.state !== 'connected') this._reopen(true); });
+                this.peer.on('error', (e) => {
+                    const t = (e && e.type) || 'error';
+                    if (t === 'unavailable-id') { this._set('failed', 'that room number is taken - make a new room'); return; }
+                    if (SOCKET_DEAD.indexOf(t) >= 0) { this._reopen(true); return; }
+                    this._set('failed', t);
+                });
+                this._waitOpen(this.peer, OPEN_TIMEOUT).then(() => {
+                    this._reopening = false;
+                    this._downSince = 0;
+                    this._reopenTries = 0;
+                    this._set('connecting', 'room ' + this.room + ' is open again');
+                }).catch(() => {
+                    this._reopening = false;
+                    if (attempt < 3) setTimeout(() => this._reopen(), 1500);
+                    else {
+                        // let the watchdog keep trying on fresh peers until its own deadline
+                        this._down();
+                    }
+                });
+            } catch (e) { this._reopening = false; }
+        };
+        setTimeout(rebuild, 600);
+    }
+
     _attach(conn) {
         this.conn = conn;
         conn.on('open', () => {
@@ -83,7 +133,9 @@ export class Rooms {
         this.peer.on('error', (e) => {
             // 'unavailable-id' means the room number is already taken: say so plainly
             const t = (e && e.type) || 'error';
-            this._set('failed', t === 'unavailable-id' ? 'that room number is taken - make a new room' : t);
+            if (t === 'unavailable-id') { this._set('failed', 'that room number is taken - make a new room'); return; }
+            if (SOCKET_DEAD.indexOf(t) >= 0 && this.state !== 'connected') { this._reopen(true); return; }
+            this._set('failed', t);
         });
         this.peer.on('connection', (conn) => this._attach(conn));
         this.peer.on('call', (call) => this._answerCall(call));
@@ -91,12 +143,57 @@ export class Rooms {
         // host that drops off the broker is unregistered without telling the page: the digits stay
         // on screen while the room is already gone. Reconnect and re-register the same number, so
         // the six digits he is reading out stay valid for as long as the screen is open.
+        // A BROKER LINK THAT DROPS MUST BE REBUILT, NOT NUDGED. The audit watched a room go to
+        // "reconnecting" at about 50 s and stay there for three minutes while the registry went on
+        // advertising it as joinable - so his friend tapped a room that could not answer. `reconnect()`
+        // alone did not bring it back; this destroys the dead peer and registers the SAME six digits
+        // again, and if that keeps failing the room goes down honestly instead of lying in the list.
         this.peer.on('disconnected', () => {
             if (this.state === 'connected') return;      // a live match does not need the broker
-            try { this.peer.reconnect(); this._set('connecting', 'reconnecting to the room service'); } catch (e) { }
+            this._reopen();
         });
+        this.peer.on('close', () => { if (this.state !== 'connected') this._reopen(true); });
         await this._waitOpen(this.peer, OPEN_TIMEOUT);
+        this._downSince = 0;
+        this._lastRebuild = Date.now();
+        this._armWatchdog();
         return this.room;
+    }
+
+    // THE PAGE MUST NEVER SIT ON A MESSAGE WITH NO FOLLOW-UP. This is state-based, not event-based:
+    // every second it asks whether the host is actually on the broker, and if the peer is dead it
+    // rebuilds it on the SAME six digits. If it cannot get back inside DOWN_LIMIT the room goes
+    // down honestly - out of the list, digits cleared - instead of advertising itself as joinable.
+    _armWatchdog() {
+        if (Rooms._wdT) return;
+        Rooms._wdT = setInterval(() => {
+            try { this._tick(); } catch (e) { }
+        }, 1000);
+    }
+
+    _stopWatchdog() {
+        if (Rooms._wdT) { clearInterval(Rooms._wdT); Rooms._wdT = 0; }
+    }
+
+    _tick() {
+        if (this.role !== 'host' || !this.room) return;
+        if (this.state === 'connected') { this._downSince = 0; return; }
+        const now = Date.now();
+        if (!this._downSince) this._downSince = now;
+        if (now - this._downSince > DOWN_LIMIT) { this._down(); return; }
+        const p = this.peer;
+        const dead = !p || p.destroyed || p.disconnected;
+        if (dead && now - (this._lastRebuild || 0) >= REBUILD_GAP) this._reopen(true);
+    }
+
+    // the room is gone for good: stop lying about it
+    _down() {
+        this._stopWatchdog();
+        this._reopening = false;
+        this._downSince = 0;
+        this.state = 'failed';
+        try { if (this.onDown) this.onDown(); } catch (e) { }
+        this._set('failed', 'lost the room service - press CREATE ROOM to open a new room');
     }
 
     // guest: dial a room number
@@ -217,6 +314,12 @@ export function registerRoom(code, name, players) {
     Rooms._beatCode = String(code);
     Rooms._beatT = setInterval(async () => {
         if (!Rooms._beatCode) return;
+        // DO NOT ADVERTISE A ROOM THAT CANNOT ANSWER. The registry kept listing a room whose host
+        // had fallen off the broker, so his friend tapped a dead room. If the peer is not open,
+        // skip the beat and let the registry expire it; the watchdog either restores the peer
+        // (beats resume) or takes the room down for good.
+        const p = Rooms.peer;
+        if (!p || p.destroyed || p.disconnected || !p.open) return;
         const ok = await post('/api/rooms');
         if (ok === null) { /* a failed beat: register again rather than let the room lapse */ }
     }, 5000);

@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v519';
-import { Rooms, listRooms, registerRoom, dropRoom } from './rooms.mjs?v540';
+import { Net } from './net.mjs?v541';
+import { Rooms, listRooms, registerRoom, dropRoom } from './rooms.mjs?v541';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -129,6 +129,14 @@ export function initOnline(game) {
     };
     net.onState = onTransportState;
     rooms.onState = onTransportState;
+    // IF THE ROOM CANNOT BE RECOVERED, TAKE IT OUT OF THE LIST. A room advertised as joinable that
+    // cannot answer is what made him think his correct digits were wrong.
+    rooms.onDown = () => {
+        try { dropRoom(rooms.room); } catch (e) { }
+        const d = $('on-digits'); if (d) d.textContent = '------';
+        setState('lost the room service — press CREATE ROOM to open a new room', 'bad');
+        paintReady();
+    };
 
     // ---------------------------------------------------------------- ready and start
     // HIS OWN FLOW, because it is the clearer one: THE HOST IS THE ADMIN. The joiner presses
@@ -458,10 +466,9 @@ export function initOnline(game) {
     setInterval(() => {
         if (!panelOpen) return;
         try { if (el.style.display === 'none') el.style.display = 'flex'; } catch (e) { }
-        const r = rooms;
-        if (r && r.peer && !r.peer.destroyed && r.state !== 'connected' && r.peer.disconnected) {
-            try { r.peer.reconnect(); r._set('connecting', 'reconnecting to the room service'); } catch (e) { }
-        }
+        // the room's own watchdog owns recovery now: it rebuilds a dead peer on the same six
+        // digits and takes the room down honestly if it cannot. `peer.reconnect()` here used to
+        // set "reconnecting to the room service" and then never come back.
         paintReady();
     }, 4000);
     const close = () => {

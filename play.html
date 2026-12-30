@@ -44,7 +44,7 @@
   #rotate {
     position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px; text-align: center;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v540') center/cover no-repeat;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v541') center/cover no-repeat;
     color: #e7eef7; font: 600 13px ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
   }
   #rotate::before { content: ''; position: absolute; inset: 0; background: rgba(6,9,13,.74); }
@@ -65,7 +65,7 @@
     position: fixed; inset: 0; display: flex; align-items: stretch;
     /* 115, not 100: the pause card is 110 so that it clears the HUD, and at 100 the
        front end drew UNDER it. The main screen has to win over a pause card, always. */
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v540') center/cover no-repeat; color: #e7eef7;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v541') center/cover no-repeat; color: #e7eef7;
     /* ABOVE THE STAGE AND ITS TOUCH LAYER, ALWAYS. At 115 the menu sat below the touch
        layer's full-screen surface once the stage became a stacking context (a transform
        makes one), so every menu item except PLAY hit-tested to the surface and did nothing. */
@@ -97,7 +97,7 @@
     color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
     border: 1px solid rgba(200,216,232,.16);
     background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
-                url('./assets/ui/menu-metal.jpg?v540') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v541') center/cover no-repeat;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
     position: relative; overflow: hidden;
     -webkit-tap-highlight-color: transparent; user-select: none;
@@ -106,7 +106,7 @@
   #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
     color: #fff; border-color: rgba(255,138,61,.75);
     background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
-                url('./assets/ui/menu-metal.jpg?v540') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v541') center/cover no-repeat;
   }
   #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
   #boot .item.primary {
@@ -159,7 +159,7 @@
   #boot .item .val { float: right; color: #ffb37a; letter-spacing: .12em; }
   #boot .item .soon { float: right; font-size: 9px; letter-spacing: .16em; color: #7d8fa0; }
   #boot .item[aria-disabled="true"] { opacity: .55; cursor: default; }
-  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v540') center/cover no-repeat; }
+  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v541') center/cover no-repeat; }
   #boot .item[aria-disabled="true"]:hover::before { background: transparent; }
   @media (min-aspect-ratio: 1/1) and (max-height: 460px) {
     #boot .body { gap: 12px; }
@@ -375,17 +375,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v540"
+    "dust-touch": "./touch.mjs?v541"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v540';
-import { initOnline } from './online.mjs?v540';
+import { initSettings } from './settings.mjs?v541';
+import { initOnline } from './online.mjs?v541';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v540';
-import { PlayerMovement } from './player-movement.mjs?v540';
-import { Weapon } from './gun.mjs?v540';
+import { Game } from './core.mjs?v541';
+import { PlayerMovement } from './player-movement.mjs?v541';
+import { Weapon } from './gun.mjs?v541';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -438,7 +438,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 506;
+const BUILD = 541;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -471,12 +471,18 @@ const BUILD = 506;
       document.body.appendChild(bar);
     } catch (e) { }
   };
-  fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
-    .then((r) => r.json())
-    // version.json says {"version":N}. It was read as d.v, which is undefined, and
-    // parseInt(undefined) is NaN, so even a correct BUILD compared false forever.
-    .then((d) => { const v = parseInt((d && (d.version !== undefined ? d.version : d.v)), 10); if (v > BUILD) stale(v); })
-    .catch(() => { });
+  // THE VERSION MUST COME FROM THE BUILD, NOT FROM A CACHED JSON. version.json is a static file
+  // behind a CDN that happily served 537 while the build was 540, so a page could compare against
+  // a stale number forever - the same caching class that left his phone on the old panel. A module
+  // imported with a unique query is never cached, so this always reads the live build.
+  import('./build.mjs?t=' + Date.now())
+    .then((m) => { const v = parseInt(m && m.BUILD, 10); if (v > BUILD) stale(v); })
+    .catch(() => {
+      fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
+        .then((r) => r.json())
+        .then((d) => { const v = parseInt((d && (d.version !== undefined ? d.version : d.v)), 10); if (v > BUILD) stale(v); })
+        .catch(() => { });
+    });
   window.addEventListener('unhandledrejection', (e) => {
     n++;
     if (!first) first = 'promise: ' + String((e && e.reason && e.reason.message) || e.reason || 'unknown').slice(0, 110);
@@ -611,30 +617,13 @@ const syncOrientation = () => {
 // nothing changed, so it costs two classList reads twice a second.
 setInterval(() => { if (!orientT) applyOrientation(); }, 500);
 
-// TAKE THE SCREEN, THE WAY A MOBILE GAME DOES. `screen.orientation.lock` needs fullscreen and a
-// gesture, so this runs on the first touch and keeps retrying on later taps until it sticks; if
-// the browser refuses both, the CSS rotation above already has it covered.
-(() => {
-  let tries = 0;
-  const lock = async () => {
-    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) { }
-    try {
-      const el = document.documentElement;
-      const fs = document.fullscreenElement || document.webkitFullscreenElement;
-      if (!fs) {
-        const req = el.requestFullscreen || el.webkitRequestFullscreen;
-        if (req) await req.call(el);
-      }
-    } catch (e) { }
-    try { applyOrientation(); } catch (e) { }
-    window.DUST_ORIENT_LOCK = { tries: ++tries, type: (screen.orientation && screen.orientation.type) || 'unknown', full: !!(document.fullscreenElement || document.webkitFullscreenElement) };
-  };
-  const once = () => { lock(); };
-  document.addEventListener('touchstart', once, { passive: true, once: false });
-  document.addEventListener('pointerdown', once, { passive: true, once: false });
-  window.addEventListener('orientationchange', () => setTimeout(lock, 300));
-  setTimeout(lock, 600);      // harmless attempt at load; the gesture ones are what count
-})();
+// NOTHING HERE TAKES THE SCREEN ON ITS OWN. This block used to retry the fullscreen request and
+// the orientation lock on EVERY touchstart, on every pointerdown, on orientationchange and on a
+// load timer. On Android that is what pulled him back into the game when he left: any touch, any
+// rotation, any resume, and the page grabbed the screen again. He could not get out, which is
+// worse than a portrait screen. The lock is now asked for exactly once, from the PLAY press, and
+// never again after he has left fullscreen. The CSS quarter-turn above needs no fullscreen at
+// all, so the layout still fills a sideways phone with the browser left alone.
 window.addEventListener('resize', syncOrientation);
 window.addEventListener('orientationchange', () => setTimeout(syncOrientation, 220));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', syncOrientation);
@@ -644,10 +633,8 @@ const rotateEl = document.getElementById('rotate');
 if (rotateEl) rotateEl.addEventListener('click', () => {
   if (orientT) { clearTimeout(orientT); orientT = null; }
   applyOrientation();
-  // a tap on the gate is a user gesture: spend it on the lock too
-  try { goFullscreen(); } catch (e) { }
 });
-window.addEventListener('touchstart', () => { if (!fsAsked) { try { goFullscreen(); } catch (e) { } } }, { passive: true });
+// the old `touchstart -> goFullscreen` retry lived here and re-took the screen on every tap
 syncOrientation();
 setTimeout(syncOrientation, 300);
 setTimeout(syncTouchBtn, 400);
@@ -686,8 +673,14 @@ setInterval(syncInert, 250);
 // stayed upright with no explanation. It is still attempted on every gesture that can grant
 // it, and when it is refused the gate now says so in words instead of leaving him to guess.
 let fsAsked = false;
-const goFullscreen = async () => {
+let fsLeftByUser = false;      // he left fullscreen: that is him choosing to leave
+const goFullscreen = async (fromPlay) => {
   if (!touch) return;
+  // ONLY AN EXPLICIT PLAY PRESS MAY TAKE THE SCREEN, AND ONLY IF HE HAS NOT LEFT IT.
+  // A visibility, focus, pageshow or timer callback is not a gesture, and on Android those are
+  // exactly what re-opens the game under him.
+  if (fromPlay) fsLeftByUser = false;
+  else if (fsLeftByUser) return;
   let locked = false, err = '';
   try {
     const el = document.documentElement;
@@ -722,6 +715,18 @@ const goFullscreen = async () => {
   syncOrientation();
   setTimeout(syncOrientation, 400);
 };
+// LEAVING IS HIS DECISION. The moment fullscreen ends - back button, the system gesture, the
+// browser's own UI - the page marks it and never asks again on its own. It also releases the
+// orientation lock so the phone goes back to behaving normally.
+const onFsExit = () => {
+  if (document.fullscreenElement || document.webkitFullscreenElement) return;
+  if (!fsAsked) return;
+  fsLeftByUser = true;
+  try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) { }
+  window.DUST_ORIENT = Object.assign({}, window.DUST_ORIENT, { leftByUser: true });
+};
+document.addEventListener('fullscreenchange', onFsExit);
+document.addEventListener('webkitfullscreenchange', onFsExit);
 
 document.addEventListener('click', (e) => {
   if (e.target && e.target.closest && e.target.closest('#view-toggle, #touch-toggle')) return;
@@ -741,7 +746,8 @@ document.addEventListener('click', (e) => {
   // mode and presses PLAY; every other press here is either a destination of its own or a
   // press on the background, and neither is a reason to start a game.
   if (e.target && e.target.closest && e.target.closest('#boot .item')) return;
-  goFullscreen();
+  // this used to call goFullscreen() on every click anywhere, which re-took the screen after he
+  // had left it. PLAY is the only thing that asks now.
   if (!touch && document.pointerLockElement !== canvas && canvas.requestPointerLock) {
     // rejected locks are expected without a real user gesture; swallow them so
     // they never reach the on-screen error line
@@ -1159,7 +1165,7 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-stop(mPlay, () => { openPause(false); startMatch(chosenMode); hide(); goFullscreen(); });
+stop(mPlay, () => { openPause(false); startMatch(chosenMode); hide(); goFullscreen(true); });
 stop(mView, () => { const g = window.DUST && window.DUST.game; if (g && g.toggleView) g.toggleView(); });
 stop(mTouch, () => { const el = document.getElementById('touch-toggle'); if (el) el.click(); });
 // CONTROLS used to be wired to the touch toggle, which on a phone only enabled
