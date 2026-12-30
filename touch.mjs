@@ -27,17 +27,22 @@ export function isPortraitPhone() {
     return isTouchDevice() && window.innerHeight > window.innerWidth;
 }
 
-// The stage is never turned any more, so screen space and game space are the
-// same space. These stay exported because the rest of the build calls them.
+// THE STAGE CAN BE TURNED A QUARTER TURN, so screen space and stage space are not
+// always the same space. A thumb pushing right on the glass is pushing the game's
+// forward when the stage is turned, so the deltas are turned back here. The layer
+// itself lives inside #stage and rotates with it, which is what keeps every disc
+// under the finger that presses it.
 export function toGame(dx, dy) {
-    return { x: dx, y: dy };
+    if (!document.body.classList.contains('dust-rotated')) return { x: dx, y: dy };
+    return { x: dy, y: -dx };
 }
 
 export function isRotated() {
-    return false;
+    return document.body.classList.contains('dust-rotated');
 }
 
 export function stageSize() {
+    if (document.body.classList.contains('dust-rotated')) return { w: window.innerHeight, h: window.innerWidth };
     return { w: window.innerWidth, h: window.innerHeight };
 }
 
@@ -174,7 +179,10 @@ export function initTouchControls(mv, wp, app) {
     // one function owns every size and position, so a rotated screen or a
     // different phone lays out correctly instead of keeping the first size
     const layout = () => {
-        const w = window.innerWidth, h = window.innerHeight;
+        // stage units, not screen units: when the stage is turned, its width is the
+        // screen's height and the discs are laid out in that space
+        const ss = stageSize();
+        const w = ss.w, h = ss.h;
         BASE = Math.round(Math.min(168, Math.max(112, h * 0.34)));
         KNOB = Math.round(BASE * 0.42);
         R = Math.round((BASE - KNOB) / 2);
@@ -302,7 +310,9 @@ export function initTouchControls(mv, wp, app) {
         knob.style.transform = '';
     };
 
-    document.body.appendChild(root);
+    // INSIDE #stage, NOT BODY: the stage is what turns, so the discs have to turn with it
+    // or every one of them lands somewhere else than where the finger presses.
+    (document.getElementById('stage') || document.body).appendChild(root);
 
     // ---------------------------------------------------------------- diag
     // On his phone the look drag has come back dead more than once while every
@@ -374,7 +384,13 @@ export function initTouchControls(mv, wp, app) {
         else { lookChase.on = false; lookChase.tYaw = lookChase.cYaw; lookChase.tPitch = lookChase.cPitch; }
     };
 
-    const point = (sx, sy) => ({ x: sx, y: sy, w: window.innerWidth, h: window.innerHeight });
+    // screen point -> stage point. With the stage turned a quarter turn clockwise the
+    // stage's x runs down the screen and its y runs leftwards, so the screen point is
+    // turned back the other way.
+    const point = (sx, sy) => {
+        if (!document.body.classList.contains('dust-rotated')) return { x: sx, y: sy, w: window.innerWidth, h: window.innerHeight };
+        return { x: sy, y: window.innerWidth - sx, w: window.innerHeight, h: window.innerWidth };
+    };
 
     const stickAt = (sx, sy) => {
         const g = point(sx, sy);
@@ -1048,5 +1064,9 @@ export function initTouchControls(mv, wp, app) {
         mv.ads = false;
         if (wp.setFiring) wp.setFiring(false);
     };
+    // THE LAYER MUST BE RE-LAID-OUT WHEN THE STAGE TURNS. The discs are placed from the
+    // stage size, and a quarter turn swaps width and height; without this the corner discs
+    // kept their landscape offsets and one of them (VIEW) ended up off the glass entirely.
+    root.relayout = () => { try { layout(); } catch (e) { } };
     return root;
 }

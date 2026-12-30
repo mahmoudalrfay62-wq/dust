@@ -17,9 +17,19 @@
   #stage, #c { touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   #stage { position: fixed; top: 0; left: 0; width: 100%; height: 100%; transform-origin: top left; overflow: hidden; background: #0b0f13; }
   #c { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
-  /* the game renders true landscape: the canvas fills the stage with no
-     quarter-turn transform. A phone held upright gets the turn-your-phone
-     gate below instead of a rotated picture. */
+  /* THE GAME TURNS ITSELF AGAIN. He asked why it stopped, and this is the answer:
+     commit 63927ad deleted the quarter-turn stage and handed the job to the browser's
+     orientation lock, which his WebView refuses. The stage is turned a quarter turn
+     inside an upright screen again, so the game fills the phone without asking the
+     browser for anything. Everything inside #stage - canvas, loading, HUD and the
+     touch layer - lives in landscape coordinates and rotates with it; only the
+     incoming touch coordinates are converted back, in touch.mjs. ?rotate=0 turns
+     this off and falls back to the turn-your-phone gate. */
+  body.dust-rotated #stage {
+    width: 100vh; height: 100vw; transform-origin: top left;
+    transform: translateX(100vw) rotate(90deg);
+  }
+  body.dust-rotated #rotate { display: none !important; }
   #rotate {
     position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px; text-align: center;
@@ -326,7 +336,7 @@ import * as pc from 'playcanvas';
 import { Game } from './core.mjs?v338';
 import { PlayerMovement } from './player-movement.mjs?v338';
 import { Weapon } from './gun.mjs?v338';
-import { isTouchDevice } from './touch.mjs?v338';
+import { isTouchDevice } from './touch.mjs?v339';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -371,7 +381,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 338;
+const BUILD = 339;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -473,12 +483,21 @@ const wantPortrait = () => {
   if (w < 200 || h < 200) return false;      // mid-transition garbage, not a phone held upright
   return h - w >= 80;                        // a real ratio: a 3 px dip is not a portrait phone
 };
+// the self-rotation can be switched off from the address bar, so a phone that does not
+// like it can go back to the gate without a new build
+const rotateOn = !/[?&]rotate=0/.test(location.search);
 const applyOrientation = (on) => {
-  document.body.classList[on ? 'add' : 'remove']('dust-portrait');
+  // ON A PHONE HELD UPRIGHT THE GAME TURNS ITSELF, and the gate is the fallback for when
+  // that is switched off, not the default
+  document.body.classList[on && rotateOn ? 'add' : 'remove']('dust-rotated');
+  document.body.classList[on && !rotateOn ? 'add' : 'remove']('dust-portrait');
   // the match holds still behind the turn gate: he flips the phone upright to read
   // a message and must not come back to a death he never saw
   try { if (game && game.setPaused) game.setPaused(on); } catch (e) { }
   try { app.resizeCanvas(); } catch (e) { }
+  // the touch layer lays itself out from the stage size, so it has to re-place every disc
+  // the moment the stage turns, not on the next window resize
+  try { const g = window.DUST && window.DUST.game; if (g && g.touch && g.touch.relayout) g.touch.relayout(); } catch (e) { }
 };
 let orientT = null;
 const syncOrientation = () => {
