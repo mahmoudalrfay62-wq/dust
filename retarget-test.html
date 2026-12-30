@@ -14,15 +14,15 @@
 <body>
 <canvas id="c"></canvas>
 <div id="out">loading...</div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=394" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=395" } }</script>
 <script type="module">
 // RETARGET CHECK. Not a game page: it exists so the retarget can be proven by NUMBERS on the
 // served build, because the match cannot be rendered or even evaluated on a machine with one
 // core. It loads the soldier and the clip set, drives the clip rig, retargets onto the
 // soldier's ValveBiped skeleton, and prints where the bones actually ended up.
 import * as pc from 'playcanvas';
-import { ClipSet } from './animator.mjs?v=394';
-import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=394';
+import { ClipSet } from './animator.mjs?v=395';
+import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=395';
 
 const out = document.getElementById('out');
 const log = (s, cls) => { out.innerHTML += (cls ? '<span class="' + cls + '">' + s + '</span>' : s) + '\n'; try { console.log('RT ' + s); } catch (e) { } };
@@ -52,14 +52,14 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
 
 (async () => {
   try {
-    const bodyAsset = await loadModel('./assets/velikan.glb?v=394');
+    const bodyAsset = await loadModel('./assets/velikan.glb?v=395');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'Soldier';
     app.root.addChild(body);
     // the soldier faces the camera; the rig ships Z-up, so stand it up the way the game does
     body.setLocalEulerAngles(-90, 180, 0);
 
-    const set = await ClipSet.load(app, './assets/anims-core.glb?v=394');
+    const set = await ClipSet.load(app, './assets/anims-core.glb?v=395');
     log('clips: ' + set.names.length);
 
     // the hidden clip rig: the source skeleton the tracks actually address
@@ -83,6 +83,14 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
         return k ? names[k] : null;
       };
       const pelvis = find('Bip01_Pelvis'), hl = find('Bip01_L_Hand'), hr = find('Bip01_R_Hand');
+      // AND THE SOURCE RIG'S OWN NUMBERS, so the retarget can be compared against the clip
+      // it came from rather than against my expectation of it: same four joints, relative to
+      // the source pelvis. If the directions match and only the scale differs, the correction
+      // is right and the difference is the two models' units.
+      const srcNames = indexByName(srcRoot);
+      const sPel = srcNames['pelvis'], shl = srcNames['hand_l'], shr = srcNames['hand_r'];
+      const sfl = srcNames['foot_l'], sfr = srcNames['foot_r'];
+      const srel = (e) => { if (!e || !sPel) return null; const p = e.getPosition(), q = sPel.getPosition(); return { x: +(p.x - q.x).toFixed(2), y: +(p.y - q.y).toFixed(2), z: +(p.z - q.z).toFixed(2) }; };
       const fl = find('Bip01_L_Foot'), fr = find('Bip01_R_Foot');
       if (!pelvis) return { error: 'no pelvis' };
       const P = pelvis.getPosition();
@@ -90,7 +98,8 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
       return {
         pelvis: { x: +P.x.toFixed(3), y: +P.y.toFixed(3), z: +P.z.toFixed(3) },
         handL: hl ? rel(hl) : null, handR: hr ? rel(hr) : null,
-        footL: fl ? rel(fl) : null, footR: fr ? rel(fr) : null
+        footL: fl ? rel(fl) : null, footR: fr ? rel(fr) : null,
+        src: { handL: srel(shl), handR: srel(shr), footL: srel(sfl), footR: srel(sfr) }
       };
     };
 
