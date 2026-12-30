@@ -173,7 +173,7 @@ export class PlayerMovement extends Script {
         this._onMouseMove = (e) => {
             if (!this.locked) return;
             const scale = this.ads ? this.mouseSensitivity * this.adsSensitivityScale : this.mouseSensitivity;
-            this.yaw -= e.movementX * scale;
+            this.yaw += e.movementX * scale;
             this.pitch = math.clamp(this.pitch - e.movementY * scale, -1.45, 1.45);
         };
         this._onMouseDown = (e) => {
@@ -229,13 +229,13 @@ export class PlayerMovement extends Script {
     // exact pixel sensitivity, used by the touch layer to match the old build
     lookPixels(dx, dy, s) {
         const k = (s === undefined ? 0.0032 : s) * (this.ads ? (this.adsSensMul || 1.25) : 1);
-        this.yaw -= dx * k;
+        this.yaw += dx * k;
         this.pitch = math.clamp(this.pitch - dy * k, -1.45, 1.45);
     }
 
     lookDelta(dx, dy) {
         const scale = (this.ads ? this.mouseSensitivity * this.adsSensitivityScale : this.mouseSensitivity) * 2.4;
-        this.yaw -= dx * scale;
+        this.yaw += dx * scale;
         this.pitch = math.clamp(this.pitch - dy * scale, -1.45, 1.45);
     }
 

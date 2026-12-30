@@ -4008,7 +4008,7 @@ export class Game extends Script {
         // no borders anywhere: CoD's HUD is soft dark fills with white type
         const chip = 'background:rgba(8,12,17,.38);border:none;border-radius:4px;';
         wrap.innerHTML = `
-          <div id="hud-top" style="position:absolute;top:calc(8px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+          <div id="hud-top" style="position:absolute;top:calc(8px + env(safe-area-inset-top,0px));right:calc(10px + env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:4px;align-items:flex-end;">
             <div style="${chip}padding:3px 9px 4px 8px;display:flex;align-items:baseline;gap:7px;">
               <span style="font-size:19px;font-weight:700;letter-spacing:.02em;line-height:1;color:#f2f7fc;text-shadow:0 1px 3px rgba(0,0,0,.95);">0</span>
               <span id="hud-score-label" style="font-size:8px;letter-spacing:.22em;color:#c6d8e6;text-shadow:0 1px 3px rgba(0,0,0,.95);">SCORE</span>
@@ -4037,7 +4037,7 @@ export class Game extends Script {
             <span id="hud-ammo-res" style="font-size:12px;color:#cfe0ee;text-shadow:0 1px 3px rgba(0,0,0,.95);">120</span>
             <span id="hud-ammo-name" style="font-size:9px;letter-spacing:.16em;color:#9fb6c9;margin-left:3px;text-shadow:0 1px 3px rgba(0,0,0,.95);">M4</span>
           </div>
-          <canvas id="hud-map" width="132" height="132" style="position:absolute;right:calc(18px + env(safe-area-inset-right,0px));top:calc(18px + env(safe-area-inset-top,0px));width:76px;height:76px;border-radius:7px;background:rgba(8,12,17,.34);"></canvas>
+          <canvas id="hud-map" width="132" height="132" style="position:absolute;left:calc(18px + env(safe-area-inset-left,0px));top:calc(18px + env(safe-area-inset-top,0px));width:76px;height:76px;border-radius:7px;background:rgba(8,12,17,.34);"></canvas>
           <div id="hud-hp" style="position:absolute;left:calc(10px + env(safe-area-inset-left,0px));bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;">
             <span style="font-size:8px;letter-spacing:.2em;color:#dfeaf4;text-shadow:0 1px 3px rgba(0,0,0,.95);">HP</span>
             <div style="width:132px;height:6px;background:rgba(6,10,14,.66);box-shadow:0 1px 3px rgba(0,0,0,.55);border:none;border-radius:3px;overflow:hidden;">

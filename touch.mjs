@@ -273,17 +273,25 @@ export function initTouchControls(mv, wp, app) {
         const stanceR = jumpR;
         const slideR = stanceR + stanceS + GAP;
         const nadeS = Math.round(fireS * 0.50);
+        // THE THUMB CLUSTER IS PLACED IN FRACTIONS OF THE SCREEN, NOT IN A CHAIN.
+        // The audit measured the old chain against Call of Duty Mobile: AIM sat 37% of the
+        // screen height above FIRE, and JUMP, STANCE, SLIDE, RELOAD and GRENADE were spread
+        // across the middle where neither thumb rests. CoD keeps them as a compact cluster
+        // right of the right thumb, so each disc now gets an explicit x/y fraction and the
+        // whole cluster moves together on any screen.
+        const placeAt = (el, size, xf, yf) => {
+            const right = Math.round(w * (1 - xf) - size / 2);
+            const bottom = Math.round(h * (1 - yf) - size / 2);
+            place(el, size, right, bottom);
+        };
         place(fire, fireS, fireR, bpad);
-        // AIM sits a gap above FIRE, in the same column
-        place(aim, aimS, fireR + Math.round(fireS * 0.08), bpad + fireS + aimGap);
-        place(jump, jumpS, jumpR, bpad + Math.round(fireS * 0.06));
-        // STANCE and SLIDE sit a full gap above FIRE's top edge: their boxes used to
-        // clip FIRE's top-left corner, and a browser hit-tests the box, not the circle
-        place(stanceBtn, stanceS, stanceR, bpad + fireS + GAP);
-        place(slideBtn, stanceS, slideR, bpad + fireS + GAP);
-        // clear of the ammo counter, which sits bottom-centre and clipped the disc
-        place(reloadBtn, reloadS, reloadR, pad + fireS * 0.10 + GAP * 2);
-        place(grenade, nadeS, nadeR, pad + fireS * 0.10 + GAP * 2);
+        // FIRE stays the biggest disc in the corner and the stick is untouched.
+        placeAt(aim, aimS, 0.90, 0.58);          // just above FIRE, under the same thumb
+        placeAt(jump, jumpS, 0.79, 0.70);        // the compact cluster, right of the thumb
+        placeAt(stanceBtn, stanceS, 0.79, 0.585);
+        placeAt(slideBtn, stanceS, 0.79, 0.47);
+        placeAt(reloadBtn, reloadS, 0.66, 0.62); // a step further in, out of FIRE's path
+        placeAt(grenade, nadeS, 0.66, 0.78);
         // the arrows, when he switches them on: two narrow vertical strips at the far
         // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
         // against the edge points right; the one inside it points left. Nothing about
@@ -400,7 +408,7 @@ export function initTouchControls(mv, wp, app) {
         const dPitch = (lookChase.tPitch - lookChase.cPitch) * k;
         lookChase.cYaw += dYaw;
         lookChase.cPitch += dPitch;
-        if (Math.abs(dYaw) > 1e-6) mv.yaw -= dYaw;
+        if (Math.abs(dYaw) > 1e-6) mv.yaw += dYaw;
         if (Math.abs(dPitch) > 1e-6) mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - dPitch));
         const left = Math.abs(lookChase.tYaw - lookChase.cYaw) + Math.abs(lookChase.tPitch - lookChase.cPitch);
         if (left > 1e-4) lookChase.raf = requestAnimationFrame(chaseTick);
@@ -456,7 +464,7 @@ export function initTouchControls(mv, wp, app) {
         lookChase.tPitch += nowPitch;
         lookChase.cYaw += nowMove * 0.5;
         lookChase.cPitch += nowPitch * 0.5;
-        mv.yaw -= nowMove * 0.5;
+        mv.yaw += nowMove * 0.5;
         mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - nowPitch * 0.5));
         if (!lookChase.on) {
             lookChase.on = true;
