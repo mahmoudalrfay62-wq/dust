@@ -81,8 +81,11 @@ app.start();
       window.__prone = { clip: clip ? clip.name : null, stats };
       // frame from the side, low, so the whole body reads
       const mid = new pc.Vec3((hips[0] + head[0]) / 2, (hips[1] + head[1]) / 2, (hips[2] + head[2]) / 2);
-      cam.setPosition(mid.x + 2.6, mid.y + 1.0, mid.z + 2.6);
+      // close, from the side and slightly above, so the whole lying body fills the frame
+      cam.setPosition(mid.x + 1.5, mid.y + 0.85, mid.z + 1.2);
       cam.lookAt(mid);
+      const headToToe = (head && toe) ? +Math.hypot(head[0] - toe[0], head[2] - toe[2]).toFixed(2) : null;
+      log('headToToe ' + headToToe + ' m');
       ground.setPosition(0, Math.min(hips[1], toe ? toe[1] : hips[1]) - 0.02, 0);
       log('READY');
     };
