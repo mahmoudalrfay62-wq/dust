@@ -2511,12 +2511,17 @@ export class Game extends Script {
             } catch (e) { }
             if (h.endBack && !h.endBack._wired) {
                 h.endBack._wired = true;
-                h.endBack.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    // one exit path: the pause card's own EXIT already tears the match down
+                // A THUMB IS NOT A MOUSE. This button only ever listened for click, and on his
+                // phone a touch does not produce one here. Both paths now do the same thing,
+                // with the synthesised click that follows a touch swallowed.
+                let lastTouch = 0;
+                const leave = (e) => {
+                    if (e) { e.stopPropagation(); e.preventDefault(); }
                     const exitBtn = document.getElementById('p-exit');
                     if (exitBtn) exitBtn.click();
-                });
+                };
+                h.endBack.addEventListener('touchend', (e) => { lastTouch = performance.now(); leave(e); }, { passive: false });
+                h.endBack.addEventListener('click', (e) => { if (performance.now() - lastTouch < 500) return; leave(e); });
             }
         }
         try { console.log('match over ' + title + ' ' + this.teamScore.A + '-' + this.teamScore.B); } catch (e) { }
@@ -3556,6 +3561,14 @@ export class Game extends Script {
             this.hud.scoreTap = strip;
         } catch (e) { }
         bindTap(this.hud.board, () => this.toggleScoreboard(false));
+        // BOTH FULL-SCREEN CARDS LIVE AT BODY LEVEL, LIKE MENU. The HUD sits inside a wrapper the
+        // touch surface is above, so a card inside it paints correctly and takes no touches:
+        // measured, a real touch on BACK TO MAIN left the card up and the match over, while
+        // element.click() dismissed it.
+        try {
+            if (this.hud.endCard && this.hud.endCard.parentElement !== document.body) document.body.appendChild(this.hud.endCard);
+            if (this.hud.board && this.hud.board.parentElement !== document.body) document.body.appendChild(this.hud.board);
+        } catch (e) { }
         this._hudTick = 0;
         this._killLine = 0;
         this.updateHud();
