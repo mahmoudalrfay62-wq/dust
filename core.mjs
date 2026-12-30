@@ -342,7 +342,7 @@ export class Game extends Script {
         // for checking, not for playing, and it changes nothing unless the flag is present.
         if (/[?&]fastload=1/.test(location.search)) { this.mapSlot = null; this.mapName = 'fastload'; }
         const mv = /[?&]mv=(\d)/.exec(location.search);
-        if (mv) { this.mapVariant = Math.max(0, Math.min(4, parseInt(mv[1], 10) || 0)); this.mapSlot = null; this.mapName = 'blockout' + (this.mapVariant || ''); }
+        if (mv) { this.mapVariant = Math.max(0, Math.min(5, parseInt(mv[1], 10) || 0)); this.mapSlot = null; this.mapName = 'blockout' + (this.mapVariant || ''); }
         this.usingMap = !!(this.mapSlot && this.mapSlot.url);
 
         // THE PRESET OWNS THE AMBIENT. This line was a fourth writer of the same value -
@@ -2404,7 +2404,7 @@ export class Game extends Script {
         const world = this.world;
         // the variant decides the size and the clutter; variant 0 is the original arena exactly
         const V = this.mapVariant || 0;
-        if (V) this.arenaSize = [0, 60, 72, 84, 96][V] || this.arenaSize;
+        if (V) this.arenaSize = [0, 60, 72, 84, 96, 80][V] || this.arenaSize;
         let _seed = V * 7919 + 13;
         const rnd = () => { _seed = (_seed * 16807) % 2147483647; return _seed / 2147483647; };
         const tex = this.concreteTexture();
@@ -2442,17 +2442,60 @@ export class Game extends Script {
             [6, 1.1, 8, 2.2], [-7, 1.1, 9, 2.2],
             [20, 1.1, -4, 2.2], [-20, 1.1, -2, 2.2]
         ];
+        // SIX ARENAS, SIX DIFFERENT PLACES TO FIGHT. Each variant is a shape, not a recolour:
+        //   0 the original arena     1 OPEN - wide, few crates, low walls with gaps
+        //   2 TIGHT - dense crates and interior walls, maze-like
+        //   3 RAISED - a central platform with ramps, open around it
+        //   4 LONG - long low walls making corridors and sight lines
+        //   5 PIT - a sunken centre with a wall ring around it
         if (V) {
-            // a seeded crate field: kept off the middle lane so a spawn is never inside one
             crates = [];
             const half = this.arenaSize / 2 - 6;
-            for (let i = 0; i < 26; i++) {
+            const count = V === 1 ? 8 : (V === 2 ? 44 : (V === 3 ? 12 : (V === 4 ? 16 : 22)));
+            for (let i = 0; i < count; i++) {
                 const x = (rnd() * 2 - 1) * half, z = (rnd() * 2 - 1) * half;
-                if (Math.abs(x) < 4 && Math.abs(z) < 10) continue;
+                if (Math.abs(x) < 4 && Math.abs(z) < 10) continue;       // keep the spawn lane clear
+                if (V === 3 && Math.hypot(x, z) < 9) continue;           // the raised centre stays clear
+                if (V === 5 && Math.hypot(x, z) < 12) continue;          // the pit stays clear
                 const s = 1.4 + rnd() * 1.4;
                 crates.push([x, s / 2, z, s]);
-                if (rnd() > 0.72) crates.push([x, s * 1.5, z, s * 0.85]);   // some stacks
+                if (V === 2 && rnd() > 0.5) crates.push([x, s * 1.5, z, s * 0.85]);
             }
+        }
+        // ---- the structure that makes each variant its own place
+        const conMat = this.mat(new Color(0.34, 0.37, 0.40), { metalness: 0.15, gloss: 0.3 });
+        if (V === 1) {
+            // OPEN: the side walls are gone, leaving wide gaps to run through
+            this.box(world, 'GapN1', [-this.arenaSize * 0.28, 1.1, -h], [this.arenaSize * 0.44, 2.2, 1.0], conMat);
+            this.box(world, 'GapN2', [this.arenaSize * 0.28, 1.1, -h], [this.arenaSize * 0.44, 2.2, 1.0], conMat);
+            this.box(world, 'GapS1', [-this.arenaSize * 0.28, 1.1, h], [this.arenaSize * 0.44, 2.2, 1.0], conMat);
+            this.box(world, 'GapS2', [this.arenaSize * 0.28, 1.1, h], [this.arenaSize * 0.44, 2.2, 1.0], conMat);
+        } else if (V === 2) {
+            // TIGHT: interior walls with offset doorways, so it reads as a maze from the spawn
+            for (let i = 0; i < 6; i++) {
+                const zz = -h + (i + 1) * (this.arenaSize / 7);
+                const side = i % 2 ? 1 : -1;
+                this.box(world, 'Maze' + i, [side * this.arenaSize * 0.18, 1.6, zz], [this.arenaSize * 0.55, 3.2, 0.9], conMat);
+            }
+        } else if (V === 3) {
+            // RAISED: a platform in the middle with two ramps, cover underneath
+            this.box(world, 'Platform', [0, 1.25, 0], [14, 2.5, 14], conMat);
+            this.box(world, 'RampN', [0, 0.62, -9.4], [6, 1.25, 5.2], conMat, { rotY: 0 });
+            this.box(world, 'RampS', [0, 0.62, 9.4], [6, 1.25, 5.2], conMat, { rotY: 0 });
+            this.box(world, 'PlatCover1', [-5.2, 3.2, 0], [1.0, 1.4, 8], conMat);
+            this.box(world, 'PlatCover2', [5.2, 3.2, 0], [1.0, 1.4, 8], conMat);
+        } else if (V === 4) {
+            // LONG: three long low walls, sight lines down the arena
+            for (let i = -1; i <= 1; i++) {
+                this.box(world, 'LongWall' + (i + 1), [i * this.arenaSize * 0.26, 1.0, 0], [1.0, 2.0, this.arenaSize * 0.62], conMat);
+                this.box(world, 'LongGap' + (i + 1), [i * this.arenaSize * 0.26, 1.0, this.arenaSize * 0.18], [1.0, 2.0, this.arenaSize * 0.2], conMat);
+            }
+        } else if (V === 5) {
+            // PIT: a sunken centre - four walls around a hole in the middle of the arena
+            for (const q of [[-7, 0, 0, 14, 2.4, 1.0], [7, 0, 0, 14, 2.4, 1.0], [0, 0, -7, 1.0, 2.4, 14], [0, 0, 7, 1.0, 2.4, 14]]) {
+                this.box(world, 'PitWall', [q[0], 1.2, q[2]], [q[3], q[4], q[5]], conMat);
+            }
+            this.box(world, 'PitFloor', [0, -1.2, 0], [12, 0.4, 12], conMat);
         }
         for (let i = 0; i < crates.length; i++) {
             const c = crates[i];
