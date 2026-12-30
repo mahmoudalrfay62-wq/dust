@@ -71,7 +71,18 @@ const KNEEL_DROP = 0.529;    // metres the body root sinks, derived from the fro
 // the haze and the painted shadows all agree: elevation 13 degrees is low enough to rake
 // across the yard and throw long shadows, azimuth 236 puts the sun behind the yard's
 // south-west so the front faces catch it.
-const SUNSET = { elev: 51.3, az: 34.8 };   // the sun in the photographed panorama
+// TWO SKIES, PICKED PER MATCH. He asked to walk into the map sometimes in the morning and
+// sometimes at sunset, with the shadows following whichever sky came up. Everything the sun
+// drives - the light's direction, the shadow direction, the fog, the ambient and the
+// environment atlas - comes out of the set, so nothing stays pinned to one time of day.
+const SKY_SETS = [
+    { name: 'morning', url: './assets/sky-4k.jpg', elev: 51.3, az: 34.8,
+      fog: [0.80, 0.85, 0.90], ambient: [0.030, 0.032, 0.045], sun: [1.0, 0.96, 0.90], sunI: 1.95 },
+    { name: 'sunset', url: './assets/sky-sunset-4k.jpg', elev: 10.5, az: 26.7,
+      fog: [0.86, 0.72, 0.62], ambient: [0.055, 0.042, 0.040], sun: [1.0, 0.66, 0.42], sunI: 2.35 }
+];
+const pickSky = () => SKY_SETS[(Math.random() * SKY_SETS.length) | 0];
+const SUNSET = { elev: 51.3, az: 34.8 };   // fallback before a set is chosen
 
 // A team deathmatch needs a number to reach and a clock to run out.
 const MATCH_SCORE_LIMIT = 30;
@@ -1601,15 +1612,18 @@ export class Game extends Script {
                 // THE PHOTOGRAPHED SKY IS THE DEFAULT NOW. Everything painted - the gradient
                 // sphere, the lobed cloud clusters and the billboard sun disc - is switched
                 // off with it, because the picture already carries the clouds and the sun.
-                applyPhotoSky(this.app, './assets/sky-4k.jpg').then(() => {
+                const set = this.skySet || SKY_SETS[0];
+                console.log('sky set', set.name);
+                applyPhotoSky(this.app, set.url).then(() => {
                     if (this.gradientSky) this.gradientSky.enabled = false;
                     if (this.sunDisc) this.sunDisc.enabled = false;
                     // the fog takes the horizon's own colour, so the ground fades into the
                     // photograph instead of into a purple band
                     try {
-                        this.app.scene.fog.color = new Color(0.80, 0.85, 0.90);
+                        this.app.scene.fog.color = new Color(set.fog[0], set.fog[1], set.fog[2]);
                         this.app.scene.fog.start = 40;
                         this.app.scene.fog.end = 165;
+                        this.app.scene.ambientLight = new Color(set.ambient[0], set.ambient[1], set.ambient[2]);
                     } catch (e) { }
                     console.log('photo sky in');
                 }).catch((e) => {
@@ -1645,6 +1659,30 @@ export class Game extends Script {
         waitFor();
     }
 
+    // Put a sky set on the scene: the panorama and its atlas, the sun's direction and colour,
+    // the fog and the ambient. One function, so a set can never be half applied.
+    applySkySet(set) {
+        if (!set) return;
+        this.skySet = set;
+        try {
+            const sun = this.sun;
+            if (sun && sun.light) {
+                sun.light.color = new Color(set.sun[0], set.sun[1], set.sun[2]);
+                sun.light.intensity = set.sunI;
+                sun.setEulerAngles(-set.elev, set.az, 0);
+            }
+        } catch (e) { }
+        try {
+            this.app.scene.fog.color = new Color(set.fog[0], set.fog[1], set.fog[2]);
+            this.app.scene.ambientLight = new Color(set.ambient[0], set.ambient[1], set.ambient[2]);
+        } catch (e) { }
+        return applyPhotoSky(this.app, set.url).then(() => {
+            if (this.gradientSky) this.gradientSky.enabled = false;
+            if (this.sunDisc) this.sunDisc.enabled = false;
+            console.log('sky set applied', set.name);
+        }).catch((e) => console.warn('sky set failed', set.name, e && e.message));
+    }
+
     // ------------------------------------------------------------- lights
     buildLights() {
         const sun = new Entity('Sun');
@@ -1657,7 +1695,9 @@ export class Game extends Script {
         // distance the fog has taken over anyway.
         sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.78, 0.60), intensity: 1.95,
             castShadows: true, shadowResolution: 2048, shadowDistance: 90, numCascades: 3, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
-        sun.setEulerAngles(-SUNSET.elev, SUNSET.az, 0);
+        const sky0 = this.skySet || SKY_SETS[0];
+        try { sun.light.color = new Color(sky0.sun[0], sky0.sun[1], sky0.sun[2]); sun.light.intensity = sky0.sunI; } catch (e) { }
+        sun.setEulerAngles(-sky0.elev, sky0.az, 0);
         this.world.addChild(sun);
         this.sun = sun;
         // A SUN YOU CAN SEE, WHERE THE LIGHT ACTUALLY COMES FROM. The painted sky has a disc
@@ -2561,6 +2601,9 @@ export class Game extends Script {
     startMatch(mode) {
         this.mode = mode || 'dm';
         this._exited = false;
+        // A NEW MATCH RE-ROLLS THE SKY. It happens here, at the top, so the light, the fog and
+        // the atlas all belong to the sky he is about to play under rather than the last one.
+        try { this.applySkySet(pickSky()); } catch (e) { console.warn('sky reroll skipped', e && e.message); }
         // the pause card's own gate reads this: no match, no pause card
         this._matchStarted = true;
         // A NEW MATCH STARTS WITH ITS OWN NUMBERS. Score, kills and deaths are the match's,
