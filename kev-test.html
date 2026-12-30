@@ -10,7 +10,7 @@
          font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
          padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
 </style>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=438" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=439" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -59,17 +59,17 @@ const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = Assau
 
 (async () => {
   try {
-    const bodyAsset = await loadModel('./kev-soldier.glb?v=438');
+    const bodyAsset = await loadModel('./kev-soldier.glb?v=439');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'KevSoldier';
     app.root.addChild(body);
     log('soldier loaded');
 
-    const clipAsset = await loadModel('./kev-anims.glb?v=438');
+    const clipAsset = await loadModel('./kev-anims.glb?v=439');
     const clips = (clipAsset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
     log('clips: ' + clips.length);
 
-    const rifleAsset = await loadModel('./kev-rifle.glb?v=438');
+    const rifleAsset = await loadModel('./kev-rifle.glb?v=439');
     const rifle = rifleAsset.resource.instantiateRenderEntity();
     rifle.name = 'KevRifle';
 
