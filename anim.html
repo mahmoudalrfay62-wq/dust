@@ -19,7 +19,7 @@
 <canvas id="c"></canvas>
 <div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=376" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=377" } }</script>
 <script type="module">
 // ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
 // side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
@@ -88,15 +88,17 @@ function play(name) {
   [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
 }
 
-app.assets.loadFromUrl('./assets/anims-core.glb?v=376', 'container', (err, asset) => {
-  if (err || !asset) { clipEl.textContent = 'set failed to load'; return; }
+app.assets.loadFromUrl('./assets/anims-core.glb?v=377', 'container', (err, asset) => {
+  // a container can come back with a non-null err AND a usable resource, so the
+  // resource is what is checked here; treating err as fatal threw away a good set
+  if (!asset || !asset.resource) { clipEl.textContent = 'set failed to load' + (err ? ': ' + err.message : ''); return; }
   body = asset.resource.instantiateRenderEntity();
   body.name = 'PreviewBody';
   root.addChild(body);
   // activate AFTER the tracks are assigned: a layer that is activated before it has any
   // states comes up empty and the body sits in its bind pose, which is the T-pose this
   // page showed on its first run.
-  body.addComponent('anim', { activate: false });
+  body.addComponent('anim', { activate: true });
   const tracks = asset.resource.animations || [];
   // the mannequin ships untextured, and glTF defaults metalness to 1, which renders black
   const fix = (e) => {
@@ -125,7 +127,6 @@ app.assets.loadFromUrl('./assets/anims-core.glb?v=376', 'container', (err, asset
     have[label] = t;
     try { body.anim.assignAnimation(label, t); } catch (e) { console.warn('assign failed', label, e && e.message); }
   });
-  try { body.anim.activate(); } catch (e) { console.warn('anim activate failed', e && e.message); }
   const list = WANT.filter((n) => have[n]);
   const extra = Object.keys(have).filter((n) => !WANT.includes(n));
   list.concat(extra).forEach((n) => {
@@ -139,8 +140,10 @@ app.assets.loadFromUrl('./assets/anims-core.glb?v=376', 'container', (err, asset
   t.textContent = 'TURN (YAW)';
   t.onclick = () => { spin = !spin; t.classList.toggle('on', spin); };
   bar.appendChild(t);
-  const d = have['Idle_Loop'] ? have['Idle_Loop'].duration : 0;
-  metaEl.textContent = tracks.length + ' clips - ' + d.toFixed(2) + 's idle';
+  // a track's duration is not guaranteed to be exposed; an undefined one crashed the
+  // whole setup and left the body in its bind pose, which read as 'the animations do not work'
+  const d0 = have['Idle_Loop'] && have['Idle_Loop'].duration;
+  metaEl.textContent = tracks.length + ' clips' + (d0 ? ' - ' + d0.toFixed(2) + 's idle' : '');
   play('Idle_Loop');
 });
 
