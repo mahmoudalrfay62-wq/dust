@@ -868,6 +868,21 @@ export class Weapon extends Script {
     _muzzlePoint() {
         const g0 = (typeof window !== 'undefined' && window.DUST) ? window.DUST.game : null;
         if (g0 && g0.viewMode === 'third') {
+            // THE RIGGED RIFLE FIRST. In rig mode there is no heldWeapon and no tpRifle, so this
+            // used to fall through to the first-person muzzle node and the flash came out beside
+            // his face, 1.11 m from the barrel. The rigged rifle's barrel runs along its local Z
+            // and the mesh is 0.76 m long, so the muzzle is 0.38 m from its origin along that
+            // axis - wherever the barrel happens to be pointing.
+            if (g0.riggedRifle) {
+                const r = g0.riggedRifle;
+                const d = new Vec3(0, 0, 1);
+                const q = r.getRotation().constructor;
+                const qw = new q();
+                qw.setFromMat4(r.getWorldTransform());
+                qw.transformVector(d, d);
+                const p = r.getPosition();
+                return new Vec3(p.x + d.x * 0.38, p.y + d.y * 0.38, p.z + d.z * 0.38);
+            }
             const w = g0.heldWeapon || g0.tpRifle;
             if (w) {
                 const d = new Vec3(0, 1, 0);

@@ -641,13 +641,18 @@ export class Game extends Script {
                 // (1.000, 0.011, -0.008) - straight across his body - against a body forward of
                 // (0.128, 0, 0.992). The rotation that takes one onto the other, expressed in the
                 // prop bone's frame, is this. After it the barrel's dot with forward is 1.000.
-                // THE FIRST SOLVE WAS 90 DEGREES OUT. It aligned the barrel with the TOES, and
-                // the toe direction is not the body's facing on this rig: rendered from directly
-                // behind, the rifle lay across his chest instead of pointing away. A further 90
-                // degrees about the same axis puts it forward - from behind the camera now sees
-                // no lateral bar at all, which is what a rifle pointing away looks like.
+                // THE CONSTANT IS A QUATERNION, AND IT IS SOLVED AGAINST THE HANDS.
+                // Two things were wrong before. First the reference: the barrel points from the
+                // GRIP hand to the FOREGRIP hand in a two-handed hold, and that needs no
+                // assumption about which way the model faces - the toe direction was 90 degrees
+                // off it. Second the units: routing a solved rotation through an euler call
+                // collapsed an 83 degree correction into 7 degrees, because the axis that
+                // matters is not one of the euler components. So the quaternion is stored and
+                // set directly, exactly as measured: the long edge of the mesh (local Z, 0.76 m)
+                // against the hand-to-hand axis was 68.4 degrees out, and this is the rotation
+                // that closes it - after which the barrel's dot with that axis is 1.000.
                 const fix = new Quat();
-                fix.setFromEulerAngles(-0.8, 6.9, 0.7);
+                fix.set(-0.04854, -0.56022, 0, 0.82692);
                 rifle.setLocalRotation(fix);
                 this.riggedRifle = rifle;
                 if (this.heldWeapon) this.heldWeapon.enabled = false;
