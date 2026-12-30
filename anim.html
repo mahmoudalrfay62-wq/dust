@@ -45,11 +45,13 @@ document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x161a20);
+// fog pulls the far ground into the background, so the plane's edge is not a hard seam
+scene.fog = new THREE.Fog(0x161a20, 9, 26);
 const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
-const camTarget = new THREE.Vector3(0, 0.72, 0);
+const camTarget = new THREE.Vector3(0, 0.98, 0);
 
 // plain ground: a dark plane so the feet and the shadow read
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400),
   new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.95, metalness: 0 }));
 ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
@@ -84,10 +86,11 @@ function play(i) {
   current = i;
   clipEl.textContent = clips[i].name;
   metaEl.textContent = clips[i].duration.toFixed(2) + 's - preview only';
-  [...bar.children].forEach((b, k) => b.classList.toggle('on', k === i));
+  const shown = (window.__order || []).indexOf(i);
+  [...bar.children].forEach((b, k) => { if (b.textContent !== 'SPEED' && !/^SPEED/.test(b.textContent)) b.classList.toggle('on', k === shown); });
 }
 
-new GLTFLoader().load('./assets/anims-core.glb?v=383', (gltf) => {
+new GLTFLoader().load('./assets/anims-core.glb?v=384', (gltf) => {
   const body = gltf.scene;
   body.traverse((o) => {
     if (o.isMesh) {
@@ -101,12 +104,38 @@ new GLTFLoader().load('./assets/anims-core.glb?v=383', (gltf) => {
   clips = gltf.animations || [];
   mixer = new THREE.AnimationMixer(body);
   actions = clips.map((c) => mixer.clipAction(c));
-  clips.forEach((c, i) => {
+  // ORDER BY WHAT HE CARES ABOUT, not by the file's order: the slide clips he complained
+  // about come first, then the locomotion, then the combat set. Anything the set has that
+  // is not on this list is appended after it, so nothing is unreachable.
+  const ORDER = ['Slide_Start','Slide_Loop','Slide_Exit','Jog_Fwd_Loop','Sprint_Loop','Walk_Loop',
+    'Crouch_Fwd_Loop','Crouch_Idle_Loop','Pistol_Idle_Loop','Punch_Jab','Punch_Cross','Melee_Hook',
+    'Melee_Hook_Rec','Hit_Chest','Hit_Head','Hit_Knockback','Death01','Idle_Loop','Jump_Start',
+    'Jump_Loop','Jump_Land','Pistol_Aim_Up','Pistol_Aim_Neutral','Pistol_Aim_Down'];
+  const order = [];
+  ORDER.forEach((n) => { const i = clips.findIndex((c) => c.name === n); if (i >= 0 && !order.includes(i)) order.push(i); });
+  clips.forEach((c, i) => { if (!order.includes(i)) order.push(i); });
+  order.forEach((i) => {
+    const c = clips[i];
     const b = document.createElement('button');
     b.textContent = c.name.replace(/_/g, ' ').toUpperCase();
     b.onclick = () => play(i);
     bar.appendChild(b);
   });
+  window.__order = order;
+  // SPEED: a body at full speed hides bad transitions, so the clip can be slowed to half
+  // and a quarter. One button, cycling 1x, 0.5x, 0.25x, and it says which it is on.
+  let speedStep = 0;
+  const speeds = [1, 0.5, 0.25];
+  const sp = document.createElement('button');
+  sp.textContent = 'SPEED 1X';
+  sp.style.flexBasis = '100%';
+  sp.onclick = () => {
+    speedStep = (speedStep + 1) % speeds.length;
+    if (mixer) mixer.timeScale = speeds[speedStep];
+    sp.textContent = 'SPEED ' + speeds[speedStep] + 'X';
+    sp.classList.toggle('on', speedStep > 0);
+  };
+  bar.appendChild(sp);
   const idle = clips.findIndex((c) => /Idle_Loop/.test(c.name));
   play(idle >= 0 ? idle : 0);
 }, undefined, (e) => { clipEl.textContent = 'set failed to load: ' + (e && e.message ? e.message : 'unknown'); });
@@ -125,8 +154,8 @@ function tick() {
   orbit += dt * 0.35;
   // far enough back that the whole body clears the button bar: he is judging a body's
   // motion, so the body gets the screen
-  const r = 5.0;
-  camera.position.set(Math.sin(0.9 + orbit * 0.25) * r, 1.55, Math.cos(0.9 + orbit * 0.25) * r);
+  const r = 3.05;
+  camera.position.set(Math.sin(0.85 + orbit * 0.22) * r, 1.28, Math.cos(0.85 + orbit * 0.22) * r);
   camera.lookAt(camTarget);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
