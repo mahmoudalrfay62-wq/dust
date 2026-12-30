@@ -120,41 +120,80 @@ export function paintSunset(W = 1024, H = 512, look = SUNSET_LOOK) {
     halo.addColorStop(1.00, 'rgba(255,170,90,0)');
     g.fillStyle = halo;
     g.fillRect(0, 0, W, H);
+    // AN EXPLICIT SUN. He asked for a sun you can see rather than a glow: a solid disc with
+    // a hard edge and a thin bright rim, so it reads as an object in the sky and not as a
+    // lighter patch of it.
+    const sunR = H * 0.052;
     g.beginPath();
-    g.arc(su, sv, H * 0.038, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(255,252,240,1)';
+    g.arc(su, sv, sunR, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,251,235,1)';
     g.fill();
+    g.lineWidth = Math.max(1.5, sunR * 0.10);
+    g.strokeStyle = 'rgba(255,238,196,0.95)';
+    g.stroke();
+    // and the tight bloom that sits on the disc's edge
+    const rim = g.createRadialGradient(su, sv, sunR * 0.92, su, sv, sunR * 1.9);
+    rim.addColorStop(0, 'rgba(255,226,168,0.85)');
+    rim.addColorStop(1, 'rgba(255,190,110,0)');
+    g.fillStyle = rim;
+    g.fillRect(0, 0, W, H);
     // CLOUDS. An empty sky is what he complained about: long soft bands low down where the
     // sunset catches them, and a few higher and thinner, warm underneath and grey on top.
-    const cloud = (cx, cy, w, h, warm, alpha) => {
-        const cg = g.createRadialGradient(cx, cy, 0, cx, cy, w);
-        cg.addColorStop(0, 'rgba(' + warm[0] + ',' + warm[1] + ',' + warm[2] + ',' + alpha + ')');
-        cg.addColorStop(0.55, 'rgba(' + warm[0] + ',' + warm[1] + ',' + warm[2] + ',' + (alpha * 0.45) + ')');
-        cg.addColorStop(1, 'rgba(' + warm[0] + ',' + warm[1] + ',' + warm[2] + ',0)');
-        g.save();
-        g.translate(cx, cy);
-        g.scale(1, h / w);
-        g.translate(-cx, -cy);
+    // CLOUDS WITH SHAPE. Faint bands read as haze, which is what he complained about: each
+    // cloud is now a cluster of overlapping lobes, lit on the top with the sunset colour and
+    // dark underneath, with a flat shaded base - the shape of a cloud rather than a smear.
+    const lobe = (cx, cy, rx, ry, top, bottom, alpha) => {
+        const cg = g.createLinearGradient(cx, cy - ry, cx, cy + ry);
+        cg.addColorStop(0, 'rgba(' + top[0] + ',' + top[1] + ',' + top[2] + ',' + alpha + ')');
+        cg.addColorStop(0.55, 'rgba(' + bottom[0] + ',' + bottom[1] + ',' + bottom[2] + ',' + (alpha * 0.95) + ')');
+        cg.addColorStop(1, 'rgba(' + bottom[0] + ',' + bottom[1] + ',' + bottom[2] + ',0)');
         g.fillStyle = cg;
         g.beginPath();
-        g.arc(cx, cy, w, 0, Math.PI * 2);
+        g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
         g.fill();
+    };
+    const cloud = (cx, cy, w, seedIn, lit, alpha) => {
+        let sd = seedIn;
+        const rr = () => { sd = (sd * 1103515245 + 12345) & 0x7fffffff; return sd / 0x7fffffff; };
+        const lobes = 6 + Math.floor(rr() * 4);
+        const top = [lit[0], lit[1], lit[2]];
+        const bottom = [Math.round(lit[0] * 0.52), Math.round(lit[1] * 0.46), Math.round(lit[2] * 0.50)];
+        // the shaded base first, so the lit lobes sit on top of it
+        g.save();
+        g.globalAlpha = 1;
+        const baseW = w * 0.95, baseH = w * 0.20;
+        const bg = g.createLinearGradient(cx, cy - baseH, cx, cy + baseH);
+        bg.addColorStop(0, 'rgba(' + bottom[0] + ',' + bottom[1] + ',' + bottom[2] + ',' + (alpha * 0.9) + ')');
+        bg.addColorStop(1, 'rgba(' + bottom[0] + ',' + bottom[1] + ',' + bottom[2] + ',0)');
+        g.fillStyle = bg;
+        g.beginPath();
+        g.ellipse(cx, cy + baseH * 0.25, baseW, baseH, 0, 0, Math.PI * 2);
+        g.fill();
+        for (let i = 0; i < lobes; i++) {
+            const t = lobes === 1 ? 0.5 : i / (lobes - 1);
+            const lx = cx + (t - 0.5) * w * 1.5;
+            const hump = Math.sin(t * Math.PI);
+            const ly = cy - hump * w * 0.16 + (rr() - 0.5) * w * 0.05;
+            const rx = w * (0.16 + rr() * 0.14);
+            const ry = rx * (0.55 + hump * 0.45);
+            lobe(lx, ly, rx, ry, top, bottom, alpha * (0.75 + 0.25 * hump));
+        }
         g.restore();
     };
     // a seeded scatter, so the sky is the same every load and on every phone
     let seed = 20261230;
     const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 9; i++) {
         const cx = rnd() * W;
-        const cy = H * (0.40 + rnd() * 0.13);          // low, in the sunset band
-        const w = W * (0.05 + rnd() * 0.09);
-        cloud(cx, cy, w, w * (0.16 + rnd() * 0.12), [255, 206, 168], 0.22 + rnd() * 0.16);
+        const cy = H * (0.40 + rnd() * 0.12);          // low, in the sunset band
+        const w = W * (0.07 + rnd() * 0.10);
+        cloud(cx, cy, w, (i + 3) * 7919, [255, 198, 152], 0.50 + rnd() * 0.26);
     }
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 5; i++) {
         const cx = rnd() * W;
-        const cy = H * (0.22 + rnd() * 0.16);          // higher, thinner, cooler
-        const w = W * (0.04 + rnd() * 0.07);
-        cloud(cx, cy, w, w * 0.13, [188, 178, 196], 0.14 + rnd() * 0.10);
+        const cy = H * (0.24 + rnd() * 0.14);          // higher, cooler, smaller
+        const w = W * (0.05 + rnd() * 0.07);
+        cloud(cx, cy, w, (i + 11) * 104729, [206, 196, 214], 0.36 + rnd() * 0.18);
     }
     return cv;
 }

@@ -1084,17 +1084,22 @@ export class Game extends Script {
         if (!mv || !(dt > 0)) return out;
         const sp = Math.min(1, Math.max(0, (mv.speed || 0) / 6.5));
         const grounded = mv.onGround !== false;
-        // the gait, counted in metres walked so it cannot run at a different speed to his feet
-        this._vmPhase = (this._vmPhase || 0) + (mv.speed || 0) * dt * 1.85;
+        // ONE CADENCE FOR ALL THREE, COUNTED IN SECONDS. The vertical used sin(phase) and the
+        // lateral and the roll used cos(2*phase), so the sway ran at twice the bob and read as
+        // a nervous jitter rather than a walk - that is the "very fast" he is describing.
+        // A walk cycle is about a second; a crouch walk is slower, a sprint a little quicker.
+        const crouch = (mv.stanceLevel || 0) > 0;
+        const period = crouch ? 1.35 : (sp > 0.85 ? 0.95 : 1.05);
+        this._vmPhase = (this._vmPhase || 0) + (Math.PI * 2 / period) * dt;   // one cycle per period, whatever the speed
         const ph = this._vmPhase;
         if (grounded && sp > 0.05) {
-            const s1 = Math.sin(ph), c2 = Math.cos(ph * 2);
-            out.y += Math.abs(s1) * 0.045 * sp;      // the bob: 4.5 cm at a run, raised from 3 cm after he said the weapon reads static
-            out.x += c2 * 0.028 * sp;                // side to side with the strides
-            out.z += s1 * 0.012 * sp;                // in and out a touch
-            out.rz += c2 * 2.4 * sp;                 // the weapon rolls with the gait
-            out.rx += Math.abs(s1) * 0.9 * sp;
-            out.bob = Math.abs(s1) * 0.030 * sp;
+            const s1 = Math.sin(ph);
+            out.y += (1 - Math.cos(ph)) * 0.5 * 0.016 * sp;   // ONE bump per cycle, the same cadence as the sway and the roll
+            out.x += s1 * 0.010 * sp;                // the same cadence, not double
+            out.z += Math.cos(ph) * 0.008 * sp;
+            out.rz += s1 * 0.9 * sp;                 // the same cadence again
+            out.rx += Math.abs(s1) * 0.6 * sp;
+            out.bob = Math.abs(s1) * 0.016 * sp;
         }
         // SWAY: the weapon lags the camera by a fraction of a degree, never more than 2
         const yaw = mv.yaw || 0, pitch = mv.pitch || 0;
@@ -1638,6 +1643,46 @@ export class Game extends Script {
         sun.setEulerAngles(-SUNSET.elev, SUNSET.az, 0);
         this.world.addChild(sun);
         this.sun = sun;
+        // A SUN YOU CAN SEE, WHERE THE LIGHT ACTUALLY COMES FROM. The painted sky has a disc
+        // in it, but the equirect's own azimuth mapping does not line up with the key light,
+        // so the disc can end up somewhere he is not looking. This is a real billboard sitting
+        // on the light's own direction: the sun he sees and the sun that lights the ground are
+        // the same sun, from every angle.
+        try {
+            const cv = document.createElement('canvas');
+            cv.width = cv.height = 256;
+            const g2 = cv.getContext('2d');
+            const rg = g2.createRadialGradient(128, 128, 0, 128, 128, 128);
+            rg.addColorStop(0.00, 'rgba(255,255,250,1)');
+            rg.addColorStop(0.34, 'rgba(255,250,232,1)');
+            rg.addColorStop(0.40, 'rgba(255,226,168,0.92)');
+            rg.addColorStop(0.55, 'rgba(255,186,104,0.34)');
+            rg.addColorStop(1.00, 'rgba(255,150,70,0)');
+            g2.fillStyle = rg;
+            g2.fillRect(0, 0, 256, 256);
+            const tex = new Texture(this.app.graphicsDevice, {
+                width: 256, height: 256, format: PIXELFORMAT_RGBA8, mipmaps: true,
+                minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR, name: 'sunDisc'
+            });
+            tex.setSource(cv);
+            const m = new StandardMaterial();
+            m.emissive = new Color(1, 1, 1);
+            m.emissiveMap = tex;
+            m.opacityMap = tex;
+            m.opacityMapChannel = 'a';
+            m.useLighting = false;
+            m.blendType = BLEND_ADDITIVE;   // a sun, not a white sticker
+            m.depthWrite = false;
+            m.cull = CULLFACE_NONE;         // shows from both sides
+            m.update();
+            const disc = new Entity('SunDisc');
+            disc.addComponent('render', { type: 'plane', material: m, castShadows: false, receiveShadows: false });
+            disc.setLocalScale(90, 90, 1);
+            // the camera does not exist yet when the lights are built, so the disc lives in
+            // the world and is placed on the camera each frame instead
+            this.app.root.addChild(disc);
+            this.sunDisc = disc;
+        } catch (e) { console.warn('sun disc skipped', e && e.message); }
 
         // The fill is the sky, not a second sun: cool and weak, from the opposite side,
         // so the shadowed faces go blue-violet instead of black.
@@ -4971,6 +5016,15 @@ export class Game extends Script {
         if (!mv) return;
         // the reload cant rides on top of the solved viewmodel frame, every frame
         try { this.updateViewmodelCant(dt); } catch (e) { }
+        // the sun billboard rides the camera but sits on the key light's own direction
+        if (this.sunDisc && this.sun && this.camera) {
+            try {
+                const f = this.sun.forward;
+                const cp = this.camera.getPosition();
+                this.sunDisc.setPosition(cp.x - f.x * 500, cp.y - f.y * 500, cp.z - f.z * 500);
+                this.sunDisc.lookAt(cp);
+            } catch (e) { }
+        }
         try { this.updateReloadHand(); } catch (e) { }
         // ?cant=1 plays the cant in a loop so it can be judged in a still
         if (this._cantDemo == null) {

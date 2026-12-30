@@ -30,6 +30,13 @@
     transform: translateX(100vw) rotate(90deg);
   }
   body.dust-rotated #rotate { display: none !important; }
+  /* and the touch layer takes no input while the front end is up: there is no game behind it */
+  /* THE TOUCH LAYER TAKES NO INPUT WHILE THE MENU IS UP. It sits inside the stage, the stage
+     became a stacking context when it started turning, and the layer's full-screen surface
+     then ate every menu tap except PLAY's - ONLINE, LOADOUT, SETTINGS and CONTROLS hit-tested
+     to the surface and did nothing. The body class is set from the menu's own visibility,
+     because the old `frontend` class is not on the body in this build at all. */
+  body.fe-inert #dust-touch, body.fe-inert #dust-touch * { pointer-events: none !important; }
   #rotate {
     position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px; text-align: center;
@@ -54,7 +61,11 @@
     position: fixed; inset: 0; display: flex; align-items: stretch;
     /* 115, not 100: the pause card is 110 so that it clears the HUD, and at 100 the
        front end drew UNDER it. The main screen has to win over a pause card, always. */
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v277') center/cover no-repeat; color: #e7eef7; z-index: 115;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v277') center/cover no-repeat; color: #e7eef7;
+    /* ABOVE THE STAGE AND ITS TOUCH LAYER, ALWAYS. At 115 the menu sat below the touch
+       layer's full-screen surface once the stage became a stacking context (a transform
+       makes one), so every menu item except PLAY hit-tested to the surface and did nothing. */
+    z-index: 315;
     transition: opacity .45s ease; padding: calc(16px + env(safe-area-inset-top,0px)) calc(14px + env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) calc(14px + env(safe-area-inset-left,0px));
   }
   /* the art is bright in places, so a wash runs from the left (where the stack
@@ -330,7 +341,7 @@
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v344"
+    "dust-touch": "./touch.mjs?v345"
   }
 }
 </script>
@@ -389,7 +400,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 344;
+const BUILD = 345;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -571,6 +582,14 @@ const putInStage = () => {
 putInStage();
 setTimeout(putInStage, 1200);
 setTimeout(putInStage, 3000);
+// the menu's own visibility drives whether the touch layer can take a tap
+const syncInert = () => {
+  const boot = document.getElementById('boot');
+  if (!boot) return;
+  document.body.classList[!boot.classList.contains('hidden') ? 'add' : 'remove']('fe-inert');
+};
+syncInert();
+setInterval(syncInert, 250);
 
 // one gesture: fullscreen, so the browser chrome stops eating the screen
 // WHY THE SCREEN NO LONGER TURNS ITSELF. This page used to rotate its own stage a quarter
