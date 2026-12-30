@@ -1,7 +1,7 @@
 import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
-import { isTouchDevice, initTouchControls } from './touch.mjs';
+import { isTouchDevice, initTouchControls } from './touch.mjs?v335';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
 import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v301';

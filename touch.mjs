@@ -600,6 +600,13 @@ export function initTouchControls(mv, wp, app) {
     // ---------------------------------------------------------------- buttons
     // Each button holds its own pointer id, and while it is held the same finger
     // keeps driving the look, exactly like the old build.
+    // EVERY BUTTON RELEASES WHEN ANY FINGER LIFTS. A button whose touchstart arrived but whose
+    // touchend was claimed by the surface kept its pointer id forever, and from then on every
+    // press of that button was ignored because "a finger is already on it". That is how reload,
+    // crouch and prone read as dead while their taps leaked through and fired the gun.
+    const buttonResets = new Set();
+    window.addEventListener('touchend', () => { for (const r of buttonResets) { try { r(); } catch (e) { } } }, { capture: true });
+    window.addEventListener('touchcancel', () => { for (const r of buttonResets) { try { r(); } catch (e) { } } }, { capture: true });
     const bindButton = (el, onDown, onUp) => {
         let pid = null;
         const down = (sx, sy, id) => {
@@ -619,6 +626,7 @@ export function initTouchControls(mv, wp, app) {
             if (onUp) onUp();
             if (tLook.id === id) tLook.id = null;
         };
+        buttonResets.add(up);
         el.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; down(t.clientX, t.clientY, t.identifier); e.preventDefault(); e.stopPropagation(); }, { passive: false });
         el.addEventListener('touchmove', (e) => {
             for (let i = 0; i < e.changedTouches.length; i++) {
