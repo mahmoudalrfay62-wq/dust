@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v550';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v550';
+import { Net } from './net.mjs?v552';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v552';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -65,7 +65,11 @@ export function initOnline(game) {
     const el = document.createElement('div');
     el.id = 'dust-online';
     el.innerHTML = `
-      <div class="head"><b>ONLINE</b><span class="sub">PEER TO PEER · NO SERVERS</span><button class="btn" id="on-close-top">CLOSE</button></div>
+      <div class="head"><b>ONLINE</b><button class="sub" id="on-name-edit" style="background:none;border:0;padding:0;color:#8fa6ba;font:700 9px ui-monospace,monospace;letter-spacing:.14em;cursor:pointer">YOU</button><button class="btn" id="on-close-top">CLOSE</button></div>
+      <div id="on-namerow" style="display:none;gap:6px;align-items:center;margin-bottom:6px">
+        <input id="on-name" maxlength="14" placeholder="your name" style="flex:1;font:700 14px system-ui,sans-serif;padding:6px 8px">
+        <button class="btn" id="on-name-save" style="min-height:34px">SET</button>
+      </div>
       <div class="tabs">
         <div class="tab on" id="on-host-tab">HOST</div>
         <div class="tab" id="on-join-tab">JOIN</div>
@@ -285,14 +289,26 @@ export function initOnline(game) {
             return;
         }
         const mine = (window.DUST_ROOMS && window.DUST_ROOMS.room) || '';
-        const others = rooms.filter((r) => String(r.code) !== String(mine));
+        // ONE ROW PER ROOM. The registry can hold the same room twice for a moment (a re-register
+        // racing a beat), and a friend listed twice is a coin toss. Identity is the DIGITS, never
+        // the name: two devices can share a default name, but never a room number.
+        const seen = new Set();
+        const others = rooms.filter((r) => {
+            const c = String(r.code);
+            if (!c || c === String(mine) || seen.has(c)) return false;
+            seen.add(c);
+            return true;
+        });
         if (!others.length) {
             box.innerHTML = '<div class="hint">' + (mine ? 'nobody else is online yet - your room ' + mine + ' is open' : 'nobody else is online yet') + '</div>';
             return;
         }
-        box.innerHTML = others.map((r) => '<button class="btn" data-join="' + r.code + '" style="display:flex;justify-content:space-between;min-height:40px">'
-            + '<span style="font:700 15px system-ui,sans-serif">' + (r.name || 'player') + '</span>'
-            + '<span style="opacity:.8">ONLINE · JOIN</span></button>').join('');
+        // THE DIGITS BELONG IN THE ROW. A name alone cannot identify a room, and two devices with
+        // the same default name made two different rooms look identical.
+        box.innerHTML = others.map((r) => '<button class="btn" data-join="' + r.code + '" style="display:flex;justify-content:space-between;gap:6px;min-height:40px">'
+            + '<span style="font:700 12px ui-monospace,monospace;letter-spacing:.08em;opacity:.85">' + r.code + '</span>'
+            + '<span style="font:700 14px system-ui,sans-serif;flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (r.name || 'player') + '</span>'
+            + '<span style="opacity:.8;font:700 10px ui-monospace,monospace">JOIN</span></button>').join('');
         Array.from(box.querySelectorAll('[data-join]')).forEach((b) => {
             const go = async (e) => {
                 if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
@@ -525,10 +541,14 @@ export function initOnline(game) {
         try {
             const v = (localStorage.getItem(NAME_KEY) || '').trim();
             if (v) return v.slice(0, 14);
-            const d = 'player ' + Math.floor(100 + Math.random() * 900);
+            // UNIQUE PER DEVICE. Two phones both defaulting to "player 832" made the list a row of
+            // identical strangers, which is a coin toss rather than a friend list.
+            let id = localStorage.getItem('dust-device');
+            if (!id) { id = Math.random().toString(36).slice(2, 6).toUpperCase(); localStorage.setItem('dust-device', id); }
+            const d = 'player ' + id;
             localStorage.setItem(NAME_KEY, d);
             return d;
-        } catch (e) { return 'player'; }
+        } catch (e) { return 'player ' + Math.random().toString(36).slice(2, 6).toUpperCase(); }
     };
     let presenceOn = false;
     const startPresence = async () => {
@@ -559,6 +579,31 @@ export function initOnline(game) {
             showOld(true);
         }
     };
+
+    // NAME, ONCE. It is remembered on the device and re-registered immediately, so his friend
+    // sees a name he recognises instead of another "player 832".
+    const nameRow = $('on-namerow'), nameInput = $('on-name'), nameSave = $('on-name-save');
+    const showName = () => {
+        if (!nameRow) return;
+        const on = nameRow.style.display === 'none';
+        nameRow.style.display = on ? 'flex' : 'none';
+        if (on && nameInput) { nameInput.value = playerName(); try { nameInput.focus(); } catch (e) { } }
+    };
+    tap($('on-name-edit'), showName);
+    const commitName = () => {
+        try {
+            const v = (nameInput.value || '').trim().slice(0, 14);
+            if (!v) return;
+            localStorage.setItem(NAME_KEY, v);
+            rooms._name = v;
+            if (rooms.role === 'host' && rooms.room) registerRoom(rooms.room, v, 1, 'DUSTP·');
+            setState('you are online as ' + v, 'ok');
+            nameRow.style.display = 'none';
+            pollList();
+        } catch (e) { }
+    };
+    tap(nameSave, commitName);
+    if (nameInput) nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') commitName(); });
 
     const open = () => {
         panelOpen = true;

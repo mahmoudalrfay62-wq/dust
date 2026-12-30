@@ -214,6 +214,29 @@ export function initTouchControls(mv, wp, app) {
     // ONE NEW CONTROL FOR TANKS, NOT A SECOND HUD (the button itself is made above, next to the
     // other discs, so its handler lives with them).
     const tankBtn = makeButton('TANK', 0.5, 'tank');
+    // ONE MIC ON THE SCREEN HE IS ALREADY LOOKING AT. He mutes himself mid-match without pausing,
+    // and the disc is repainted from the live mic state, never from the press: a control that
+    // looks live while the call is gone is worse than no control.
+    const micBtn = makeButton('MIC', 0.26, 'mic');
+    const micTap = async (e) => {
+        if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
+        const r = window.DUST_ROOMS;
+        if (!r) return;
+        try { await r.mic(!r.micOn); } catch (err) {
+            try { const g2 = window.DUST && window.DUST.game; if (g2 && g2.hudToast) g2.hudToast(String((err && err.message) || 'mic refused'), 3); } catch (e2) { }
+        }
+        paintMic();
+    };
+    micBtn.addEventListener('touchstart', micTap, { passive: false });
+    micBtn.addEventListener('click', micTap);
+    const paintMic = () => {
+        const on = !!(window.DUST_ROOMS && window.DUST_ROOMS.micOn);
+        if (micBtn.textContent !== (on ? 'MIC ON' : 'MIC')) micBtn.textContent = on ? 'MIC ON' : 'MIC';
+        micBtn.style.borderColor = on ? 'rgba(87,208,122,.85)' : '';
+        micBtn.style.color = on ? '#b8f0c8' : '';
+    };
+    setInterval(paintMic, 400);
+
     // GET IN, GET OUT. One control; the stick drives and FIRE fires, exactly as they already do.
     const tankTap = (e) => {
         if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
@@ -238,6 +261,15 @@ export function initTouchControls(mv, wp, app) {
         stick.style.height = BASE + 'px';
         stick.style.left = 'calc(' + Math.round(h * 0.09 + 18) + 'px + env(safe-area-inset-left,0px))';
         stick.style.bottom = 'calc(' + Math.round(h * 0.10) + 'px + env(safe-area-inset-bottom,0px))';
+        // MIC sits directly above the stick: the left thumb can reach it without crossing the
+        // look area, and it is clear of the FIRE/AIM cluster on the other side entirely.
+        micBtn.style.width = Math.round(BASE * 0.52) + 'px';
+        micBtn.style.height = Math.round(BASE * 0.52) + 'px';
+        micBtn.style.fontSize = Math.round(BASE * 0.52 / 6.4) + 'px';
+        micBtn.style.left = 'calc(' + Math.round(h * 0.09 + 18 + (BASE - BASE * 0.52) / 2) + 'px + env(safe-area-inset-left,0px))';
+        micBtn.style.right = 'auto';
+        micBtn.style.top = 'auto';
+        micBtn.style.bottom = 'calc(' + Math.round(h * 0.10 + BASE + GAP * 2) + 'px + env(safe-area-inset-bottom,0px))';
         knob.style.width = KNOB + 'px';
         knob.style.height = KNOB + 'px';
         knob.style.margin = (-KNOB / 2) + 'px 0 0 ' + (-KNOB / 2) + 'px';
@@ -624,7 +656,7 @@ export function initTouchControls(mv, wp, app) {
         return sx >= r.left - p && sx <= r.right + p && sy >= r.top - p && sy <= r.bottom + p;
     };
     const overButton = (sx, sy) => {
-        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade, tankBtn];
+        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade, tankBtn, micBtn];
         if (padEl) list.push(padEl);
         if (typeof gear !== 'undefined' && gear) list.push(gear);
         for (let i = 0; i < list.length; i++) if (list[i] && discAt(list[i], sx, sy, 0)) return true;
