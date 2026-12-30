@@ -7,182 +7,118 @@
 <style>
   html,body{margin:0;height:100%;background:#12161c;overflow:hidden;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8eef5;}
   #c{display:block;width:100%;height:100%;}
-  #bar{position:fixed;left:0;right:0;bottom:0;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:6px;background:linear-gradient(180deg,rgba(8,12,17,0),rgba(8,12,17,.86));}
-  #bar button{flex:1 1 21%;min-width:74px;padding:9px 4px;font:600 11px ui-monospace,Menlo,monospace;letter-spacing:.06em;color:#dfe9f3;background:rgba(22,30,40,.92);border:1px solid rgba(120,150,180,.35);border-radius:6px;}
+  #bar{position:fixed;left:0;right:0;bottom:0;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:5px;background:linear-gradient(180deg,rgba(8,12,17,0),rgba(8,12,17,.88));}
+  #bar button{flex:1 1 22%;min-width:70px;padding:8px 3px;font:600 10px ui-monospace,Menlo,monospace;letter-spacing:.05em;color:#dfe9f3;background:rgba(22,30,40,.92);border:1px solid rgba(120,150,180,.35);border-radius:6px;}
   #bar button.on{background:#2c6ea8;border-color:#7fb6e6;color:#fff;}
-  #top{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:10px;right:10px;display:flex;justify-content:space-between;align-items:baseline;font-size:11px;letter-spacing:.12em;}
-  #clip{font-weight:700;color:#ffd9a3;}
-  #state{opacity:.8;}
-  #note{position:fixed;top:calc(26px + env(safe-area-inset-top,0px));left:10px;font-size:10px;opacity:.55;letter-spacing:.06em;}
+  #top{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:10px;right:10px;display:flex;justify-content:space-between;align-items:baseline;font-size:11px;letter-spacing:.10em;}
+  #clip{font-weight:700;color:#ffd9a3;font-size:13px;}
+  #meta{opacity:.75;}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="top"><span id="clip">IDLE</span><span id="state">state: idle</span></div>
-<div id="note">preview only - not the match</div>
+<div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=372" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=373" } }</script>
 <script type="module">
-// ANIMATION PREVIEW. One character, plain ground, one fixed camera at the side and
-// slightly in front, and a button per state. No map, no bots, no HUD, nothing else that
-// costs a frame - the point is that he can open this on his phone, tap a state and tell
-// us whether the motion is good before any of it goes into the match.
+// ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
+// side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
+// is deliberately cheap so it opens on his phone at once and so it can be captured on a
+// machine with no GPU.
 //
-// The numbers here are the match's own: the same stride, the same knee bend, the same
-// arm swing, the same stance drops. They are duplicated in this file today because the
-// match's animator lives inside core.mjs; they move into one shared module next, so a
-// preview cannot drift from the game.
+// The set is Quaternius Universal Animation Library 1 + 2, CC0 1.0, shipped as one GLB
+// with the mannequin it was authored on. CC0 needs no attribution; it is credited in
+// CREDITS.md anyway.
 import * as pc from 'playcanvas';
-
-const WALK_THIGH_SWING = 34, WALK_KNEE_BEND = 95, WALK_ARM_SWING_L = 22, WALK_ARM_SWING_R = 26;
-const WALK_STRIDE_M = 1.9;
 
 const app = new pc.Application(document.getElementById('c'), { graphicsDeviceOptions: { antialias: true, alpha: false } });
 app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
 app.setCanvasResolution(pc.RESOLUTION_AUTO);
-app.scene.ambientLight = new pc.Color(0.09, 0.10, 0.12);
-app.scene.exposure = 1.0;
+app.scene.ambientLight = new pc.Color(0.16, 0.18, 0.21);
 
-// ground: one plane, dark, so the feet and the shadow are readable
-const gm = new pc.StandardMaterial(); gm.diffuse = new pc.Color(0.16, 0.17, 0.18); gm.gloss = 0.15; gm.metalness = 0; gm.update();
+const gm = new pc.StandardMaterial(); gm.diffuse = new pc.Color(0.15, 0.16, 0.17); gm.gloss = 0.2; gm.metalness = 0; gm.update();
 const ground = new pc.Entity('ground');
 ground.addComponent('render', { type: 'plane', material: gm, castShadows: false, receiveShadows: true });
-ground.setLocalScale(40, 1, 40);
+ground.setLocalScale(30, 1, 30);
 app.root.addChild(ground);
 
-// key light, low and from the front-left so the body reads in relief
-const sun = new pc.Entity('sun');
-sun.addComponent('light', { type: 'directional', color: new pc.Color(1, 0.94, 0.86), intensity: 1.6,
-  castShadows: true, shadowResolution: 1024, shadowDistance: 18, numCascades: 1, normalOffsetBias: 0.08 });
-sun.setEulerAngles(-32, 38, 0);
-app.root.addChild(sun);
+const key = new pc.Entity('key');
+key.addComponent('light', { type: 'directional', color: new pc.Color(1, 0.95, 0.88), intensity: 1.7,
+  castShadows: true, shadowResolution: 1024, shadowDistance: 14, numCascades: 1, normalOffsetBias: 0.08 });
+key.setEulerAngles(-38, 42, 0);
+app.root.addChild(key);
 const fill = new pc.Entity('fill');
-fill.addComponent('light', { type: 'directional', color: new pc.Color(0.55, 0.62, 0.75), intensity: 0.45, castShadows: false });
-fill.setEulerAngles(-18, 210, 0);
+fill.addComponent('light', { type: 'directional', color: new pc.Color(0.55, 0.63, 0.78), intensity: 0.5, castShadows: false });
+fill.setEulerAngles(-16, 215, 0);
 app.root.addChild(fill);
 
-// camera: SIDE AND SLIGHTLY FRONT. A front-on view hides exactly the yaw problem this
-// page exists to judge, and a rear view hides the arms.
+// THREE-QUARTER, FROM THE SIDE. A front-on view hides exactly the yaw problem this page
+// exists to judge, and a rear view hides the arms and the punch.
 const cam = new pc.Entity('camera');
-cam.addComponent('camera', { fov: 40, nearClip: 0.1, farClip: 60 });
-cam.setPosition(2.9, 1.55, 2.15);
+cam.addComponent('camera', { fov: 38, nearClip: 0.1, farClip: 50 });
+cam.setPosition(2.45, 1.45, 1.95);
 app.root.addChild(cam);
-cam.lookAt(0, 0.95, 0);
+cam.lookAt(0, 0.92, 0);
 
-const rig = new pc.Entity('rig');       // carries the yaw we are judging
-app.root.addChild(rig);
+const root = new pc.Entity('root');
+app.root.addChild(root);
 
-let bones = null, model = null;
-const snap = (e) => { if (!e) return null; const a = e.getLocalEulerAngles(); return { x: a.x, y: a.y, z: a.z }; };
-const boneOf = (re) => { const k = Object.keys(bones).find((n) => re.test(n)); return k ? bones[k] : null; };
-let W = null;
-
-app.assets.loadFromUrl('./assets/velikan.glb?v=372', 'container', (err, asset) => {
-  if (err || !asset) { document.getElementById('clip').textContent = 'model failed to load'; return; }
-  model = asset.resource.instantiateRenderEntity();
-  model.name = 'PreviewBody';
-  rig.addChild(model);
-  bones = {};
-  const index = (e) => { bones[e.name] = e; e.children.forEach(index); };
-  index(model);
-  W = {
-    thighL: boneOf(/Bip01_L_Thigh/), thighR: boneOf(/Bip01_R_Thigh/),
-    calfL: boneOf(/Bip01_L_Calf/), calfR: boneOf(/Bip01_R_Calf/),
-    armL: boneOf(/Bip01_L_UpperArm/), armR: boneOf(/Bip01_R_UpperArm/),
-    foreL: boneOf(/Bip01_L_Forearm/), foreR: boneOf(/Bip01_R_Forearm/),
-    spine1: boneOf(/Bip01_Spine1/), head: boneOf(/Bip01_Head/)
-  };
-  W.bTL = snap(W.thighL); W.bTR = snap(W.thighR); W.bCL = snap(W.calfL); W.bCR = snap(W.calfR);
-  W.bAL = snap(W.armL); W.bAR = snap(W.armR); W.bFL = snap(W.foreL); W.bFR = snap(W.foreR);
-  W.bS1 = snap(W.spine1); W.bHD = snap(W.head);
-  document.getElementById('clip').textContent = 'IDLE';
-});
-
-// ---------------------------------------------------------------- the states
-const STATES = ['idle', 'walk', 'run', 'crouch', 'slide', 'prone', 'aim', 'punch', 'death'];
-let state = 'idle', phase = 0, clock = 0, yawDeg = 0;
-const set = (bone, base, ax, v) => { if (!bone || !base) return; const a = { x: base.x, y: base.y, z: base.z }; a[ax] = base[ax] + v; bone.setLocalEulerAngles(a.x, a.y, a.z); };
-
+const WANT = ['Idle_Loop','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Crouch_Fwd_Loop','Crouch_Idle_Loop',
+  'Slide_Start','Slide_Loop','Slide_Exit','Pistol_Idle_Loop','Punch_Jab','Punch_Cross','Melee_Hook',
+  'Hit_Chest','Death01','Jump_Loop'];
 const bar = document.getElementById('bar');
-STATES.forEach((s) => {
-  const b = document.createElement('button');
-  b.textContent = s.toUpperCase(); b.dataset.s = s;
-  b.onclick = () => { state = s; phase = 0; clock = 0; mark(); };
-  bar.appendChild(b);
-});
-function mark() {
-  [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.s === state));
-  document.getElementById('clip').textContent = state.toUpperCase();
-  document.getElementById('state').textContent = 'state: ' + state;
+const clipEl = document.getElementById('clip');
+const metaEl = document.getElementById('meta');
+let body = null, current = null, spin = false, yaw = 0;
+
+function play(name) {
+  if (!body || !body.anim) return;
+  current = name;
+  try { body.anim.baseLayer.transition(name, 0.15); } catch (e) { try { body.anim.baseLayer.play(name); } catch (e2) {} }
+  clipEl.textContent = name;
+  [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
 }
-mark();
+
+app.assets.loadFromUrl('./assets/anims-core.glb?v=373', 'container', (err, asset) => {
+  if (err || !asset) { clipEl.textContent = 'set failed to load'; return; }
+  body = asset.resource.instantiateRenderEntity();
+  body.name = 'PreviewBody';
+  root.addChild(body);
+  body.addComponent('anim', { activate: true });
+  const tracks = asset.resource.animations || [];
+  // the mannequin ships untextured, and glTF defaults metalness to 1, which renders black
+  const fix = (e) => {
+    if (e.render) for (const mi of e.render.meshInstances) {
+      const m = mi.material;
+      if (m) { if ('metalness' in m) m.metalness = 0.05; if ('gloss' in m) m.gloss = 0.35; if (m.diffuse) m.diffuse = new pc.Color(0.78, 0.80, 0.83); m.update(); }
+    }
+    e.children.forEach(fix);
+  };
+  fix(body);
+  const have = {};
+  tracks.forEach((t) => { have[t.name] = t; try { body.anim.assignAnimation(t.name, t); } catch (e) {} });
+  const list = WANT.filter((n) => have[n]);
+  const extra = Object.keys(have).filter((n) => !WANT.includes(n));
+  list.concat(extra).forEach((n) => {
+    const b = document.createElement('button');
+    b.textContent = n.replace(/_/g, ' ').toUpperCase();
+    b.dataset.clip = n;
+    b.onclick = () => play(n);
+    bar.appendChild(b);
+  });
+  const t = document.createElement('button');
+  t.textContent = 'TURN (YAW)';
+  t.onclick = () => { spin = !spin; t.classList.toggle('on', spin); };
+  bar.appendChild(t);
+  const d = have['Idle_Loop'] ? have['Idle_Loop'].duration : 0;
+  metaEl.textContent = tracks.length + ' clips - ' + d.toFixed(2) + 's idle';
+  play('Idle_Loop');
+});
 
 app.on('update', (dt) => {
-  if (!W || !model) return;
-  dt = Math.min(0.05, dt || 0.016);
-  clock += dt;
-  const speed = state === 'run' ? 6.2 : state === 'walk' ? 2.0 : state === 'slide' ? 5.0 : 0;
-  phase += (Math.PI * 2) * (speed * dt) / WALK_STRIDE_M;
-  const s = Math.sin(phase);
-
-  // limbs: the same three numbers the match uses
-  const amp = state === 'idle' || state === 'aim' || state === 'death' ? 0 : 1;
-  const gait = state === 'run' ? 1 : 0.25;
-  const swing = (0.62 + 0.85 * gait) * amp;
-  set(W.thighL, W.bTL, 'y', s * WALK_THIGH_SWING * swing);
-  set(W.thighR, W.bTR, 'y', -s * WALK_THIGH_SWING * swing);
-  set(W.calfL, W.bCL, 'z', Math.max(0, -s) * WALK_KNEE_BEND * (0.66 + 0.5 * gait) * amp);
-  set(W.calfR, W.bCR, 'z', Math.max(0, s) * WALK_KNEE_BEND * (0.66 + 0.5 * gait) * amp);
-  set(W.armL, W.bAL, 'y', -s * WALK_ARM_SWING_L * (0.55 + 0.9 * gait) * amp);
-  set(W.armR, W.bAR, 'y', s * WALK_ARM_SWING_R * amp);
-  set(W.spine1, W.bS1, 'x', 0);
-
-  let drop = 0, tip = 0, lean = 0;
-  if (state === 'crouch') { drop = 0.42; set(W.thighL, W.bTL, 'y', -34); set(W.thighR, W.bTR, 'y', -34); set(W.calfL, W.bCL, 'z', 46); set(W.calfR, W.bCR, 'z', 46); }
-  if (state === 'slide') { drop = 0.55; tip = -12; }
-  if (state === 'prone') { drop = 0.0; tip = 86; set(W.thighL, W.bTL, 'y', 0); set(W.thighR, W.bTR, 'y', 0); set(W.calfL, W.bCL, 'z', 8); set(W.calfR, W.bCR, 'z', 8); }
-  if (state === 'aim') {
-    // the chest hold the match uses, so the arms are on the weapon and not at his sides
-    if (W.armR) W.armR.setLocalEulerAngles(0, -2, -100);
-    if (W.foreR) W.foreR.setLocalEulerAngles(212, 82, 10);
-    if (W.armL) W.armL.setLocalEulerAngles(-37, -45, -157);
-    if (W.foreL) W.foreL.setLocalEulerAngles(46, -37, 56);
-  }
-  if (state === 'punch') {
-    // a straight right: the arm goes forward over 0.16 s, holds, comes back
-    const t = (clock % 0.9) / 0.9;
-    const k = t < 0.25 ? t / 0.25 : t < 0.6 ? 1 : Math.max(0, 1 - (t - 0.6) / 0.4);
-    if (W.armR) W.armR.setLocalEulerAngles(-70 * k, -2, -100 + 62 * k);
-    if (W.foreR) W.foreR.setLocalEulerAngles(212 - 170 * k, 82, 10);
-    if (W.spine1) W.spine1.setLocalEulerAngles(0, 0, -14 * k);
-  }
-  if (state === 'death') {
-    const t = Math.min(1, clock / 0.62);
-    const e = 1 - Math.pow(1 - t, 3);
-    tip = -7 - 83 * e;
-    drop = 0.0;
-  }
-  // yaw: the whole point of the side view - the body has to face where it is going
-  yawDeg = state === 'walk' || state === 'run' ? 0 : 0;
-  rig.setEulerAngles(tip, yawDeg, 0);
-
-  // MEASURED GROUND CONTACT, exactly as the match does it: the lowest bone goes on the
-  // floor, so a pose cannot hang in the air or sink through it.
-  const p = rig.getPosition();
-  rig.setPosition(p.x, 0, p.z);
-  if (state === 'crouch' || state === 'slide' || state === 'prone' || state === 'death') {
-    let minY = Infinity;
-    const scan = (n) => { if (n.name && n.name.charAt(0) === 'j_') { const wp = n.getPosition(); if (wp.y < minY) minY = wp.y; } n.children.forEach(scan); };
-    scan(model);
-    if (isFinite(minY)) {
-      const need = 0.02 - minY;
-      const lp = model.getLocalPosition();
-      model.setLocalPosition(lp.x, lp.y + need, lp.z);
-    }
-  } else {
-    const lp = model.getLocalPosition();
-    model.setLocalPosition(lp.x, drop > 0 ? -drop : Math.sin(clock * 1.1) * 0.008, lp.z);
-  }
+  if (!body) return;
+  if (spin) { yaw += (dt || 0.016) * 45; if (yaw > 45) yaw = -45; }
+  root.setEulerAngles(0, yaw, 0);
 });
 app.start();
 </script>
