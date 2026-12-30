@@ -1088,7 +1088,11 @@ export function initTouchControls(mv, wp, app) {
     // so the blanket touchstart blocker cancelled the tap before the browser could
     // turn it into a click: every switch in SET was dead on a real phone while a
     // synthetic click in a test still worked. Sliders are inputs and were fine.
-    const interactive = (el) => !!(el && el.closest && el.closest('#dust-settings, button, input, [data-label], #view-toggle, #touch-toggle, #dust-gear'));
+    // TEXTAREA AND CONTENTEDITABLE ARE TEXT FIELDS TOO. The ONLINE panel's invite and code
+    // fields are <textarea>, and this list only exempted <input> - so the layer's blanket
+    // touchstart blocker cancelled the touch before the field could take focus, and he could
+    // not type or paste into them at all. Anything a keyboard can write into is exempt now.
+    const interactive = (el) => !!(el && el.closest && el.closest('#dust-settings, #dust-online, button, input, textarea, select, [contenteditable], [data-label], #view-toggle, #touch-toggle, #dust-gear'));
     const blockStart = (e) => { if (interactive(e.target)) return; if (e.cancelable) e.preventDefault(); };
     // the move blocker needs the same exemption as the start blocker: a tap with a
     // pixel of jitter fires touchmove, and cancelling that kills the click too
