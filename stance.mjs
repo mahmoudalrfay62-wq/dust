@@ -157,6 +157,31 @@ export function levelToe(pb, side, forward, deck = 0.02) {
 }
 
 /**
+ * LIFT THE PRONE CHEST TO THE HIP LINE. The audit's frame on v496 shows the hips as the highest
+ * point of the body with the head end hanging below them, and the numbers agree: hips 2.64, chest
+ * 2.36, head 2.66. The chest bone sits 0.28 m under the hips, so the torso sags in the middle. This
+ * rotates the spine so the chest comes back up to the hip line, keeping the horizontal span it
+ * already had. The limbs and the deck placement are untouched.
+ */
+export function levelProneTorso(pb) {
+    const hips = pb && pb['B-hips'], chest = pb && pb['B-chest'];
+    const spine = pb && (pb['B-spine'] || pb['B-chest']);
+    if (!hips || !chest || !spine) return null;
+    const H = hips.getWorldTransform().getTranslation();
+    const C = chest.getWorldTransform().getTranslation();
+    const v1 = new Vec3(C.x - H.x, C.y - H.y, C.z - H.z);
+    const span = Math.hypot(v1.x, v1.z);
+    if (span < 1e-4) return null;
+    const v2 = new Vec3(v1.x / span, 0, v1.z / span);
+    const q = new Quat();
+    q.setFromDirections(v1, v2);
+    q.mul(spine.getRotation().clone());
+    spine.setRotation(q);
+    const C2 = chest.getWorldTransform().getTranslation();
+    return { chestBefore: +C.y.toFixed(2), chestAfter: +C2.y.toFixed(2), hips: +H.y.toFixed(2) };
+}
+
+/**
  * LEVEL THE HEAD, so he looks forward instead of at the deck. Shared by prone and slide.
  */
 export function levelHead(pb) {
