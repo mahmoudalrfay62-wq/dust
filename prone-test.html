@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>DUST prone check</title>
+<style>
+  html, body { margin: 0; background: #101216; overflow: hidden; }
+  #c { width: 520px; height: 340px; display: block; }
+  #out { position: fixed; left: 6px; bottom: 4px; width: 508px; max-height: 110px; overflow: hidden;
+         font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
+         padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
+</style>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=457" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="out">loading...</div>
+<script type="module">
+import * as pc from 'playcanvas';
+
+const out = document.getElementById('out');
+const log = (s, bad) => { out.textContent += '\n' + s; if (bad) out.style.color = '#ff9c8a'; };
+out.textContent = 'booting';
+
+const app = new pc.Application(document.getElementById('c'), { graphicsDeviceOptions: { antialias: true, alpha: false } });
+app.setCanvasFillMode(pc.FILLMODE_NONE);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.scene.ambientLight = new pc.Color(0.45, 0.47, 0.52);
+app.scene.exposure = 1.0;
+
+const cam = new pc.Entity('cam');
+cam.addComponent('camera', { clearColor: new pc.Color(0.07, 0.08, 0.10), fov: 34 });
+app.root.addChild(cam);
+const key = new pc.Entity('key');
+key.addComponent('light', { type: 'directional', intensity: 2.0 });
+key.setEulerAngles(-40, 35, 0);
+app.root.addChild(key);
+const ground = new pc.Entity('g');
+const gm = new pc.StandardMaterial(); gm.diffuse = new pc.Color(0.24, 0.25, 0.27); gm.update();
+ground.addComponent('render', { type: 'plane', material: gm });
+ground.setLocalScale(20, 1, 20);
+app.root.addChild(ground);
+
+const loadModel = (u) => new Promise((res, rej) => app.assets.loadFromUrl(u, 'container', (e, a) => (a && a.resource) ? res(a) : rej(e || new Error('load ' + u))));
+
+(async () => {
+  try {
+    const q = new URLSearchParams(location.search);
+    const wantClip = parseInt(q.get('clip') || '2', 10);      // 2 = aims_rifle_in_prone_firing_stance
+    const bodyAsset = await loadModel('./kev-soldier.glb?v=457');
+    const body = bodyAsset.resource.instantiateRenderEntity();
+    body.name = 'KevSoldier';
+    app.root.addChild(body);
+    const proneAsset = await loadModel('./kev-prone.glb?v=457');
+    const clips = (proneAsset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
+    log('prone clips: ' + clips.length);
+    const names = {}; const index = (e) => { if (e.name) names[e.name] = e; e.children.forEach(index); };
+    index(body);
+    const Binder = pc.DefaultAnimBinder || pc.AnimBinder;
+    const ev = new pc.AnimEvaluator(new Binder(body));
+    const clip = clips[Math.max(0, Math.min(clips.length - 1, wantClip))];
+    log('clip ' + wantClip + ': ' + (clip ? clip.name : 'MISSING'));
+    ev.addClip(new pc.AnimClip(clip, 0, 1, true, true));
+
+    let n = 0;
+    const tick = () => {
+      ev.update(1 / 60);
+      if (++n < 45) return requestAnimationFrame(tick);
+      const P = (k) => { const e = names[k]; if (!e) return null; const p = e.getPosition(); return [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]; };
+      const hips = P('B-hips'), head = P('B-head'), toe = P('B-toe.L'), chest = P('B-chest');
+      const stats = {
+        hipsY: hips && hips[1], headY: head && head[1],
+        headMinusHipsY: (head && hips) ? +(head[1] - hips[1]).toFixed(2) : null,
+        headMinusHipsZ: (head && hips) ? +(head[2] - hips[2]).toFixed(2) : null,
+        chestY: chest && chest[1], toeY: toe && toe[1],
+        standing: (head && hips) ? (head[1] - hips[1] > 0.45) : null
+      };
+      log('STATS ' + JSON.stringify(stats));
+      window.__prone = { clip: clip ? clip.name : null, stats };
+      // frame from the side, low, so the whole body reads
+      const mid = new pc.Vec3((hips[0] + head[0]) / 2, (hips[1] + head[1]) / 2, (hips[2] + head[2]) / 2);
+      cam.setPosition(mid.x + 2.6, mid.y + 1.0, mid.z + 2.6);
+      cam.lookAt(mid);
+      ground.setPosition(0, Math.min(hips[1], toe ? toe[1] : hips[1]) - 0.02, 0);
+      log('READY');
+    };
+    tick();
+  } catch (e) {
+    log('FAILED: ' + (e && e.message ? e.message : e), true);
+    window.__prone = { error: String((e && e.message) || e) };
+  }
+})();
+</script>
+</body>
+</html>
