@@ -7,7 +7,7 @@
 <style>
   html,body{margin:0;height:100%;background:#12161c;overflow:hidden;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8eef5;}
   #c{display:block;width:100%;height:100%;}
-  #bar{position:fixed;left:0;right:0;bottom:0;max-height:34vh;overflow-y:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:4px;background:linear-gradient(180deg,rgba(8,12,17,.2),rgba(8,12,17,.92));}
+  #bar{position:fixed;left:0;right:0;bottom:0;max-height:25vh;overflow-y:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:4px;background:linear-gradient(180deg,rgba(8,12,17,.2),rgba(8,12,17,.92));}
   #bar button{flex:1 1 18%;min-width:58px;padding:6px 2px;font:600 9px ui-monospace,Menlo,monospace;letter-spacing:.05em;color:#dfe9f3;background:rgba(22,30,40,.92);border:1px solid rgba(120,150,180,.35);border-radius:6px;}
   #bar button.on{background:#2c6ea8;border-color:#7fb6e6;color:#fff;}
   #top{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:10px;right:10px;display:flex;justify-content:space-between;align-items:baseline;font-size:11px;letter-spacing:.10em;}
@@ -19,7 +19,7 @@
 <canvas id="c"></canvas>
 <div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=377" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=378" } }</script>
 <script type="module">
 // ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
 // side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
@@ -88,7 +88,7 @@ function play(name) {
   [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
 }
 
-app.assets.loadFromUrl('./assets/anims-core.glb?v=377', 'container', (err, asset) => {
+app.assets.loadFromUrl('./assets/anims-core.glb?v=378', 'container', (err, asset) => {
   // a container can come back with a non-null err AND a usable resource, so the
   // resource is what is checked here; treating err as fatal threw away a good set
   if (!asset || !asset.resource) { clipEl.textContent = 'set failed to load' + (err ? ': ' + err.message : ''); return; }
@@ -125,7 +125,15 @@ app.assets.loadFromUrl('./assets/anims-core.glb?v=377', 'container', (err, asset
     const idx = m ? parseInt(m[1], 10) : -1;
     const label = (idx >= 0 && GLB_CLIPS[idx]) ? GLB_CLIPS[idx] : (t.name || 'clip');
     have[label] = t;
-    try { body.anim.assignAnimation(label, t); } catch (e) { console.warn('assign failed', label, e && e.message); }
+    // THE LOOP MODE HAS TO BE PASSED. With only (name, track) the engine's own state
+    // object came up without one, and every frame it then threw "cannot read properties
+    // of undefined (reading 'loop')" - which is why the body sat in its bind pose with
+    // two states registered and no animation. Explicit speed and loop mode, and the
+    // one-shot clips are marked as such so a punch does not cycle forever.
+    const once = /Punch|Melee|Hit_|Death|Jump_Start|Jump_Land|Slide_Start|Slide_Exit|Pistol_Aim_(Up|Down|Neutral)/.test(label);
+    try {
+      body.anim.assignAnimation(label, t, 1, once ? pc.ANIM_LOOP_ONCE : pc.ANIM_LOOP_REPEAT);
+    } catch (e) { console.warn('assign failed', label, e && e.message); }
   });
   const list = WANT.filter((n) => have[n]);
   const extra = Object.keys(have).filter((n) => !WANT.includes(n));
