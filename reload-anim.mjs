@@ -16,8 +16,8 @@
 // rig fought every world-space assumption we made. Precomputing removes both risks.
 // ---------------------------------------------------------------------------
 
-import { pickViewmodelSkin } from './viewmodel-ik.mjs?v428';
-import { initClipPlayback } from './vm-clip.mjs?v428';
+import { pickViewmodelSkin } from './viewmodel-ik.mjs?v429';
+import { initClipPlayback } from './vm-clip.mjs?v429';
 
 const PAIRS = [['elbow', 'z'], ['elbow', 'y'], ['shoulder', 'z'], ['elbow', 'x'], ['shoulder', 'x'], ['shoulder', 'y']];
 
