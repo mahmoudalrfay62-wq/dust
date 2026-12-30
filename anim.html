@@ -6,9 +6,9 @@
 <title>DUST - animation preview</title>
 <style>
   html,body{margin:0;height:100%;background:#12161c;overflow:hidden;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8eef5;}
-  #c{display:block;width:100%;height:100%;}
-  #bar{position:fixed;left:0;right:0;bottom:0;max-height:25vh;overflow-y:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:4px;background:linear-gradient(180deg,rgba(8,12,17,.2),rgba(8,12,17,.92));}
-  #bar button{flex:1 1 18%;min-width:58px;padding:6px 2px;font:600 9px ui-monospace,Menlo,monospace;letter-spacing:.05em;color:#dfe9f3;background:rgba(22,30,40,.92);border:1px solid rgba(120,150,180,.35);border-radius:6px;}
+  canvas{display:block;}
+  #bar{position:fixed;left:0;right:0;bottom:0;max-height:26vh;overflow-y:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:4px;background:linear-gradient(180deg,rgba(8,12,17,.15),rgba(8,12,17,.92));}
+  #bar button{flex:1 1 18%;min-width:58px;padding:6px 2px;font:600 9px ui-monospace,Menlo,monospace;letter-spacing:.04em;color:#dfe9f3;background:rgba(22,30,40,.92);border:1px solid rgba(120,150,180,.35);border-radius:6px;}
   #bar button.on{background:#2c6ea8;border-color:#7fb6e6;color:#fff;}
   #top{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:10px;right:10px;display:flex;justify-content:space-between;align-items:baseline;font-size:11px;letter-spacing:.10em;}
   #clip{font-weight:700;color:#ffd9a3;font-size:13px;}
@@ -16,166 +16,120 @@
 </style>
 </head>
 <body>
-<canvas id="c"></canvas>
 <div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=380" } }</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
 <script type="module">
-// ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
-// side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
-// is deliberately cheap so it opens on his phone at once and so it can be captured on a
-// machine with no GPU.
+// ANIMATION PREVIEW, THREE.JS. This page exists for one reason: so he can look at the
+// clips on their own and say whether the motion is good before any of it goes into the
+// match. It is not the game and it does not share the game's renderer - the match runs on
+// PlayCanvas, and its own anim component is a separate problem. Here a GLB plays its own
+// named clips with an AnimationMixer, which is fifteen lines and no binding layer.
 //
-// The set is Quaternius Universal Animation Library 1 + 2, CC0 1.0, shipped as one GLB
-// with the mannequin it was authored on. CC0 needs no attribution; it is credited in
-// CREDITS.md anyway.
-import * as pc from 'playcanvas';
+// The set is Quaternius Universal Animation Library 1 + 2, CC0 1.0 (no attribution
+// required; credited in CREDITS.md anyway). 24 clips on one humanoid rig.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-const app = new pc.Application(document.getElementById('c'), { graphicsDeviceOptions: { antialias: true, alpha: false } });
-app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
-app.setCanvasResolution(pc.RESOLUTION_AUTO);
-app.scene.ambientLight = new pc.Color(0.16, 0.18, 0.21);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1);
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
 
-const gm = new pc.StandardMaterial(); gm.diffuse = new pc.Color(0.15, 0.16, 0.17); gm.gloss = 0.2; gm.metalness = 0; gm.update();
-const ground = new pc.Entity('ground');
-ground.addComponent('render', { type: 'plane', material: gm, castShadows: false, receiveShadows: true });
-ground.setLocalScale(30, 1, 30);
-app.root.addChild(ground);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x161a20);
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+const camTarget = new THREE.Vector3(0, 0.95, 0);
 
-const key = new pc.Entity('key');
-key.addComponent('light', { type: 'directional', color: new pc.Color(1, 0.95, 0.88), intensity: 1.7,
-  castShadows: true, shadowResolution: 1024, shadowDistance: 14, numCascades: 1, normalOffsetBias: 0.08 });
-key.setEulerAngles(-38, 42, 0);
-app.root.addChild(key);
-const fill = new pc.Entity('fill');
-fill.addComponent('light', { type: 'directional', color: new pc.Color(0.55, 0.63, 0.78), intensity: 0.5, castShadows: false });
-fill.setEulerAngles(-16, 215, 0);
-app.root.addChild(fill);
+// plain ground: a dark plane so the feet and the shadow read
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
+  new THREE.MeshStandardMaterial({ color: 0x2a2f36, roughness: 0.95, metalness: 0 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
 
-// THREE-QUARTER, FROM THE SIDE. A front-on view hides exactly the yaw problem this page
-// exists to judge, and a rear view hides the arms and the punch.
-const cam = new pc.Entity('camera');
-cam.addComponent('camera', { fov: 36, nearClip: 0.1, farClip: 50 });
-cam.setPosition(2.75, 1.30, 2.35);
-app.root.addChild(cam);
-cam.lookAt(0, 0.88, 0);
+scene.add(new THREE.HemisphereLight(0x9fb6cc, 0x2a2a2a, 1.1));
+const key = new THREE.DirectionalLight(0xfff2e0, 2.2);
+key.position.set(3.5, 6, 4);
+key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+key.shadow.camera.left = -4; key.shadow.camera.right = 4;
+key.shadow.camera.top = 4; key.shadow.camera.bottom = -4;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0x9fc0e8, 0.7);
+rim.position.set(-4, 3, -5);
+scene.add(rim);
 
-const root = new pc.Entity('root');
-app.root.addChild(root);
-
-const WANT = ['Idle_Loop','Walk_Loop','Jog_Fwd_Loop','Sprint_Loop','Crouch_Fwd_Loop','Crouch_Idle_Loop',
-  'Slide_Start','Slide_Loop','Slide_Exit','Pistol_Idle_Loop','Punch_Jab','Punch_Cross','Melee_Hook',
-  'Hit_Chest','Death01','Jump_Loop'];
+let mixer = null, actions = [], clips = [], current = -1, orbit = 0;
 const bar = document.getElementById('bar');
 const clipEl = document.getElementById('clip');
 const metaEl = document.getElementById('meta');
-let body = null, current = null, spin = false, yaw = 0;
+const ONCE = /Punch|Melee|Hit_|Death|Jump_Start|Jump_Land|Slide_Start|Slide_Exit|Aim_(Up|Down|Neutral)/;
 
-function play(name) {
-  if (!body || !body.anim) return;
-  current = name;
-  // three ways to start a state, tried in order, because the engine's own play path
-  // varies by version and a layer that silently does nothing leaves the bind pose
-  const a = body.anim, layer = a && a.baseLayer;
-  const tried = [];
-  if (a && typeof a.play === 'function') { try { a.play(name); tried.push('anim.play'); } catch (e) {} }
-  if (layer) { try { layer.play(name); tried.push('layer.play'); } catch (e) {} }
-  if (layer) { try { layer.transition(name, 0.1); tried.push('transition'); } catch (e) {} }
-  const states = layer && layer.states ? layer.states.length : -1;
-  metaEl.textContent = 'states ' + states + ' | playing ' + (a ? a.playing : '?') + ' | ' + tried.join(',');
-  if (!window.__animDiag) { window.__animDiag = 1; console.log('anim diag', JSON.stringify({ states, tried, names: (layer && layer.states ? layer.states.map((x) => x.name).slice(0, 4) : []) })); }
-  clipEl.textContent = name;
-  [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
+function play(i) {
+  if (!mixer || !actions[i]) return;
+  actions.forEach((a) => { a.stop(); });
+  const a = actions[i];
+  a.reset();
+  a.setLoop(ONCE.test(clips[i].name) ? THREE.LoopOnce : THREE.LoopRepeat, Infinity);
+  a.clampWhenFinished = true;
+  a.play();
+  current = i;
+  clipEl.textContent = clips[i].name;
+  metaEl.textContent = clips[i].duration.toFixed(2) + 's - preview only';
+  [...bar.children].forEach((b, k) => b.classList.toggle('on', k === i));
 }
 
-app.assets.loadFromUrl('./assets/anims-core.glb?v=380', 'container', (err, asset) => {
-  // a container can come back with a non-null err AND a usable resource, so the
-  // resource is what is checked here; treating err as fatal threw away a good set
-  if (!asset || !asset.resource) { clipEl.textContent = 'set failed to load' + (err ? ': ' + err.message : ''); return; }
-  body = asset.resource.instantiateRenderEntity();
-  body.name = 'PreviewBody';
-  root.addChild(body);
-  // activate AFTER the tracks are assigned: a layer that is activated before it has any
-  // states comes up empty and the body sits in its bind pose, which is the T-pose this
-  // page showed on its first run.
-  body.addComponent('anim', { activate: true });
-  // THE COMPONENT HAS TO BE TOLD WHERE THE BONES ARE. Left unset it looks for them from
-  // the entity it sits on, and with a container-instantiated glTF that lookup comes back
-  // empty: the states exist, the layer reports playing, and nothing moves. The rig's root
-  // node in this GLB is 'Armature'.
-  try {
-    const arm = body.findByName('Armature') || body;
-    if (body.anim) body.anim.rootBone = arm;
-    window.__rootBone = arm.name;
-  } catch (e) { window.__rootBone = 'none'; }
-  const tracks = asset.resource.animations || [];
-  // the mannequin ships untextured, and glTF defaults metalness to 1, which renders black
-  const fix = (e) => {
-    if (e.render) for (const mi of e.render.meshInstances) {
-      const m = mi.material;
-      if (m) { if ('metalness' in m) m.metalness = 0.05; if ('gloss' in m) m.gloss = 0.35; if (m.diffuse) m.diffuse = new pc.Color(0.78, 0.80, 0.83); m.update(); }
+new GLTFLoader().load('./assets/anims-core.glb?v=381', (gltf) => {
+  const body = gltf.scene;
+  body.traverse((o) => {
+    if (o.isMesh) {
+      o.castShadow = true;
+      o.receiveShadow = true;
+      // the mannequin ships untextured; give it a readable neutral material
+      o.material = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.7, metalness: 0.05 });
     }
-    e.children.forEach(fix);
-  };
-  fix(body);
-  // THE ENGINE NAMES A TRACK AFTER ITS RESOURCE PATH ('anims-core.glb/animation/4'), not
-  // after the clip name in the GLB, so the buttons came up labelled with file paths. The
-  // GLB's own animation order is fixed and is listed here, and the index at the end of the
-  // path is checked against it before a name is used - if the order ever changes the label
-  // falls back to the index instead of lying about which clip is playing.
-  const GLB_CLIPS = ['Crouch_Fwd_Loop','Crouch_Idle_Loop','Death01','Hit_Chest','Hit_Head',
-    'Idle_Loop','Jog_Fwd_Loop','Jump_Land','Jump_Loop','Jump_Start','Pistol_Aim_Down',
-    'Pistol_Aim_Neutral','Pistol_Aim_Up','Pistol_Idle_Loop','Punch_Cross','Punch_Jab',
-    'Sprint_Loop','Walk_Loop','Hit_Knockback','Melee_Hook','Melee_Hook_Rec','Slide_Exit',
-    'Slide_Loop','Slide_Start'];
-  const have = {};
-  tracks.forEach((t) => {
-    const m = /\/(\d+)$/.exec(t.name || '');
-    const idx = m ? parseInt(m[1], 10) : -1;
-    const label = (idx >= 0 && GLB_CLIPS[idx]) ? GLB_CLIPS[idx] : (t.name || 'clip');
-    have[label] = t;
-    // THE LOOP MODE HAS TO BE PASSED. With only (name, track) the engine's own state
-    // object came up without one, and every frame it then threw "cannot read properties
-    // of undefined (reading 'loop')" - which is why the body sat in its bind pose with
-    // two states registered and no animation. Explicit speed and loop mode, and the
-    // one-shot clips are marked as such so a punch does not cycle forever.
-    const once = /Punch|Melee|Hit_|Death|Jump_Start|Jump_Land|Slide_Start|Slide_Exit|Pistol_Aim_(Up|Down|Neutral)/.test(label);
-    // THE BINDING NEEDS A NODE PATH THAT EXISTS. assignAnimation splits its first
-    // argument on dots: the part before the first dot is the STATE name and the rest is
-    // the node path the clip is bound to. With the clip name alone the state was bound to
-    // a node called 'Slide_Loop', which is not in the hierarchy, so the evaluator had
-    // nothing to write and every clip silently did nothing - the T-pose. The rig's root
-    // in this GLB is 'Armature' (scene root node 66), so that is the path.
-    try {
-      body.anim.assignAnimation(label + '.Armature', t, 1, once ? pc.ANIM_LOOP_ONCE : pc.ANIM_LOOP_REPEAT);
-    } catch (e) { console.warn('assign failed', label, e && e.message); }
   });
-  const list = WANT.filter((n) => have[n]);
-  const extra = Object.keys(have).filter((n) => !WANT.includes(n));
-  list.concat(extra).forEach((n) => {
+  scene.add(body);
+  clips = gltf.animations || [];
+  mixer = new THREE.AnimationMixer(body);
+  actions = clips.map((c) => mixer.clipAction(c));
+  clips.forEach((c, i) => {
     const b = document.createElement('button');
-    b.textContent = n.replace(/_/g, ' ').toUpperCase();
-    b.dataset.clip = n;
-    b.onclick = () => play(n);
+    b.textContent = c.name.replace(/_/g, ' ').toUpperCase();
+    b.onclick = () => play(i);
     bar.appendChild(b);
   });
-  const t = document.createElement('button');
-  t.textContent = 'TURN (YAW)';
-  t.onclick = () => { spin = !spin; t.classList.toggle('on', spin); };
-  bar.appendChild(t);
-  // a track's duration is not guaranteed to be exposed; an undefined one crashed the
-  // whole setup and left the body in its bind pose, which read as 'the animations do not work'
-  const d0 = have['Idle_Loop'] && have['Idle_Loop'].duration;
-  metaEl.textContent = tracks.length + ' clips' + (d0 ? ' - ' + d0.toFixed(2) + 's idle' : '');
-  play('Idle_Loop');
+  const idle = clips.findIndex((c) => /Idle_Loop/.test(c.name));
+  play(idle >= 0 ? idle : 0);
+}, undefined, (e) => { clipEl.textContent = 'set failed to load: ' + (e && e.message ? e.message : 'unknown'); });
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
 });
 
-app.on('update', (dt) => {
-  if (!body) return;
-  if (spin) { yaw += (dt || 0.016) * 45; if (yaw > 45) yaw = -45; }
-  root.setEulerAngles(0, yaw, 0);
-});
-app.start();
+const clock = new THREE.Clock();
+function tick() {
+  const dt = Math.min(0.05, clock.getDelta());
+  if (mixer) mixer.update(dt);
+  // a slow orbit: motion reads better from a moving camera, and it costs nothing
+  orbit += dt * 0.35;
+  const r = 3.4;
+  camera.position.set(Math.sin(0.9 + orbit * 0.25) * r, 1.45, Math.cos(0.9 + orbit * 0.25) * r);
+  camera.lookAt(camTarget);
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
 </script>
 </body>
 </html>
