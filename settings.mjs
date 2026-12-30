@@ -96,7 +96,7 @@ export function initSettings(game) {
 
     const css = document.createElement('style');
     css.textContent = `
-      #dust-settings { position: fixed; inset: 0; z-index: 160; display: none; background: rgba(6,9,13,.93); color: #dfe9f3;
+      #dust-settings { position: fixed; inset: 0; z-index: 160; display: none; background: #070a0f; box-shadow: 0 0 0 100vmax #070a0f; color: #dfe9f3;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
       #dust-settings .wrap { position: absolute; inset: 0; display: flex; flex-direction: column;
         padding: calc(10px + env(safe-area-inset-top,0px)) calc(12px + env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) calc(12px + env(safe-area-inset-left,0px)); }
