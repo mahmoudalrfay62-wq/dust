@@ -5,20 +5,31 @@ import { Net } from './net.mjs?v=251';
 // like a second program bolted onto the first.
 
 const CSS = `
+  /* THE PANEL MUST FIT THE PHONE IT IS OPENED ON. It was a fixed-height block of 711 px of
+     content inside a 360 px screen with overflow visible, so PASTE THE REPLY CODE, CONNECT,
+     MIC, MUTE THEM, RETRY and CLOSE all sat below the bottom edge with no way to reach them -
+     and CLOSE is the one a player needs to get back out. It is a column now: the head and the
+     tabs stay put, the body scrolls inside itself, and CLOSE lives in the head where a thumb
+     can always hit it without scrolling anything. */
   #dust-online { position: fixed; inset: 0; z-index: 170; display: none; background: rgba(6,9,13,.94); color: #dfe9f3;
-    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 14px 16px; box-sizing: border-box; }
-  #dust-online .head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+    font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 12px 0; box-sizing: border-box;
+    flex-direction: column; overflow: hidden; }
+  #dust-online .head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex: 0 0 auto; }
   #dust-online .head b { font-size: 13px; letter-spacing: .22em; color: #f2f7fc; }
-  #dust-online .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  #dust-online .tabs { display: flex; gap: 6px; margin-bottom: 8px; flex: 0 0 auto; }
   #dust-online .tab { padding: 7px 16px; border: 1px solid rgba(200,216,232,.18); border-radius: 4px; cursor: pointer;
     letter-spacing: .16em; color: #9fb6c9; background: rgba(255,255,255,.03); }
   #dust-online .tab.on { color: #fff; border-color: #ff8a3d; background: rgba(255,138,61,.14); }
-  #dust-online .body { max-width: 640px; }
-  #dust-online label { display: block; font-size: 10px; letter-spacing: .16em; color: #8fa6ba; margin: 10px 0 4px; }
+  #dust-online .body { max-width: 640px; width: 100%; flex: 1 1 auto; min-height: 0; overflow-y: auto;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 14px; }
+  #dust-online .head .sub { font-size: 9px; letter-spacing: .18em; color: #7f97ab; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #dust-online .head .btn { margin-left: auto; flex: 0 0 auto; min-height: 40px; padding: 8px 20px; }
+  #dust-online label { display: block; font-size: 10px; letter-spacing: .16em; color: #8fa6ba; margin: 8px 0 4px; }
   #dust-online input, #dust-online textarea { width: 100%; box-sizing: border-box; background: rgba(255,255,255,.06);
     border: 1px solid rgba(200,216,232,.16); border-radius: 4px; color: #eaf3fa; padding: 8px 9px;
     font: 12px/1.4 ui-monospace, monospace; }
-  #dust-online textarea { height: 74px; resize: none; word-break: break-all; }
+  #dust-online textarea { height: 58px; resize: none; word-break: break-all; }
   #dust-online .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
   #dust-online .btn { padding: 8px 18px; border-radius: 4px; font: 700 11px ui-monospace, monospace; letter-spacing: .16em;
     border: 1px solid rgba(200,216,232,.2); background: rgba(255,255,255,.06); color: #e7eef7; cursor: pointer; }
@@ -40,7 +51,7 @@ export function initOnline(game) {
     const el = document.createElement('div');
     el.id = 'dust-online';
     el.innerHTML = `
-      <div class="head"><b>ONLINE</b><span style="font-size:9px;letter-spacing:.18em;color:#7f97ab">PEER TO PEER · NO SERVERS</span></div>
+      <div class="head"><b>ONLINE</b><span class="sub">PEER TO PEER · NO SERVERS</span><button class="btn" id="on-close-top">CLOSE</button></div>
       <div class="tabs">
         <div class="tab on" id="on-host-tab">HOST</div>
         <div class="tab" id="on-join-tab">JOIN</div>
@@ -113,8 +124,18 @@ export function initOnline(game) {
         $('on-host-tab').className = 'tab' + (host ? ' on' : '');
         $('on-join-tab').className = 'tab' + (host ? '' : ' on');
     };
-    $('on-host-tab').addEventListener('click', () => show(true));
-    $('on-join-tab').addEventListener('click', () => show(false));
+    // A TAP IS NOT A CLICK ON HIS PHONE. Every control in this panel listened for click only,
+    // and the audit found the mic button never changed its label on a real touch while a
+    // synthetic click worked. One helper binds both, with the synthesised click that follows a
+    // touch swallowed so one press is one action.
+    const tap = (el, fn) => {
+        if (!el) return;
+        let lastTouch = 0;
+        el.addEventListener('touchend', (e) => { e.stopPropagation(); e.preventDefault(); lastTouch = performance.now(); fn(e); }, { passive: false });
+        el.addEventListener('click', (e) => { if (performance.now() - lastTouch < 500) return; e.stopPropagation(); fn(e); });
+    };
+    tap($('on-host-tab'), () => show(true));
+    tap($('on-join-tab'), () => show(false));
 
     // NOTHING MAY FAIL SILENTLY. A request that never answers used to leave WORKING…
     // on the button until it quietly reset itself, with no code, no error and no log:
@@ -124,7 +145,7 @@ export function initOnline(game) {
         promise,
         new Promise((_, rej) => setTimeout(() => rej(new Error('no answer from the relay after ' + Math.round(ms / 1000) + ' s (' + what + ')')), ms))
     ]);
-    $('on-make').addEventListener('click', async (e) => {
+    tap($('on-make'), async (e) => {
         ack(e.currentTarget, 'WORKING…', 'CREATE INVITE');
         setState('gathering the invite…');
         clearTimeout(connectTimer);
@@ -135,13 +156,13 @@ export function initOnline(game) {
             setState('invite ready — send the link, then paste their reply code below');
         } catch (e) { setState('failed — ' + (e.message || 'could not make an invite') + '. Press RETRY.', 'bad'); }
     });
-    $('on-accept').addEventListener('click', async (e) => {
+    tap($('on-accept'), async (e) => {
         ack(e.currentTarget, 'CONNECTING…', 'CONNECT');
         armTimeout(12000);
         try { await withTimeout(net.acceptAnswer($('on-reply').value), 8000, 'connect'); setState('connecting…'); }
         catch (e) { setState('failed — ' + (e.message || 'bad reply code') + '. Press RETRY.', 'bad'); }
     });
-    $('on-join-go').addEventListener('click', async (e) => {
+    tap($('on-join-go'), async (e) => {
         ack(e.currentTarget, 'WORKING…', 'JOIN');
         setState('answering the invite…');
         armTimeout(60000);
@@ -167,8 +188,8 @@ export function initOnline(game) {
         catch (e) { $(id).select(); btn.textContent = 'SELECTED — COPY IT'; }
         setTimeout(() => { btn.textContent = btn.id === 'on-copy-link' ? 'COPY LINK' : 'COPY CODE'; }, 1600);
     };
-    $('on-copy-link').addEventListener('click', (e) => copy('on-link', e.currentTarget));
-    $('on-copy-answer').addEventListener('click', (e) => copy('on-answer', e.currentTarget));
+    tap($('on-copy-link'), (e) => copy('on-link', e.currentTarget));
+    tap($('on-copy-answer'), (e) => copy('on-answer', e.currentTarget));
 
     // the mic says why it is off rather than disappearing
     const micBtn = $('on-mic');
@@ -179,7 +200,7 @@ export function initOnline(game) {
         micBtn.textContent = 'MIC NOT AVAILABLE';
         why.textContent = 'this browser will not give a web page the microphone — the game plays fine without voice';
     } else {
-        micBtn.addEventListener('click', async () => {
+        tap(micBtn, async () => {
             try {
                 const on = !net.micOn;
                 await net.mic(on);
@@ -202,22 +223,24 @@ export function initOnline(game) {
 
     // and the other phone, muted at our end
     let muted = false;
-    $('on-mute').addEventListener('click', () => {
+    tap($('on-mute'), () => {
         muted = !muted;
         $('on-mute').textContent = muted ? 'THEM MUTED' : 'MUTE THEM';
         try { if (game && game.setPeerMuted) game.setPeerMuted(muted); } catch (e) { }
     });
 
-    $('on-retry').addEventListener('click', (e) => {
+    tap($('on-retry'), (e) => {
         ack(e.currentTarget, 'CLOSING…', 'RETRY');
         setState('closing the connection…', '');
         try { net.close(); } catch (err) { }
         setState('not connected', '');
     });
     const close = () => { el.style.display = 'none'; if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
-    $('on-close').addEventListener('click', close);
+    tap($('on-close'), close);
+    // the one in the head, which is the only one reachable without scrolling on a phone
+    tap($('on-close-top'), close);
     const open = () => {
-        el.style.display = 'block';
+        el.style.display = 'flex';
         if (game) game._menuOpen = true;
         if (game && game.setPaused) { try { game.setPaused(true); } catch (e) { } }
     };

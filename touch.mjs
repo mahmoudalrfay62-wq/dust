@@ -74,6 +74,13 @@ export function initTouchControls(mv, wp, app) {
     let BASE = 132, KNOB = 56, R = 52;
     const stick = document.createElement('div');
     stick.dataset.btn = 'stick';
+    // THE STICK IS A CONTROL, so it is named like the rest of them. It had no id and no
+    // label, which is how it became the one thing on the layer that could only be found by
+    // its shape. It keeps pointer-events none on purpose: the surface owns the drag, the
+    // stick is what the drag paints.
+    stick.id = 'btn-stick';
+    stick.setAttribute('aria-label', 'MOVE');
+    stick.setAttribute('role', 'button');
     stick.style.cssText = [
         'position:absolute', 'border-radius:50%', 'border:none',
         'background:rgba(10,14,20,.34)',

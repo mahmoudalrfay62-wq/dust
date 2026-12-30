@@ -1,7 +1,7 @@
 import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
-import { isTouchDevice, initTouchControls } from './touch.mjs?v336';
+import { isTouchDevice, initTouchControls } from './touch.mjs?v337';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
 import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v301';
@@ -1979,6 +1979,8 @@ export class Game extends Script {
         try { this.buildStructureShadows(); } catch (e) { console.warn('structure shadows skipped', e && e.message); }
         if (this.hud && this.hud.state) this.hud.state.textContent = 'map ready';
         this.mapReady = true;
+        this.navRefY = floorY;
+        try { this.buildNav(); } catch (e) { console.warn('nav skipped', e && e.message); }
         console.log('voxel', vw.nx + 'x' + vw.ny + 'x' + vw.nz, 'tris', vw.triangles,
             'cell', vw.cell, 'built in', Math.round(performance.now() - t0) + 'ms',
             'floor', floorY.toFixed(2), 'spawn', spawn.x.toFixed(1), spawn.z.toFixed(1));
@@ -2512,8 +2514,10 @@ export class Game extends Script {
             if (h.endBack && !h.endBack._wired) {
                 h.endBack._wired = true;
                 // A THUMB IS NOT A MOUSE. This button only ever listened for click, and on his
-                // phone a touch does not produce one here. Both paths now do the same thing,
-                // with the synthesised click that follows a touch swallowed.
+                // phone a touch does not produce one here - the audit dispatched a real
+                // touchstart and touchend on it and the card stayed up with the match still
+                // over. Both paths now do the same thing, with the synthesised click that
+                // follows a touch swallowed so one press is one exit.
                 let lastTouch = 0;
                 const leave = (e) => {
                     if (e) { e.stopPropagation(); e.preventDefault(); }
@@ -2548,6 +2552,225 @@ export class Game extends Script {
         try { console.log('match exit'); } catch (e) { }
     }
 
+    // ------------------------------------------------------------- bot navigation
+    // THE BOTS NEED A PATH, NOT A GUESS. Every heuristic we tried - hold distances, ring
+    // candidates, wall sliding - ended the same way: three bots standing behind cover with a
+    // solid voxel 0.25 m from the eye and no shot in 180 seconds of match time. So the walkable
+    // data that already exists is turned into a grid once, at load, and the bots run A* on it.
+    // A cell is walkable when a 0.35 m body fits at the floor height the cell reports.
+    buildNav() {
+        const vw = this.voxel;
+        if (!vw) return;
+        const cell = vw.cell || 0.5;
+        const R = 0.35;
+        const nx = vw.nx, nz = vw.nz;
+        const walk = new Uint8Array(nx * nz);
+        const height = new Float32Array(nx * nz);
+        const t0 = performance.now();
+        let count = 0;
+        for (let ix = 0; ix < nx; ix++) {
+            for (let iz = 0; iz < nz; iz++) {
+                const x = vw.minX + (ix + 0.5) * cell;
+                const z = vw.minZ + (iz + 0.5) * cell;
+                // THE FLOOR NEAR THE YARD, NOT THE HIGHEST THING IN THE COLUMN. Taking the top
+                // surface made the grid a patchwork of container roofs and yard cells that could
+                // not connect: the search expanded 12,000 cells and never reached a bot 3 m away.
+                // A cell only counts if its floor is within 1.5 m of the map's own ground.
+                const fy = vw.floorAt(x, this.navRefY + 1.2, z, 3.0);
+                if (!isFinite(fy) || Math.abs(fy - this.navRefY) > 1.5) continue;
+                const free = !vw.blocks(x + R, fy + 0.9, z, fy)
+                    && !vw.blocks(x - R, fy + 0.9, z, fy)
+                    && !vw.blocks(x, fy + 0.9, z + R, fy)
+                    && !vw.blocks(x, fy + 0.9, z - R, fy)
+                    && !vw.blocks(x, fy + 1.65, z, fy);
+                if (!free) continue;
+                walk[iz * nx + ix] = 1;
+                height[iz * nx + ix] = fy;
+                count++;
+            }
+        }
+        // ONE COMPONENT, OR NOTHING CONNECTS. The grid floods to 25,032 cells from a bot's own
+        // cell and still cannot reach another bot's: that cell sat on a small island of its own.
+        // The largest connected component is kept and everything else is dropped, so a bot is
+        // always routed inside the walkable world rather than to an island it can never leave.
+        const comp = new Int32Array(nx * nz).fill(-1);
+        const sizes = [];
+        const stack = [];
+        for (let i = 0; i < walk.length; i++) {
+            if (!walk[i] || comp[i] >= 0) continue;
+            const id = sizes.length;
+            let size = 0;
+            stack.length = 0; stack.push(i); comp[i] = id;
+            while (stack.length) {
+                const cur = stack.pop(); size++;
+                const cx = cur % nx, cz = (cur / nx) | 0;
+                for (let dz = -1; dz <= 1; dz++) {
+                    for (let dx = -1; dx <= 1; dx++) {
+                        if (!dx && !dz) continue;
+                        const x2 = cx + dx, z2 = cz + dz;
+                        if (x2 < 0 || x2 >= nx || z2 < 0 || z2 >= nz) continue;
+                        const ni = z2 * nx + x2;
+                        if (!walk[ni] || comp[ni] >= 0) continue;
+                        if (Math.abs(height[ni] - height[cur]) > 0.6) continue;
+                        comp[ni] = id; stack.push(ni);
+                    }
+                }
+            }
+            sizes.push(size);
+        }
+        let big = 0;
+        for (let i = 1; i < sizes.length; i++) if (sizes[i] > sizes[big]) big = i;
+        let kept = 0;
+        for (let i = 0; i < walk.length; i++) { if (walk[i] && comp[i] !== big) walk[i] = 0; else if (walk[i]) kept++; }
+        this.nav = { nx, nz, cell, minX: vw.minX, minZ: vw.minZ, walk, height, cells: kept };
+        console.log('nav ' + count + ' walkable of ' + (nx * nz) + ' cells in ' + Math.round(performance.now() - t0) + 'ms');
+    }
+
+    // is there a shot from one body to another: head, chest or knee, whichever clears
+    _botLine(a, q) {
+        if (!this.voxel || !this.voxel.raycast) return true;
+        const D = (this._lineStats = this._lineStats || { calls: 0, clear: 0, blocked: 0, nearMiss: 0, sample: [] });
+        D.calls++;
+        const eye = new Vec3(a.x, a.y + 1.55, a.z);
+        const hits = [];
+        const test = (ty) => {
+            const to = new Vec3(q.x - eye.x, ty - eye.y, q.z - eye.z);
+            const len = to.length() || 1;
+            to.normalize();
+            const hit = this.voxel.raycast(eye, to, len);
+            hits.push([+len.toFixed(2), +(hit || 0).toFixed(2)]);
+            return !(hit > 0 && hit < len - 0.5);
+        };
+        const ok = test(q.y + 1.62) || test(q.y + 1.15) || test(q.y + 0.75);
+        if (ok) D.clear++;
+        else {
+            D.blocked++;
+            // IS THE BLOCKER THE TARGET ITSELF? A hit at the target's own distance is the enemy's
+            // body, not cover. If these two numbers match, this was never a wall.
+            if (hits.some(([len, hit]) => hit > 0 && Math.abs(len - hit) < 0.6)) D.nearMiss++;
+            if (D.sample.length < 6) D.sample.push(hits);
+        }
+        return ok;
+    }
+
+    navIndex(x, z) {
+        const n = this.nav;
+        if (!n) return -1;
+        const ix = Math.floor((x - n.minX) / n.cell), iz = Math.floor((z - n.minZ) / n.cell);
+        if (ix < 0 || ix >= n.nx || iz < 0 || iz >= n.nz) return -1;
+        return iz * n.nx + ix;
+    }
+
+    // plain A* on the 8-neighbour grid, with a step limit so a bad start cannot hang a frame
+    findPath(fromX, fromZ, toX, toZ) {
+        const n = this.nav;
+        if (!n) return null;
+        const s0 = this.navIndex(fromX, fromZ), g0 = this.navIndex(toX, toZ);
+        if (s0 < 0 || g0 < 0) return null;
+        const start = this._navNearestWalkable(s0), goal = this._navNearestWalkable(g0);
+        if (start < 0 || goal < 0) return null;
+        const t0 = performance.now();
+        const N = n.walk.length;
+        const gScore = new Float32Array(N).fill(Infinity);
+        const from = new Int32Array(N).fill(-1);
+        const closed = new Uint8Array(N);
+        const gx = goal % n.nx, gz = (goal / n.nx) | 0;
+        const h = (i) => {
+            const x = i % n.nx, z = (i / n.nx) | 0;
+            const dx = Math.abs(x - gx), dz = Math.abs(z - gz);
+            return (dx > dz ? dx + 0.4142 * dz : dz + 0.4142 * dx);
+        };
+        // a small binary heap keyed on f
+        const heap = [start];
+        const fScore = new Float32Array(N).fill(Infinity);
+        fScore[start] = h(start);
+        gScore[start] = 0;
+        const push = (i) => { heap.push(i); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (fScore[heap[p]] <= fScore[heap[c]]) break; const tmp = heap[p]; heap[p] = heap[c]; heap[c] = tmp; c = p; } };
+        const pop = () => {
+            const top = heap[0], last = heap.pop();
+            if (heap.length && last !== undefined) {
+                heap[0] = last;
+                let c = 0;
+                for (;;) {
+                    const l = c * 2 + 1, r = l + 1;
+                    let m = c;
+                    if (l < heap.length && fScore[heap[l]] < fScore[heap[m]]) m = l;
+                    if (r < heap.length && fScore[heap[r]] < fScore[heap[m]]) m = r;
+                    if (m === c) break;
+                    const tmp = heap[m]; heap[m] = heap[c]; heap[c] = tmp; c = m;
+                }
+            }
+            return top;
+        };
+        let expanded = 0;
+        const LIMIT = 12000;
+        while (heap.length && expanded < LIMIT) {
+            const cur = pop();
+            if (cur === goal) break;
+            if (closed[cur]) continue;
+            closed[cur] = 1;
+            expanded++;
+            const cx = cur % n.nx, cz = (cur / n.nx) | 0;
+            for (let dz = -1; dz <= 1; dz++) {
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (!dx && !dz) continue;
+                    const x2 = cx + dx, z2 = cz + dz;
+                    if (x2 < 0 || x2 >= n.nx || z2 < 0 || z2 >= n.nz) continue;
+                    const ni = z2 * n.nx + x2;
+                    if (!n.walk[ni] || closed[ni]) continue;
+                    if (Math.abs(n.height[ni] - n.height[cur]) > 0.6) continue;
+                    // no cutting a corner between two solid cells
+                    if (dx && dz && (!n.walk[cz * n.nx + x2] || !n.walk[z2 * n.nx + cx])) continue;
+                    const step = (dx && dz) ? 1.4142 : 1;
+                    const tentative = gScore[cur] + step;
+                    if (tentative < gScore[ni]) {
+                        gScore[ni] = tentative;
+                        from[ni] = cur;
+                        fScore[ni] = tentative + h(ni);
+                        push(ni);
+                    }
+                }
+            }
+        }
+        this._navStats = { expanded, ms: +(performance.now() - t0).toFixed(2), reached: from[goal] >= 0 || goal === start, start: start, goal: goal };
+        const NA = (this._navAcc = this._navAcc || { repaths: 0, cells: 0, ms: 0, maxMs: 0, unreached: 0 });
+        NA.repaths++; NA.cells += expanded; NA.ms += performance.now() - t0;
+        NA.maxMs = Math.max(NA.maxMs, performance.now() - t0);
+        if (from[goal] < 0 && goal !== start) NA.unreached++;
+        if (from[goal] < 0 && goal !== start) return null;
+        const out = [];
+        let cur = goal;
+        let guard = 0;
+        while (cur >= 0 && guard++ < 4096) {
+            out.push([n.minX + ((cur % n.nx) + 0.5) * n.cell, n.minZ + (((cur / n.nx) | 0) + 0.5) * n.cell]);
+            if (cur === start) break;
+            cur = from[cur];
+        }
+        out.reverse();
+        const ms = performance.now() - t0;
+        this._navStats = { expanded, ms: +ms.toFixed(2), points: out.length };
+        return out.length ? out : null;
+    }
+
+    // a bot can spawn a cell off the grid: take the nearest walkable cell within two cells
+    _navNearestWalkable(i) {
+        const n = this.nav;
+        if (!n) return -1;
+        if (n.walk[i]) return i;
+        const cx = i % n.nx, cz = (i / n.nx) | 0;
+        for (let r = 1; r <= 6; r++) {
+            for (let dz = -r; dz <= r; dz++) {
+                for (let dx = -r; dx <= r; dx++) {
+                    const x = cx + dx, z = cz + dz;
+                    if (x < 0 || x >= n.nx || z < 0 || z >= n.nz) continue;
+                    const j = z * n.nx + x;
+                    if (n.walk[j]) return j;
+                }
+            }
+        }
+        return -1;
+    }
+
     spawnBots() {
         if (this._bots || !this.character || !this.wp) return;
         this._bots = [];
@@ -2562,6 +2785,47 @@ export class Game extends Script {
             fx = f.x / fl; fz = f.z / fl;
         } catch (e) { }
         const spots = [[p0.x + fx * 7.5, p0.z + fz * 7.5], [-9, -15], [13, -6]];
+        // THE TWO TEAMS START WITHIN SIGHT OF EACH OTHER. With the whole yard between them the
+        // bots spent 180 s of match time walking a correct path and never once had a clear line:
+        // 17,091 shot tests, zero clear, the first blocker 1.5 to 8.5 m away. Placing the enemy
+        // 8 m from a friendly failed the same way - every direction round that spot was blocked
+        // at 1.25 to 3.75 m. So the pair is searched for rather than assumed: an open spot within
+        // 14 m of his spawn, and a partner 7 m from it that it can actually see.
+        try {
+            let pair = null;
+            const groundAt = (x, z) => (this.voxel && this.voxel.floorAt ? this.voxel.floorAt(x, baseY + 2.5, z, 6) : baseY);
+            const openAt = (x, z) => {
+                const gy = groundAt(x, z);
+                if (!isFinite(gy) || Math.abs(gy - baseY) > 1.2) return null;
+                if (this.voxel && this.voxel.blocks && this.voxel.blocks(x, gy + 0.9, z, gy)) return null;
+                return gy;
+            };
+            for (let r = 3; r <= 14 && !pair; r += 1.5) {
+                for (let i = 0; i < 12 && !pair; i++) {
+                    const ang = i * Math.PI / 6;
+                    const ax = p0.x + Math.cos(ang) * r, az = p0.z + Math.sin(ang) * r;
+                    const gy = openAt(ax, az);
+                    if (gy === null) continue;
+                    for (const rad of [4, 5, 6, 7, 8]) {
+                        for (let j = 0; j < 12 && !pair; j++) {
+                            const b2 = j * Math.PI / 6;
+                            const bx = ax + Math.cos(b2) * rad, bz = az + Math.sin(b2) * rad;
+                            const gy2 = openAt(bx, bz);
+                            if (gy2 === null) continue;
+                            if (!this._botLine({ x: ax, y: gy, z: az }, { x: bx, y: gy2, z: bz })) continue;
+                            pair = [[ax, az], [bx, bz]];
+                        }
+                    }
+                }
+            }
+            if (pair) {
+                spots[0] = pair[0];
+                spots[1] = pair[1];
+                console.log('bot spawn: pair placed ' + Math.round(Math.hypot(pair[0][0] - pair[1][0], pair[0][1] - pair[1][1])) + ' m apart with a clear line');
+            } else {
+                console.log('bot spawn: no open pair found, bots keep their default spots');
+            }
+        } catch (e) { }
         const names = ['VIPER', 'HAVOC', 'SABLE'];
         // a few seconds of quiet so he can see one, aim, and shoot before he is
         // under fire; they walk in rather than sprint
@@ -2838,6 +3102,7 @@ export class Game extends Script {
             // blocked at 8.75 and 2.00 m. They now walk at the nearest enemy bot, through the
             // same wall-sliding movement the approach to him uses.
             let aimX = p.x, aimZ = p.z;
+            b._huntQ = null; b._huntD = 1e9;
             if (b.team === 'A') {
                 let bestD = 1e9, bestQ = null;
                 for (const o of (this._bots || [])) {
@@ -2846,11 +3111,24 @@ export class Game extends Script {
                     const dd = Math.hypot(q.x - hp.x, q.z - hp.z);
                     if (dd < bestD) { bestD = dd; bestQ = q; }
                 }
-                if (bestQ) { aimX = bestQ.x; aimZ = bestQ.z; }
+                if (bestQ) { aimX = bestQ.x; aimZ = bestQ.z; b._huntQ = bestQ; b._huntD = bestD; }
             }
             const dx = aimX - hp.x, dz = aimZ - hp.z;
             const d = Math.hypot(dx, dz) || 1;
             const hold = b.holdDist || 11;
+            // STOP AND SHOOT. A bot whose line to the bot it is hunting is already clear does
+            // not need to close: it needs to plant its feet and fire. Closing anyway is what
+            // walked both of them behind cover - measured on the build before this, a pair 4 m
+            // apart in plain view ended 3.8 m apart with a wall between them, and 180 s of
+            // match time produced no bot-on-bot kill at all.
+            let planted = false;
+            if (b.team === 'A' && b._huntQ && b._huntD > 3.5 && b._huntD <= 22 && this._botLine(hp, b._huntQ)) {
+                if (!b.plantAt) b.plantAt = now;
+                planted = now < b.plantAt + 1600;
+                b._plantTicks = (b._plantTicks || 0) + 1;
+            } else {
+                b.plantAt = 0;
+            }
             let moved = 0;
             // far away they run in, close up they walk: a bot that crawls at one
             // speed reads like a target dummy
@@ -2958,6 +3236,11 @@ export class Game extends Script {
             }
             if (backedOut) {
                 /* done for this tick */
+            } else if (planted) {
+                // the shot is there: no step at all this tick, and the stuck timer is held
+                // off because standing still on purpose is not being stuck
+                b._stuckAt = now;
+                b._lastGap = d;
             } else if (d > hold + 0.8) {
                 // close the gap
                 const step = Math.min(speed * dt, d - hold);
@@ -3060,6 +3343,8 @@ export class Game extends Script {
         // now + 250 on every frame it cannot see him, so a duel gated on nextFire could never
         // fire at all - which is exactly what twelve seconds of watching three bots 12 to 16 m
         // apart produced: nothing.
+        const S0 = (this._duelStats = this._duelStats || { calls: 0, shots: 0, hits: 0, kills: 0, noTarget: 0, blocked: 0 });
+        S0.calls++;
         if (!b.team || b.target.dead || now < (b.duelNext || 0) || now < (this._botsQuiet || 0)) return;
         const p0 = b.holder ? b.holder.getPosition() : null;
         if (!p0) return;
@@ -3071,25 +3356,29 @@ export class Game extends Script {
             const d = Math.hypot(q.x - p0.x, q.z - p0.z);
             if (d < bestD) { bestD = d; best = o; }
         }
-        if (!best || bestD > 22) return;
+        if (!best || bestD > 22) { S0.noTarget++; return; }
         const q = best.holder.getPosition();
-        const eye = new Vec3(p0.x, p0.y + 1.55, p0.z);
-        const to = new Vec3(q.x - eye.x, (q.y + 1.1) - eye.y, q.z - eye.z);
-        const len = to.length() || 1;
-        to.normalize();
-        if (this.wp && this.wp.voxel) {
-            const solid = this.wp.voxel.raycast(eye, to, len);
-            if (solid > 0 && solid < len - 0.5) return;
-        }
-        b.duelNext = now + 600 + Math.random() * 600;
+        // the same three-line test the pathing uses: head, chest or knee, whichever clears
+        if (!this._botLine(p0, q)) { S0.blocked++; return; }
+        // MEASURED, so the answer to "does the duel actually run" is a number and not a guess
+        const S = (this._duelStats = this._duelStats || { calls: 0, shots: 0, hits: 0, kills: 0, noTarget: 0, blocked: 0 });
+        S.shots++;
+        b.duelNext = now + 550 + Math.random() * 320;
         b.flash.enabled = true;
         setTimeout(() => { b.flash.enabled = false; }, 70);
+        this.botShot(bestD);
+        // MOST SHOTS MISS. A duel that always connects turns three bot fights into a race
+        // that empties the score limit in ninety seconds. A rifle at 10 to 15 m in a CoD
+        // match connects about half the time, and that is what this is.
+        if (Math.random() > 0.5) return;
+        S.hits++;
         const t = best.target;
-        t.hp -= 9 + Math.random() * 6;
+        t.hp -= 10 + Math.random() * 6;
         t.flash = 0.12;
         if (t.hp <= 0 && t.onDeath) {
             // the victim's own death handler does the bookkeeping and the feed line, and it is
             // told who fired so the credit lands on the right team
+            S.kills++;
             t.onDeath(b);
         }
     }
@@ -3561,10 +3850,15 @@ export class Game extends Script {
             this.hud.scoreTap = strip;
         } catch (e) { }
         bindTap(this.hud.board, () => this.toggleScoreboard(false));
-        // BOTH FULL-SCREEN CARDS LIVE AT BODY LEVEL, LIKE MENU. The HUD sits inside a wrapper the
-        // touch surface is above, so a card inside it paints correctly and takes no touches:
-        // measured, a real touch on BACK TO MAIN left the card up and the match over, while
-        // element.click() dismissed it.
+        try {
+            if (this.hud.endCard && this.hud.endCard.parentElement !== document.body) document.body.appendChild(this.hud.endCard);
+            if (this.hud.board && this.hud.board.parentElement !== document.body) document.body.appendChild(this.hud.board);
+        } catch (e) { }
+        // BOTH FULL-SCREEN CARDS LIVE AT BODY LEVEL, LIKE MENU. The HUD is inside a wrapper the
+        // touch surface sits above, so a card inside it is painted correctly and takes no
+        // touches: measured, a real touch on BACK TO MAIN left the card up and the match over,
+        // while element.click() dismissed it. Moving the nodes out of that wrapper is the same
+        // fix MENU needed.
         try {
             if (this.hud.endCard && this.hud.endCard.parentElement !== document.body) document.body.appendChild(this.hud.endCard);
             if (this.hud.board && this.hud.board.parentElement !== document.body) document.body.appendChild(this.hud.board);
