@@ -31,3 +31,36 @@ and say if it was modified.
 - Consequence: if this project is ever published or sold, this entry is the first thing
   that has to be dealt with. It is recorded rather than omitted so that nobody
   discovers it later by accident.
+
+## animation of fire shoot (flame VFX)
+
+- Model: "animation of fire shoot (flame VFX)"
+- Author: space88engineer
+- Licence: CC Attribution (Creative Commons Attribution 4.0) - "Share & adapt with credit"
+- Source: https://sketchfab.com/3d-models/animation-of-fire-shoot-flame-vfx-40af8e4b4f9f477da34ebe3cf1885039
+- Short link as sent: https://skfb.ly/oUNON
+- Sent to the project by the owner of this game as the replacement for our hand-drawn
+  muzzle flash.
+
+Attribution requirement: the author must be credited and the licence named wherever this
+asset ships, and any modification stated. Commercial use is allowed by the licence, so
+unlike the Fennec this one can go out with the game as it stands - provided the credit
+above travels with it.
+
+Intended use: the shot flash, placed at MUZZLE_FORWARD_M (0.161 m down the barrel from
+tag_flash_0153), played once per shot for its own duration rather than restarted every
+round. Not yet in the build.
+
+## Lucide icons (touch control glyphs)
+
+- Source: lucide-static 0.460.0, https://github.com/lucide-icons/lucide
+- Licence: ISC (permissive; the copyright notice and this permission notice must be
+  included in copies). Recorded here so the notice travels with the build.
+- Used for: the glyphs on the touch discs only - flame (FIRE), crosshair (AIM),
+  arrow-up (JUMP), person-standing (STANCE), move-down (SLIDE), refresh-cw (RELOAD),
+  eye (VIEW), bomb (GRENADE). Each is the icon's own markup, embedded at build time
+  and scaled from its 24x24 box into the layer's 48x48 one. No icon is modified
+  beyond that scale.
+- Downloaded: 30 December 2026, from cdn.jsdelivr.net/npm/lucide-static@0.460.0/icons/.
+- Not used: any Call of Duty artwork. The look is a modern mobile shooter, the
+  artwork is ours to ship.

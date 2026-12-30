@@ -123,18 +123,21 @@ export function initTouchControls(mv, wp, app) {
     // CoD Mobile's control rule, from the frames: a circle with a soft dark fill
     // at 30-40% opacity, a white glyph, NO border and NO label. The glyphs are
     // inline SVG so nothing depends on a font shipping a unicode symbol.
+    // THE GLYPHS ARE LUCIDE (lucide-static 0.460.0), ISC licence, credited in CREDITS.md.
+    // Sourced artwork rather than hand-drawn paths, at his request. Each is the icon's own
+    // markup, scaled from its 24x24 box into this layer's 48x48 one.
     const ICON = {
-        fire: '<path d="M24 7l6 9v16l-6 9-6-9V16z" fill="currentColor"/><path d="M20 40h8v3.6h-8z" fill="currentColor" opacity=".85"/>',
-        aim: '<circle cx="24" cy="24" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M24 8v7M24 33v7M8 24h7M33 24h7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
-        jump: '<path d="M24 34V15M15.5 23.5L24 14l8.5 9.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
-        crouch: '<path d="M24 13v10M16.5 22.5L24 31l7.5-8.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 35h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
-        slide: '<path d="M12 30h16l6 5H18z" fill="currentColor" opacity=".9"/><path d="M10 22l8 4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M30 14l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
-        reload: '<path d="M33 24a9 9 0 1 1-3.2-6.9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M31 8.5v7.2h-7.2" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
-        view: '<path d="M8 24s6-8 16-8 16 8 16 8-6 8-16 8-16-8-16-8z" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="24" cy="24" r="4.2" fill="currentColor"/>',
+        fire: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" /></g>',
+        aim: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><circle cx="12" cy="12" r="10" /> <line x1="22" x2="18" y1="12" y2="12" /> <line x1="6" x2="2" y1="12" y2="12" /> <line x1="12" x2="12" y1="6" y2="2" /> <line x1="12" x2="12" y1="22" y2="18" /></g>',
+        jump: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><path d="m5 12 7-7 7 7" /> <path d="M12 19V5" /></g>',
+        crouch: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><circle cx="12" cy="5" r="1" /> <path d="m9 20 3-6 3 6" /> <path d="m6 8 6 2 6-2" /> <path d="M12 10v4" /></g>',
+        slide: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><path d="M8 18L12 22L16 18" /> <path d="M12 2V22" /></g>',
+        reload: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></g>',
+        view: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /> <circle cx="12" cy="12" r="3" /></g>',
         left: '<path d="M29 12L16 24l13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
         right: '<path d="M19 12l13 12-13 12" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
         look: '<path d="M16 24h16M24 16v16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="24" r="15" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".55"/>',
-        nade: '<path d="M24 8.5c-4.6 0-8 3.4-8 7.6 0 3.1 1.9 5.7 4.6 6.9v2.3h6.8V23c2.7-1.2 4.6-3.8 4.6-6.9 0-4.2-3.4-7.6-8-7.6z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M20.6 30.4h6.8M24 8.5V5.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+        nade: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="scale(2)"><circle cx="11" cy="13" r="9" /> <path d="M14.35 4.65 16.3 2.7a2.41 2.41 0 0 1 3.4 0l1.6 1.6a2.4 2.4 0 0 1 0 3.4l-1.95 1.95" /> <path d="m22 2-1.5 1.5" /></g>',
         stand: '<circle cx="24" cy="12.5" r="3.6" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M24 17v13M24 30l-5.5 9M24 30l5.5 9M18.5 22h11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
         prone: '<circle cx="13.5" cy="24" r="3.4" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M17.5 26.5h15M32.5 26.5l6 4M32.5 26.5l6-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>'
     };
