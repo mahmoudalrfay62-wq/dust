@@ -275,6 +275,10 @@ export class PlayerMovement extends Script {
     cycleStance() {
         if (this.slideT > 0) { this.endSlide(false); return; }
         if (!this.onGround) return;
+        // THE STANCE BUTTON COULD NEVER SLIDE. toggleCrouch (the keyboard path) slides when he is
+        // sprinting; cycleStance, which is the TOUCH button he actually presses, went straight to
+        // crouch - so on his phone "pressing slide" left him standing. Same rule in both paths now.
+        if (this.speed > this.walkSpeed * 1.25 && this.stanceLevel === 0) { this.startSlide(); return; }
         this.setStance(this.stanceLevel === 0 ? 1 : (this.stanceLevel === 1 ? 2 : 0));
     }
 
