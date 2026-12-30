@@ -19,7 +19,7 @@
 <canvas id="c"></canvas>
 <div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=374" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=375" } }</script>
 <script type="module">
 // ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
 // side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
@@ -55,10 +55,10 @@ app.root.addChild(fill);
 // THREE-QUARTER, FROM THE SIDE. A front-on view hides exactly the yaw problem this page
 // exists to judge, and a rear view hides the arms and the punch.
 const cam = new pc.Entity('camera');
-cam.addComponent('camera', { fov: 38, nearClip: 0.1, farClip: 50 });
-cam.setPosition(2.45, 1.45, 1.95);
+cam.addComponent('camera', { fov: 36, nearClip: 0.1, farClip: 50 });
+cam.setPosition(2.75, 1.30, 2.35);
 app.root.addChild(cam);
-cam.lookAt(0, 0.92, 0);
+cam.lookAt(0, 0.88, 0);
 
 const root = new pc.Entity('root');
 app.root.addChild(root);
@@ -74,17 +74,25 @@ let body = null, current = null, spin = false, yaw = 0;
 function play(name) {
   if (!body || !body.anim) return;
   current = name;
-  try { body.anim.baseLayer.transition(name, 0.15); } catch (e) { try { body.anim.baseLayer.play(name); } catch (e2) {} }
+  const layer = body.anim && body.anim.baseLayer;
+  if (layer) {
+    try { layer.play(name); } catch (e) {
+      try { layer.transition(name, 0.12); } catch (e2) { console.warn('play failed', name, e2 && e2.message); }
+    }
+  }
   clipEl.textContent = name;
   [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
 }
 
-app.assets.loadFromUrl('./assets/anims-core.glb?v=374', 'container', (err, asset) => {
+app.assets.loadFromUrl('./assets/anims-core.glb?v=375', 'container', (err, asset) => {
   if (err || !asset) { clipEl.textContent = 'set failed to load'; return; }
   body = asset.resource.instantiateRenderEntity();
   body.name = 'PreviewBody';
   root.addChild(body);
-  body.addComponent('anim', { activate: true });
+  // activate AFTER the tracks are assigned: a layer that is activated before it has any
+  // states comes up empty and the body sits in its bind pose, which is the T-pose this
+  // page showed on its first run.
+  body.addComponent('anim', { activate: false });
   const tracks = asset.resource.animations || [];
   // the mannequin ships untextured, and glTF defaults metalness to 1, which renders black
   const fix = (e) => {
@@ -113,6 +121,7 @@ app.assets.loadFromUrl('./assets/anims-core.glb?v=374', 'container', (err, asset
     have[label] = t;
     try { body.anim.assignAnimation(label, t); } catch (e) { console.warn('assign failed', label, e && e.message); }
   });
+  try { body.anim.activate(); } catch (e) { console.warn('anim activate failed', e && e.message); }
   const list = WANT.filter((n) => have[n]);
   const extra = Object.keys(have).filter((n) => !WANT.includes(n));
   list.concat(extra).forEach((n) => {
