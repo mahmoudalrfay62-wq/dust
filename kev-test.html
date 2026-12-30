@@ -10,7 +10,7 @@
          font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
          padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
 </style>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=432" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=433" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -81,8 +81,7 @@ const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = Assau
     const prop = names['B-handProp.R'];
     log('B-handProp.R: ' + (prop ? 'found' : 'MISSING'), !prop);
     if (prop) { prop.addChild(rifle); rifle.setLocalPosition(0, 0, 0);
-      const extra = parseFloat(new URLSearchParams(location.search).get('fix') || '0') || 0;
-      const fx = new pc.Quat(); fx.setFromEulerAngles(-0.8, 6.9 + extra, 0.7); rifle.setLocalRotation(fx); }
+      rifle.setLocalRotation(0, 0, 0, 1); }   // raw mount: the solve below measures and corrects it
     // HOW BIG IS THE RIFLE, AND IS THERE A MESH AT ALL. A 33 kB weapon file is plausible, but a
     // weapon that renders at a tenth of its size is not a weapon anyone can see.
     let rifleInfo = null;
@@ -125,38 +124,41 @@ const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = Assau
         // rifle's long axis in world under the carry pose, take the body's own forward, and
         // solve the one rotation that takes the first onto the second - then express it in the
         // prop bone's frame, which is where the constant has to live.
-        let fixEuler = null, axes = null;
+        let fixEuler = null, axes = null, q4 = null;
         try {
-          const q = new pc.Quat().setFromMat4(rifle.getWorldTransform());
-          const ax = (v) => { const o = new pc.Vec3(); q.transformVector(new pc.Vec3(v[0], v[1], v[2]), o); return o; };
-          const longPos = ax([0, 0, 1]), longNeg = ax([0, 0, -1]);
-          // the body's forward: the hips-to-chest axis is up, so forward is the chest's own -Z
-          // FORWARD, FROM THE FEET. The shoulder line crossed with up gave a zero vector on this
-          // rig, so forward comes from the toe in front of the heel, which cannot be ambiguous.
-          const toe = names['B-toe.L'], foot = names['B-foot.L'];
-          const fwd = new pc.Vec3(); fwd.sub2(toe.getPosition(), foot.getPosition());
-          fwd.y = 0; fwd.normalize();
-          const long = longPos.dot(fwd) >= longNeg.dot(fwd) ? longPos : longNeg;
-          axes = { long: { x: +long.x.toFixed(3), y: +long.y.toFixed(3), z: +long.z.toFixed(3) }, fwd: { x: +fwd.x.toFixed(3), y: +fwd.y.toFixed(3), z: +fwd.z.toFixed(3) }, dotBefore: +long.dot(fwd).toFixed(3) };
-          const want = fwd.clone();
-          want.y = 0; want.normalize();                       // level: no pitch on the barrel
+          // THE BARREL POINTS FROM THE GRIP HAND TO THE FOREGRIP HAND. In a two-handed hold the
+          // left hand is ahead of the right along the barrel, so that vector IS the barrel
+          // direction and it needs no assumption about which way the model faces - which is what
+          // the toe direction got wrong. The long edge is local Z (0.76 m); the thickness is
+          // local X, and an earlier solve had been reading the thickness axis by mistake.
+          const HL = names['B-hand.L'], HR = names['B-hand.R'];
+          const want = new pc.Vec3(); want.sub2(HL.getPosition(), HR.getPosition()); want.normalize();
+          const qW = new pc.Quat().setFromMat4(rifle.getWorldTransform());
+          const zP = new pc.Vec3(0, 0, 1), zN = new pc.Vec3(0, 0, -1);
+          qW.transformVector(zP, zP); qW.transformVector(zN, zN);
+          const usePos = zP.dot(want) >= zN.dot(want);
+          const long = usePos ? zP.clone() : zN.clone();
           const dot = Math.max(-1, Math.min(1, long.dot(want)));
-          const axis = new pc.Vec3().cross(long, want);
+          const axis = new pc.Vec3(); axis.cross(long, want);
+          axes = { want: { x: +want.x.toFixed(3), y: +want.y.toFixed(3), z: +want.z.toFixed(3) },
+                   long: { x: +long.x.toFixed(3), y: +long.y.toFixed(3), z: +long.z.toFixed(3) },
+                   dotBefore: +dot.toFixed(3), angle: +(Math.acos(dot) * 180 / Math.PI).toFixed(1) };
           if (axis.lengthSq() > 1e-9) {
             axis.normalize();
             const swing = new pc.Quat().setFromAxisAngle(axis, Math.acos(dot) * 180 / Math.PI);
             const propW = new pc.Quat().setFromMat4(prop.getWorldTransform());
-            const localFix = propW.clone().invert().mul(swing).mul(propW);
-            const e = localFix.getEulerAngles();
-            fixEuler = [+e.x.toFixed(1), +e.y.toFixed(1), +e.z.toFixed(1)];
-            // apply it and re-measure, so the number in the report is the result, not the plan
+            const localFix = propW.clone().invert().mul(swing).mul(propW).mul(rifle.getLocalRotation());
+            // THE QUATERNION IS THE CONSTANT. Routing it through an euler call is how the last
+            // one collapsed to 7 degrees: the middle component was nearly zero and the rotation
+            // it described was not the one that was solved.
+            q4 = [+localFix.x.toFixed(5), +localFix.y.toFixed(5), +localFix.z.toFixed(5), +localFix.w.toFixed(5)];
             rifle.setLocalRotation(localFix);
             const q2 = new pc.Quat().setFromMat4(rifle.getWorldTransform());
-            const l2 = new pc.Vec3(); q2.transformVector(long === longPos ? new pc.Vec3(0, 0, 1) : new pc.Vec3(0, 0, -1), l2);
+            const l2 = new pc.Vec3(0, 0, usePos ? 1 : -1); q2.transformVector(l2, l2);
             axes.dotAfter = +l2.dot(want).toFixed(3);
           }
         } catch (e) { log('fix solve failed: ' + e.message, true); }
-        window.__kev = { clips: clips.length, prop: !!prop, rifleInfo, results, fixEuler, axes };
+        window.__kev = { clips: clips.length, prop: !!prop, rifleInfo, results, fixEuler, axes, q4 };
         log('--- PROBE ---');
         log(JSON.stringify(results));
         return;
