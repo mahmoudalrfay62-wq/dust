@@ -1,5 +1,5 @@
 import { Net } from './net.mjs?v519';
-import { Rooms } from './rooms.mjs?v529';
+import { Rooms } from './rooms.mjs?v532';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -57,55 +57,26 @@ export function initOnline(game) {
         <div class="tab on" id="on-host-tab">HOST</div>
         <div class="tab" id="on-join-tab">JOIN</div>
       </div>
-      <div class="body">
-        <div id="on-rooms">
-          <div class="row" style="margin-top:4px">
-            <button class="btn primary" id="on-create">CREATE ROOM</button>
-            <button class="btn" id="on-joinroom-tab">JOIN ROOM</button>
-          </div>
-          <div id="on-created" style="display:none">
-            <label>GIVE THESE SIX DIGITS TO YOUR FRIEND</label>
-            <div id="on-digits" style="font:700 46px/1.1 ui-monospace,monospace;letter-spacing:.16em;color:#ffb066;margin:6px 0 2px">------</div>
-            <div class="row"><button class="btn" id="on-copy-digits">COPY THE DIGITS</button></div>
-            <div class="hint" id="on-wait">waiting for your friend to type them in</div>
-          </div>
-          <div id="on-joining" style="display:none">
-            <label>TYPE YOUR FRIEND'S SIX DIGITS</label>
-            <input id="on-room" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="123456"
-                   style="font:700 34px/1.2 ui-monospace,monospace;letter-spacing:.22em;text-align:center">
-            <div class="row"><button class="btn primary" id="on-join-room">JOIN</button></div>
-          </div>
+      <div class="body" style="display:flex;flex-direction:column;gap:8px">
+        <!-- ONE SCREEN, THREE THINGS: make a room, join a room, start. Nothing else on the door. -->
+        <button class="btn primary" id="on-create" style="min-height:44px">CREATE ROOM</button>
+        <div id="on-created" style="display:none;text-align:center">
+          <div id="on-digits" style="font:700 40px/1.05 ui-monospace,monospace;letter-spacing:.14em;color:#ffb066">------</div>
+          <div class="hint" id="on-wait">your friend types these six digits</div>
         </div>
-        <div id="on-old" style="display:none">
-          <label>THE LONG WAY, IF THE ROOM DOES NOT ANSWER</label>
-          <div class="row"><button class="btn" id="on-old-host">HOST WITH A LINK</button><button class="btn" id="on-old-join">JOIN WITH A LINK</button></div>
-          <div id="on-old-body" style="display:none">
-            <label>YOUR NAME</label>
-            <input id="on-host-name" value="player 1" maxlength="16">
-            <div class="row"><button class="btn primary" id="on-make">CREATE INVITE</button></div>
-            <label>SEND THIS LINK TO YOUR FRIEND</label>
-            <textarea id="on-link" readonly placeholder="the invite appears here"></textarea>
-            <div class="row"><button class="btn" id="on-copy-link">COPY LINK</button></div>
-            <label>PASTE THE REPLY CODE THEY SEND BACK</label>
-            <textarea id="on-reply" placeholder="reply code"></textarea>
-            <div class="row"><button class="btn primary" id="on-accept">CONNECT</button></div>
-            <label>OR PASTE THE INVITE LINK THEY SENT YOU</label>
-            <textarea id="on-invite" placeholder="invite link"></textarea>
-            <div class="row"><button class="btn primary" id="on-join-go">JOIN</button></div>
-            <label>THEN SEND THIS CODE BACK</label>
-            <textarea id="on-answer" readonly placeholder="the reply code appears here"></textarea>
-            <div class="row"><button class="btn" id="on-copy-answer">COPY CODE</button></div>
-          </div>
+        <div style="display:flex;gap:8px;align-items:stretch">
+          <input id="on-room" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="123456"
+                 style="flex:1;font:700 26px/1.1 ui-monospace,monospace;letter-spacing:.18em;text-align:center;padding:6px 4px">
+          <button class="btn primary" id="on-join-room" style="min-width:88px">JOIN</button>
         </div>
-        <div id="on-ready" style="display:none">
-          <div class="row"><button class="btn primary" id="on-ready-btn" style="flex:1;min-height:56px;font-size:15px">READY</button></div>
-          <div class="hint" id="on-ready-line">press READY when you are set - the match starts when you both are</div>
+        <div id="on-ready" style="display:flex;flex-direction:column;gap:4px;margin-top:2px">
+          <button class="btn primary" id="on-ready-btn" disabled style="min-height:52px;font-size:16px;letter-spacing:.18em">START</button>
+          <div class="hint" id="on-ready-line">you need a friend in the room first</div>
         </div>
-        <div class="row mic"><button class="btn" id="on-mic">MIC OFF</button><button class="btn" id="on-mute">MUTE THEM</button><span class="hint" id="on-mic-why"></span></div>
-        <div class="state" id="on-state">not connected</div>
-        <div class="state" id="on-link-info">-</div>
-        <div class="row"><button class="btn" id="on-retry">RETRY</button><button class="btn" id="on-close">CLOSE</button></div>
+        <div class="state" id="on-state" style="margin-top:2px">not connected</div>
+        <div class="state" id="on-link-info" style="display:none">-</div>
       </div>`;
+
 
     document.body.appendChild(el);
 
@@ -133,12 +104,21 @@ export function initOnline(game) {
         // the game needs the same event: it is what starts the state sync
         try { if (game && game.netEvent) game.netEvent(state, reason, peer); } catch (e) { }
         if (state === 'connected') { clearTimeout(connectTimer); setState('connected to ' + (peer || 'the other phone'), 'ok'); paintReady(); }
-        else if (state === 'failed' || state === 'idle') { ready.peerAsked = false; ready.started = false; window.__dustStarting = false; paintReady(); }
+        else if (state === 'failed' || state === 'idle') {
+            ready.peerAsked = false; ready.started = false; window.__dustStarting = false;
+            // A ROOM THAT DIES MUST SAY SO. It used to reset to "not connected" while he was still
+            // reading the digits out, which looks exactly like the game rejecting his friend.
+            const d = $('on-digits');
+            if (d && d.textContent.trim() !== '------' && state === 'idle') {
+                setState('the room closed — press CREATE ROOM to open it again', 'bad');
+            }
+            paintReady();
+        }
         else if (state === 'connecting') setState('connecting — ' + (reason || ''), '');
         else if (state === 'failed') {
             // A DEAD ROOM MUST NOT BE A DEAD END. If the room does not answer, the old
             // link/code exchange appears right here, in the same panel, without a hunt.
-            setState('failed — ' + (reason || 'unknown') + '. Use the long way below, or press RETRY.', 'bad');
+            setState('lost the connection — ' + (reason || 'unknown') + '. Press RETRY.', 'bad');
             const old = $('on-old'); if (old) old.style.display = '';
         }
         else setState('not connected', '');
@@ -154,28 +134,19 @@ export function initOnline(game) {
     const ready = { peerAsked: false, started: false };
     const isHost = () => !!(window.DUST_NET && window.DUST_NET.role === 'host');
     const peerLabel = () => (window.DUST_NET && window.DUST_NET.peerName) || 'your friend';
+    // ONE BUTTON, ALWAYS ON SCREEN. It says START, it is greyed until two people are in, and
+    // whoever presses it starts the match for both - fewer rules than host-and-joiner, which is
+    // what he asked for. Before this the strip only appeared once connected, so on his phone he
+    // saw no start button at all.
     const paintReady = () => {
-        const strip = $('on-ready');
         const connected = !!(window.DUST_NET && window.DUST_NET.state === 'connected');
-        if (strip) strip.style.display = connected ? '' : 'none';
         const btn = $('on-ready-btn');
         const line = $('on-ready-line');
-        if (!connected) return;
-        if (btn) {
-            btn.textContent = isHost() ? 'START' : 'READY';
-            btn.className = 'btn primary';
-            btn.disabled = false;
-        }
+        if (btn) { btn.textContent = 'START'; btn.disabled = !connected; btn.className = 'btn primary'; }
         if (line) {
-            if (isHost()) {
-                line.textContent = ready.peerAsked
-                    ? peerLabel() + ' wants to start - press START'
-                    : 'waiting for ' + peerLabel() + ' to be ready';
-            } else {
-                line.textContent = ready.started
-                    ? 'starting'
-                    : 'waiting for ' + peerLabel() + ' to start the match';
-            }
+            if (ready.started) line.textContent = 'starting the match';
+            else if (connected) line.textContent = 'you are both in - press START, it starts for both of you';
+            else line.textContent = 'make a room or join one, then press START';
         }
     };
     const startBoth = () => {
@@ -206,7 +177,7 @@ export function initOnline(game) {
     };
     const showCreated = (on) => { const e = $('on-created'); if (e) e.style.display = on ? '' : 'none'; };
     const showJoining = (on) => { const e = $('on-joining'); if (e) e.style.display = on ? '' : 'none'; };
-    const showOld = (on) => { const e = $('on-old'); if (e) e.style.display = on ? '' : 'none'; const b = $('on-old-body'); if (b && on) b.style.display = ''; };
+    const showOld = (on) => { const e = $('on-old'); if (e) e.style.display = 'none'; };   // one screen, no second set of steps
     // A TAP IS NOT A CLICK ON HIS PHONE. Every control in this panel listened for click only,
     // and the audit found the mic button never changed its label on a real touch while a
     // synthetic click worked. One helper binds both, with the synthesised click that follows a
@@ -221,6 +192,8 @@ export function initOnline(game) {
     tap($('on-create'), async (e) => {
         ack(e.currentTarget, 'OPENING…', 'CREATE ROOM');
         showJoining(false); showCreated(true); showOld(false);
+        try { if (rooms.close) rooms.close(); } catch (e) { }     // one panel, one room
+        try { if (net.close) net.close(); } catch (e) { }
         const digits = Rooms.six();
         const el = $('on-digits'); if (el) el.textContent = digits;
         useTransport(rooms);
@@ -230,7 +203,7 @@ export function initOnline(game) {
             setState('room ' + digits + ' is open — send those six digits to your friend', 'ok');
             const w = $('on-wait'); if (w) w.style.display = '';
         } catch (err) {
-            setState('failed — ' + (err.message || 'the room service did not answer') + '. Use the long way below, or press RETRY.', 'bad');
+            setState('the room service did not answer — ' + (err.message || 'try again') + '. Press CREATE ROOM again.', 'bad');
             showOld(true);
         }
     });
@@ -249,20 +222,13 @@ export function initOnline(game) {
         useTransport(rooms);
         rooms._name = (($('on-join-name') && $('on-join-name').value) || 'player 2');
         try { await rooms.joinRoom(v, rooms._name); }
-        catch (err) { setState('failed — ' + (err.message || 'no answer') + '. Use the long way below, or press RETRY.', 'bad'); showOld(true); }
+        catch (err) { setState('no answer yet — ' + (err.message || 'the room may still be opening') + '. Press JOIN again.', 'bad'); }
     });
     tap($('on-ready-btn'), () => {
         const t = window.DUST_NET;
-        if (isHost()) {
-            // the admin starts it, for both
-            try { if (t && t.send) t.send({ t: 'start' }); } catch (e) { }
-            startBoth();
-        } else {
-            // the joiner asks; the host decides
-            ready.started = false;
-            try { if (t && t.send) t.send({ t: 'ready' }); } catch (e) { }
-            paintReady();
-        }
+        if (!t || t.state !== 'connected') { setState('join a room first - then press START', 'bad'); return; }
+        try { if (t.send) t.send({ t: 'start' }); } catch (e) { }
+        startBoth();
     });
     tap($('on-old-host'), () => { showOld(true); });
     tap($('on-old-join'), () => { showOld(true); });
@@ -328,7 +294,8 @@ export function initOnline(game) {
     // the mic says why it is off rather than disappearing
     const micBtn = $('on-mic');
     const why = $('on-mic-why');
-    if (!Net.micAvailable()) {
+    if (!micBtn) { /* the mic lives in the match now, not on the door */ }
+    else if (!Net.micAvailable()) {
         micBtn.disabled = true;
         // the label has to say what it is, not sit there reading MIC OFF as if it worked
         micBtn.textContent = 'MIC NOT AVAILABLE';

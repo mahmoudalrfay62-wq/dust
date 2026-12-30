@@ -3151,22 +3151,33 @@ export class Game extends Script {
             }
         };
         this.toggleView = () => this.setView(this.viewMode === 'first' ? 'third' : 'first');
-        // HIS OWN LIMBS WERE IN THE LENS. First person disabled the PROCEDURAL body
-        // (`character.enabled = false`) but the rigged soldier is a separate child of the player,
-        // so its arms kept drawing - the two pale arcs that have been in every first-person frame.
-        // This stops the MESH INSTANCES from rendering instead of disabling the entity, so the
-        // bones keep animating (the friend sees a real body online, the contact shadow still
-        // draws) while nothing of it is in front of his own camera.
+        // HIS OWN LIMBS WERE IN THE LENS, and the first attempt missed them: it walked a body
+        // reached by object reference, and the entity that actually draws lives under a
+        // `RiggedSoldier` node that reference did not lead to. The live path is
+        //   Player/RiggedSoldier/Human_DummyModel_M/HumanM_BodyMesh
+        // so this uses no path at all: it walks the whole PLAYER subtree, collects every entity
+        // with mesh instances, skips the Viewmodel and the rifle, and switches those off. It
+        // counts what it did and says so out loud - a hide that finds nothing and stays silent is
+        // exactly the failure that cost us the last three builds.
         this._setOwnBodyVisible = (on) => {
-            const roots = [this._riggedBody, this.character];
-            for (const r of roots) {
-                if (!r) continue;
-                const walk = (e) => {
-                    if (e.render && e.render.meshInstances) for (const mi of e.render.meshInstances) mi.visible = on;
-                    e.children.forEach(walk);
-                };
-                try { walk(r); } catch (e) { }
-            }
+            const SKIP = /viewmodel|vm_|kevrifle|rifle|muzzleflash|muzzlelight/i;
+            let n = 0;
+            const walk = (e, depth) => {
+                if (!e || depth > 12) return;
+                if (e.name && SKIP.test(e.name)) return;              // the rifle and the hands stay
+                if (e.render && e.render.meshInstances && e.render.meshInstances.length) {
+                    for (const mi of e.render.meshInstances) { mi.visible = on; n++; }
+                }
+                for (const k of e.children) walk(k, depth + 1);
+            };
+            try { walk(this.player, 0); } catch (e) { }
+            try { if (this.character) walk(this.character, 0); } catch (e) { }
+            window.DUST_DIAG = window.DUST_DIAG || {};
+            window.DUST_DIAG.ownBodyMeshes = n;
+            window.DUST_DIAG.ownBodyHidden = on ? 0 : n;
+            if (!on && n === 0) console.warn('ownBodyHidden: 0 meshInstances - nothing hidden, the arms will still draw');
+            else console.log('ownBodyHidden: ' + n + ' meshInstances');
+            return n;
         };
 
         // ?camfreeze=1 SWAPS IN A SECOND CAMERA instead of fighting the one the game

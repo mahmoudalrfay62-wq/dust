@@ -86,6 +86,14 @@ export class Rooms {
             this._set('failed', t === 'unavailable-id' ? 'that room number is taken - make a new room' : t);
         });
         this.peer.on('connection', (conn) => this._attach(conn));
+        // THE ROOM MUST SURVIVE BEING IDLE. PeerJS disconnects a peer it considers stale, and a
+        // host that drops off the broker is unregistered without telling the page: the digits stay
+        // on screen while the room is already gone. Reconnect and re-register the same number, so
+        // the six digits he is reading out stay valid for as long as the screen is open.
+        this.peer.on('disconnected', () => {
+            if (this.state === 'connected') return;      // a live match does not need the broker
+            try { this.peer.reconnect(); this._set('connecting', 'reconnecting to the room service'); } catch (e) { }
+        });
         await this._waitOpen(this.peer, OPEN_TIMEOUT);
         return this.room;
     }
@@ -95,7 +103,7 @@ export class Rooms {
         this.role = 'guest';
         this.room = String(room).trim();
         this.peerName = name || 'player 2';
-        if (!/^\d{6}$/.test(this.room)) throw new Error('the room number is six digits');
+        if (!/^\d{6}$/.test(this.room)) throw new Error('that is not six digits yet');
         this._set('connecting', 'looking for room ' + this.room);
         const Peer = this._lib();
         this.peer = new Peer(null, { debug: 0 });
@@ -105,7 +113,7 @@ export class Rooms {
         if (!conn) throw new Error('the room service refused the call');
         this._attach(conn);
         await new Promise((resolve, reject) => {
-            const t = setTimeout(() => reject(new Error('no answer from that room - check the six digits')), OPEN_TIMEOUT);
+            const t = setTimeout(() => reject(new Error('could not reach that room')), OPEN_TIMEOUT);
             conn.on('open', () => { clearTimeout(t); resolve(); });
         });
         return this.room;
