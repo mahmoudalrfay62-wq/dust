@@ -89,7 +89,8 @@ export class BodyAnimator {
         this.entity = entity;
         this.state = 'idle';
         this.rate = 1;
-        this.binder = new pc.AnimBinder(entity);
+        const Binder = pc.DefaultAnimBinder || pc.AnimBinder;
+        this.binder = new Binder(entity);
         this.evaluator = new pc.AnimEvaluator(this.binder);
         this.clip = null;
     }

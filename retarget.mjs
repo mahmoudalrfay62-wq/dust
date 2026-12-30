@@ -87,7 +87,12 @@ export class Retargeter {
         this.set = clipSet;
         this.src = sourceRoot;                       // hidden copy of the clip rig
         this.res = resolveMap(targetRoot, map);
-        this.binder = new pc.AnimBinder(sourceRoot);
+        // DefaultAnimBinder, not AnimBinder: the exported AnimBinder is an abstract stub
+        // whose resolve() returns null, so every curve resolved to nothing and the copy pass
+        // had no source to read. The concrete binder is the one the engine's own component
+        // instantiates, and it is the one that walks the entity graph for bone names.
+        const Binder = pc.DefaultAnimBinder || pc.AnimBinder;
+        this.binder = new Binder(sourceRoot);
         this.evaluator = new pc.AnimEvaluator(this.binder);
         this.clip = null;
         this.state = null;
