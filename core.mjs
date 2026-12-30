@@ -2629,7 +2629,7 @@ export class Game extends Script {
             // They do not fight each other yet - every bot's target is the player - so the
             // other team's score only moves when he dies. That is the honest state of it.
             const bot = { holder, body, flash, gun: botGun, chestWeapon: botChestW, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk, team: (i % 2) ? 'B' : 'A' };
-            t.onDeath = () => {
+            t.onDeath = (killer) => {
                 t.dead = true;
                 // he drops where he stood instead of blinking out: the body tips
                 // over and settles, then disappears
@@ -2646,11 +2646,20 @@ export class Game extends Script {
                 // the corpse is far away or when the module cannot build the rig,
                 // and the canned tip below is then the whole death.
                 if (this.ragdoll) this.ragdoll.die(bot);
-                this.kills++;
-                this.score += 100;
-                this.teamScore.A++;
+                // WHOEVER DID IT GETS CREDIT. Called with no argument it is his kill; called
+                // with the bot that shot him it is a bot kill, and the score goes to that bot's
+                // team without touching his own kills or score. Without this the duel counted
+                // a bot kill as his, twice, and the feed said YOU killed a bot he never fired at.
+                if (killer) {
+                    this.teamScore[killer.team]++;
+                    this.addKill(killer.name, bot.name);
+                } else {
+                    this.kills++;
+                    this.score += 100;
+                    this.teamScore.A++;
+                    this.addKill('YOU', bot.name);
+                }
                 this.updateHud();
-                this.addKill('YOU', bot.name);
                 this.checkMatchEnd();
                 bot.respawnAt = performance.now() + 5000;
             };
@@ -2818,7 +2827,23 @@ export class Game extends Script {
                 continue;
             }
             const hp = b.holder.getPosition();
-            const dx = p.x - hp.x, dz = p.z - hp.z;
+            // A BOT WITH NO PLAYER TO FIGHT MUST GO AND FIND ONE. His own team's bots have no
+            // reason to walk at him, and standing still is why every cross-team pair stayed
+            // behind cover - measured: two pairs 12.2 and 15.5 m apart, both with the line
+            // blocked at 8.75 and 2.00 m. They now walk at the nearest enemy bot, through the
+            // same wall-sliding movement the approach to him uses.
+            let aimX = p.x, aimZ = p.z;
+            if (b.team === 'A') {
+                let bestD = 1e9, bestQ = null;
+                for (const o of (this._bots || [])) {
+                    if (o === b || !o.holder || o.team === 'A' || (o.target && o.target.dead)) continue;
+                    const q = o.holder.getPosition();
+                    const dd = Math.hypot(q.x - hp.x, q.z - hp.z);
+                    if (dd < bestD) { bestD = dd; bestQ = q; }
+                }
+                if (bestQ) { aimX = bestQ.x; aimZ = bestQ.z; }
+            }
+            const dx = aimX - hp.x, dz = aimZ - hp.z;
             const d = Math.hypot(dx, dz) || 1;
             const hold = b.holdDist || 11;
             let moved = 0;
@@ -2990,7 +3015,9 @@ export class Game extends Script {
             }
             const engaged = this._engaged || (this.mv && (this.mv.speed > 0.6 || this.mv.state === 'sprint'));
             if (engaged) this._engaged = true;
-            if (canSee && d < 30 && now > b.nextFire && now > (b.acquireAt || 0) && now > (this._botsQuiet || 0)) {
+            // ONLY THE ENEMY TEAM SHOOTS HIM. Every bot used to target the player, including
+            // the ones on his own side, which made the teams a label rather than a side.
+            if (b.team === 'B' && canSee && d < 30 && now > b.nextFire && now > (b.acquireAt || 0) && now > (this._botsQuiet || 0)) {
                 if (!b.firstShotAt) b.firstShotAt = now;
                 b.lastShotAt = now;
                 b.nextFire = now + 700 + Math.random() * 500;
@@ -3014,6 +3041,51 @@ export class Game extends Script {
                     this.takeDamage(6 + Math.random() * 6, angDeg);
                 }
             }
+            this._botDuel(b, now);
+        }
+    }
+
+    // BOTS FIGHT EACH OTHER. Without this the enemy team only scored when he died, so the
+    // team score was a player-only race wearing two numbers. Each bot looks for the nearest
+    // living bot on the other side, inside 22 m, with a clear line, and trades shots with it
+    // on the same fire timer the player engagement uses. Damage goes through the target's own
+    // hp and onDeath, so the feed, the score and the respawn are the same code path.
+    _botDuel(b, now) {
+        // ITS OWN TIMER. nextFire belongs to the player engagement and that path rewrites it to
+        // now + 250 on every frame it cannot see him, so a duel gated on nextFire could never
+        // fire at all - which is exactly what twelve seconds of watching three bots 12 to 16 m
+        // apart produced: nothing.
+        if (!b.team || b.target.dead || now < (b.duelNext || 0) || now < (this._botsQuiet || 0)) return;
+        const p0 = b.holder ? b.holder.getPosition() : null;
+        if (!p0) return;
+        let best = null, bestD = 1e9;
+        for (const o of (this._bots || [])) {
+            if (o === b || !o.target || o.target.dead || o.team === b.team) continue;
+            const q = o.holder ? o.holder.getPosition() : null;
+            if (!q) continue;
+            const d = Math.hypot(q.x - p0.x, q.z - p0.z);
+            if (d < bestD) { bestD = d; best = o; }
+        }
+        if (!best || bestD > 22) return;
+        const q = best.holder.getPosition();
+        const eye = new Vec3(p0.x, p0.y + 1.55, p0.z);
+        const to = new Vec3(q.x - eye.x, (q.y + 1.1) - eye.y, q.z - eye.z);
+        const len = to.length() || 1;
+        to.normalize();
+        if (this.wp && this.wp.voxel) {
+            const solid = this.wp.voxel.raycast(eye, to, len);
+            if (solid > 0 && solid < len - 0.5) return;
+        }
+        b.duelNext = now + 600 + Math.random() * 600;
+        b.flash.enabled = true;
+        setTimeout(() => { b.flash.enabled = false; }, 70);
+        const t = best.target;
+        t.hp -= 9 + Math.random() * 6;
+        t.flash = 0.12;
+        if (t.hp <= 0 && t.onDeath) {
+            // the victim's own death handler does the bookkeeping and the feed line, and it is
+            // told who fired so the credit lands on the right team
+            t.onDeath(b);
         }
     }
 
