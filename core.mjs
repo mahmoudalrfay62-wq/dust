@@ -4252,7 +4252,10 @@ export class Game extends Script {
                     dy = Math.sin(Math.PI * Math.min(1, k)) * 0.85;   // up and back down
                 }
                 try { b.body.setLocalPosition(0, dy, 0); b.body.setLocalEulerAngles(tilt, 0, 0); } catch (e) { }
-                if (window.DUST_DIAG) window.DUST_DIAG.botMove = b.moveKind + ':' + (b.moveLeft > 0 ? b.moveLeft.toFixed(2) : '-');
+                // A DIAGNOSTIC THAT LIES IS WORSE THAN NONE. This kept the last move kind after
+                // the timer expired, so a bot that had finished a crouch read as "crouch:0"
+                // forever and looked like it was stuck. It says idle when the pose is released.
+                if (window.DUST_DIAG) window.DUST_DIAG.botMove = (b.moveLeft > 0 ? b.moveKind + ':' + b.moveLeft.toFixed(2) : 'idle');
             }
             const hp = b.holder.getPosition();
             // A BOT WITH NO PLAYER TO FIGHT MUST GO AND FIND ONE. His own team's bots have no
