@@ -57,6 +57,11 @@ export function initTouchControls(mv, wp, app) {
     // turn arrows are a setting, off by default (see layout())
     let arrowsOn = false;
 
+    // ONE LAYER, ALWAYS. The page once loaded this module twice at two versions and a
+    // second layer would have mounted over the first: one thumb, two sticks, half the
+    // presses eaten. If a layer is already there, hand it back instead of building another.
+    const existing = document.getElementById('dust-touch');
+    if (existing) return existing;
     const root = document.createElement('div');
     root.id = 'dust-touch';
     root.style.cssText = [

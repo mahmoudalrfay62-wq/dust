@@ -327,7 +327,12 @@
 <div id="err"></div>
 
 <script type="importmap">
-{ "imports": { "playcanvas": "./pc.mjs" } }
+{
+  "imports": {
+    "playcanvas": "./pc.mjs",
+    "dust-touch": "./touch.mjs?v340"
+  }
+}
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
@@ -336,7 +341,10 @@ import * as pc from 'playcanvas';
 import { Game } from './core.mjs?v338';
 import { PlayerMovement } from './player-movement.mjs?v338';
 import { Weapon } from './gun.mjs?v338';
-import { isTouchDevice } from './touch.mjs?v339';
+// ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
+// version, so the page fetched two copies and a fix could land in one of them only. The
+// version now lives in the import map above and nowhere else.
+import { isTouchDevice } from 'dust-touch';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -381,7 +389,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 339;
+const BUILD = 340;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -478,36 +486,59 @@ const syncTouchBtn = () => {
 // transient size during the fullscreen and orientation-lock transitions on the
 // first tap put body.dust-portrait on over a live landscape match, paused it and
 // left it there. So the reading has to be real and it has to persist.
-const wantPortrait = () => {
+// THE VIEWPORT IS THE ONLY TRUTH. innerHeight greater than innerWidth is a phone held
+// upright; anything else is landscape and the stage must not turn. v339 latched the state
+// at load and never re-derived it, so a phone that was already sideways came out turned a
+// further quarter turn with the HUD on its side.
+const isPortraitView = () => {
   const w = window.innerWidth, h = window.innerHeight;
-  if (w < 200 || h < 200) return false;      // mid-transition garbage, not a phone held upright
-  return h - w >= 80;                        // a real ratio: a 3 px dip is not a portrait phone
+  if (w < 200 || h < 200) return document.body.classList.contains('dust-rotated');  // mid-transition: hold still
+  return h > w + 80;                        // a real ratio: a 3 px dip is not a portrait phone
 };
+const wantPortrait = isPortraitView;
 // the self-rotation can be switched off from the address bar, so a phone that does not
 // like it can go back to the gate without a new build
 const rotateOn = !/[?&]rotate=0/.test(location.search);
-const applyOrientation = (on) => {
-  // ON A PHONE HELD UPRIGHT THE GAME TURNS ITSELF, and the gate is the fallback for when
-  // that is switched off, not the default
-  document.body.classList[on && rotateOn ? 'add' : 'remove']('dust-rotated');
-  document.body.classList[on && !rotateOn ? 'add' : 'remove']('dust-portrait');
-  // the match holds still behind the turn gate: he flips the phone upright to read
-  // a message and must not come back to a death he never saw
-  try { if (game && game.setPaused) game.setPaused(on); } catch (e) { }
+const applyOrientation = () => {
+  const portrait = isPortraitView();
+  const turn = portrait && rotateOn;
+  const gate = portrait && !rotateOn;
+  const wasTurned = document.body.classList.contains('dust-rotated');
+  // nothing changed: do nothing at all, so this can be called as often as we like
+  if (turn === wasTurned && gate === document.body.classList.contains('dust-portrait')) return;
+  document.body.classList[turn ? 'add' : 'remove']('dust-rotated');
+  document.body.classList[gate ? 'add' : 'remove']('dust-portrait');
+  // the match holds still behind the turn gate: he flips the phone upright to read a
+  // message and must not come back to a death he never saw. With the rotation on there is
+  // no gate, so nothing pauses.
+  try { if (game && game.setPaused) game.setPaused(gate); } catch (e) { }
   try { app.resizeCanvas(); } catch (e) { }
-  // the touch layer lays itself out from the stage size, so it has to re-place every disc
-  // the moment the stage turns, not on the next window resize
-  try { const g = window.DUST && window.DUST.game; if (g && g.touch && g.touch.relayout) g.touch.relayout(); } catch (e) { }
+  // the touch layer lays itself out from the stage size, so it re-places every disc the
+  // moment the stage turns, and only then
+  if (turn !== wasTurned) {
+    try { const g = window.DUST && window.DUST.game; if (g && g.touch && g.touch.relayout) g.touch.relayout(); } catch (e) { }
+  }
+  try { const g = window.DUST && window.DUST.game; if (g && g.requestResize) g.requestResize(); } catch (e) { }
+  window.DUST_ORIENT_STATE = { portrait: portrait, turn: turn, gate: gate, w: window.innerWidth, h: window.innerHeight };
 };
 let orientT = null;
+// RE-DERIVED ON EVERY RESIZE AND EVERY ORIENTATION CHANGE, never latched: he rotates the
+// phone while playing, and that is the case that broke it.
 const syncOrientation = () => {
-  const want = wantPortrait();
-  const cur = document.body.classList.contains('dust-portrait');
-  if (want === cur) { if (orientT) { clearTimeout(orientT); orientT = null; } try { const g = window.DUST && window.DUST.game; if (g && g.requestResize) g.requestResize(); else app.resizeCanvas(); } catch (e) { } return; }
-  if (orientT) clearTimeout(orientT);
-  // 280 ms: a transient reading cannot flip the match, a real rotation still feels instant
-  orientT = setTimeout(() => { orientT = null; applyOrientation(wantPortrait()); }, 280);
+  // APPLIED AT ONCE, THEN ONCE MORE WHEN THE LAYOUT SETTLES. This used to clear and
+  // restart a 200 ms timer on every event, and a stream of resize events (the canvas
+  // resize, the visual viewport, the browser chrome) restarted it faster than it could
+  // fire - so the state lagged one rotation behind, which is what put a landscape phone
+  // in the rotated layout. A pending timer is never restarted now.
+  applyOrientation();
+  if (orientT) return;
+  orientT = setTimeout(() => { orientT = null; applyOrientation(); }, 250);
 };
+// AND A HEARTBEAT, because a WebView does not always deliver resize or orientationchange
+// when the phone is turned - the third rotation in my own test produced no event at all and
+// the class stayed one state behind. This is idempotent and returns immediately when
+// nothing changed, so it costs two classList reads twice a second.
+setInterval(() => { if (!orientT) applyOrientation(); }, 500);
 window.addEventListener('resize', syncOrientation);
 window.addEventListener('orientationchange', () => setTimeout(syncOrientation, 220));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', syncOrientation);
@@ -516,7 +547,7 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', sync
 const rotateEl = document.getElementById('rotate');
 if (rotateEl) rotateEl.addEventListener('click', () => {
   if (orientT) { clearTimeout(orientT); orientT = null; }
-  applyOrientation(wantPortrait());
+  applyOrientation();
   // a tap on the gate is a user gesture: spend it on the lock too
   try { goFullscreen(); } catch (e) { }
 });

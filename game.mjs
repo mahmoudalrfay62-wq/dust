@@ -1,7 +1,7 @@
 import { Script, Vec3, Vec2, Color, Entity, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
-import { isTouchDevice, initTouchControls } from './touch.mjs';
+import { isTouchDevice, initTouchControls } from 'dust-touch';
 import { VoxelWorld } from './voxel.mjs';
 import { Weapon } from './gun.mjs';
 
