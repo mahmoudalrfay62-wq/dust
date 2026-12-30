@@ -2929,6 +2929,26 @@ export class Game extends Script {
             if (pair) {
                 spots[0] = pair[0];
                 spots[1] = pair[1];
+                // THE THIRD BOT HAS TO BE ABLE TO SEE ONE OF THEM TOO. It kept its default spot,
+                // which was inside geometry, so two of the three bots could never fire a shot
+                // even when the other pair was trading. Found the same way: walkable ground with
+                // a clear line to the enemy bot.
+                try {
+                    const gy1 = groundAt(pair[1][0], pair[1][1]);
+                    let third = null;
+                    for (let rad = 6; rad <= 14 && !third; rad += 1.5) {
+                        for (let k = 0; k < 16 && !third; k++) {
+                            const a3 = k * Math.PI / 8;
+                            const cx = pair[1][0] + Math.cos(a3) * rad, cz = pair[1][1] + Math.sin(a3) * rad;
+                            const gy3 = openAt(cx, cz);
+                            if (gy3 === null) continue;
+                            if (!this._botLine({ x: cx, y: gy3, z: cz }, { x: pair[1][0], y: gy1, z: pair[1][1] })) continue;
+                            third = [cx, cz];
+                        }
+                    }
+                    if (third) { spots[2] = third; console.log('bot spawn: third bot placed ' + Math.round(Math.hypot(third[0] - pair[1][0], third[1] - pair[1][1])) + ' m from the enemy with a clear line'); }
+                    else console.log('bot spawn: no clear-line spot for the third bot');
+                } catch (e) { }
                 console.log('bot spawn: pair placed ' + Math.round(Math.hypot(pair[0][0] - pair[1][0], pair[0][1] - pair[1][1])) + ' m apart with a clear line');
             } else {
                 console.log('bot spawn: no open pair found, bots keep their default spots');
@@ -3460,7 +3480,11 @@ export class Game extends Script {
         // apart produced: nothing.
         const S0 = (this._duelStats = this._duelStats || { calls: 0, shots: 0, hits: 0, kills: 0, noTarget: 0, blocked: 0 });
         S0.calls++;
-        if (!b.team || b.target.dead || now < (b.duelNext || 0) || now < (this._botsQuiet || 0)) return;
+        // THE TIMER IS CHECKED LAST. It used to be checked first, so a bot whose line cleared
+        // for a single tick while it was between shots threw that tick away: measured 10 clear
+        // line tests out of 26,719 and not one shot fired. A clear line is the rare thing here;
+        // when it happens and the weapon is ready, the shot goes now.
+        if (!b.team || b.target.dead || now < (this._botsQuiet || 0)) return;
         const p0 = b.holder ? b.holder.getPosition() : null;
         if (!p0) return;
         let best = null, bestD = 1e9;
@@ -3475,6 +3499,7 @@ export class Game extends Script {
         const q = best.holder.getPosition();
         // the same three-line test the pathing uses: head, chest or knee, whichever clears
         if (!this._botLine(p0, q)) { S0.blocked++; return; }
+        if (now < (b.duelNext || 0)) return;
         // MEASURED, so the answer to "does the duel actually run" is a number and not a guess
         const S = (this._duelStats = this._duelStats || { calls: 0, shots: 0, hits: 0, kills: 0, noTarget: 0, blocked: 0 });
         S.shots++;
@@ -4729,28 +4754,98 @@ export class Game extends Script {
         }
     }
 
+    _smokeMat() {
+        if (!this._smokeM) {
+            const m = new StandardMaterial();
+            m.diffuse = new Color(0.46, 0.42, 0.38);
+            m.emissive = new Color(0.30, 0.22, 0.15);
+            m.useLighting = false;
+            m.opacity = 0.30;
+            m.blendType = BLEND_NORMAL;
+            m.depthWrite = false;
+            m.cull = CULLFACE_NONE;
+            m.update();
+            this._smokeM = m;
+        }
+        return this._smokeM;
+    }
+
     explode(x, y, z, ent) {
         const R = 6.5, MAX = 120;
-        // the flash: a sphere that swells and goes out
-        const blast = new Entity('Blast');
-        blast.addComponent('render', { type: 'sphere', material: this._blastMat(), castShadows: false });
-        blast.setPosition(x, y, z);
-        blast.setLocalScale(0.4, 0.4, 0.4);
-        this.world.addChild(blast);
-        // the fireball steps per frame rather than by the wall clock: a starved frame
-        // loop used to jump straight to the end and the blast never drew at all
+        // A REAL EXPLOSION, BUILT HERE, NOT FETCHED. He said the bomb was just a circle: it was
+        // one sphere that swelled and vanished. This is five things at once - a fire core that
+        // flashes and collapses, an expanding smoke shell that rolls out and fades, a ring of
+        // embers, a light flash, and a shove on the camera. Every piece is a primitive or a
+        // particle this build already makes, so there is nothing to licence.
+        const fireMat = this._blastMat();
+        // 1. the fire core: fast, bright, gone in a quarter of a second
+        const core = new Entity('BlastCore');
+        core.addComponent('render', { type: 'sphere', material: fireMat, castShadows: false });
+        core.setPosition(x, y, z);
+        core.setLocalScale(0.6, 0.6, 0.6);
+        try { core.render.meshInstances.forEach((mi) => { mi.drawOrder = 1; }); } catch (e) { }
+        this.world.addChild(core);
+        // 2. the smoke shell: a dozen lumps that roll outward and fade
+        const smokeMat = this._smokeMat();
+        const puffs = [];
+        for (let i = 0; i < 9; i++) {
+            const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4;
+            const el = 0.15 + Math.random() * 0.75;
+            const dir = new Vec3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el));
+            const p = new Entity('BlastSmoke' + i);
+            p.addComponent('render', { type: 'sphere', material: smokeMat, castShadows: false, receiveShadows: false });
+            p.setPosition(x, y, z);
+            p.setLocalScale(0.35, 0.35, 0.35);
+            this.world.addChild(p);
+            puffs.push({ e: p, dir, speed: 2.2 + Math.random() * 3.4, size: 0.9 + Math.random() * 1.6, spin: (Math.random() - 0.5) * 40 });
+        }
+        // 3. the light flash: a real point light, so the ground and the walls light up
+        let flash = null;
+        try {
+            flash = new Entity('BlastLight');
+            flash.addComponent('light', { type: 'omni', color: new Color(1.0, 0.72, 0.38), intensity: 9, range: 16, castShadows: false });
+            flash.setPosition(x, y + 0.6, z);
+            this.world.addChild(flash);
+        } catch (e) { flash = null; }
+        // 4. the shove: his own camera takes a kick if he is close enough to feel it
+        try {
+            const cam = this.camera ? this.camera.getPosition() : null;
+            if (cam && this.mv) {
+                const d = Math.hypot(cam.x - x, cam.y - y, cam.z - z);
+                if (d < 18) { const k2 = (1 - d / 18); this.mv.kick = (this.mv.kick || 0) + 0.05 * k2; this._blastShake = performance.now() + 220 * k2 + 60; this._blastShakeAmp = 0.10 * k2; }
+            }
+        } catch (e) { }
+        // the whole thing steps per frame rather than by the wall clock: a starved frame loop
+        // used to jump straight to the end and the blast never drew at all
         let k = 0;
         const grow = () => {
-            k += 0.11;
-            if (k >= 1) { blast.destroy(); return; }
-            // the visible fireball reaches the damage radius, so what you see is what
-            // hurts: the sphere primitive has radius 0.5, so scale 2*R is radius R
-            const s = 0.4 + k * R * 2.0;
-            blast.setLocalScale(s, s, s);
+            k += 0.055;
+            if (k >= 1) {
+                core.destroy();
+                for (const p of puffs) p.e.destroy();
+                if (flash) flash.destroy();
+                return;
+            }
+            // the fire core: swells to the damage radius in the first third, then collapses
+            const kf = Math.min(1, k / 0.34);
+            const cs = 0.6 + kf * R * 1.5;
+            core.setLocalScale(cs, cs, cs);
+            core.enabled = k < 0.42;
+            // the smoke: out and up, growing, thinning as it goes
+            for (const p of puffs) {
+                const t = k;
+                const pos = p.e.getPosition();
+                const step = p.speed * 0.033;
+                p.e.setPosition(pos.x + p.dir.x * step, pos.y + p.dir.y * step * 0.8 + 0.004, pos.z + p.dir.z * step);
+                const s2 = p.size * (0.6 + t * 1.9);
+                p.e.setLocalScale(s2, s2, s2);
+                p.e.setLocalEulerAngles(p.spin * t, p.spin * t * 0.7, 0);
+            }
+            if (flash) flash.light.intensity = Math.max(0, 9 * (1 - k / 0.30));
             requestAnimationFrame(grow);
         };
         requestAnimationFrame(grow);
-        try { if (this.wp && this.wp._puff) this.wp._puff('spark', new Vec3(x, y, z), { pool: 14, from: 0.1, to: 0.5, alpha: 0.8, life: 0.4, rise: 2.2 }); } catch (e) { }
+        try { if (this.wp && this.wp._puff) this.wp._puff('spark', new Vec3(x, y, z), { pool: 26, from: 0.1, to: 0.6, alpha: 0.9, life: 0.5, rise: 3.4 }); } catch (e) { }
         if (ent) setTimeout(() => { try { ent.destroy(); } catch (e) { } }, 60);
         // Line of sight: the grenade's own flight stops on the map, so damage must
         // too, or a nade that bounces off a wall hurts everyone behind it. This is
