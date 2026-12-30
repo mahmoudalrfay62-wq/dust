@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v547';
-import { Rooms, listRooms, registerRoom, dropRoom } from './rooms.mjs?v547';
+import { Net } from './net.mjs?v548';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v548';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -280,9 +280,15 @@ export function initOnline(game) {
                 : '<div class="hint">no open rooms yet - make one below</div>';
             return;
         }
-        box.innerHTML = rooms.map((r) => '<button class="btn" data-join="' + r.code + '" style="display:flex;justify-content:space-between;min-height:40px">'
-            + '<span style="font:700 18px ui-monospace,monospace;letter-spacing:.14em">' + r.code + '</span>'
-            + '<span style="opacity:.8">' + r.players + ' in · JOIN</span></button>').join('');
+        const mine = (window.DUST_ROOMS && window.DUST_ROOMS.room) || '';
+        const others = rooms.filter((r) => String(r.code) !== String(mine));
+        if (!others.length) {
+            box.innerHTML = '<div class="hint">' + (mine ? 'nobody else is online yet - your room ' + mine + ' is open' : 'nobody else is online yet') + '</div>';
+            return;
+        }
+        box.innerHTML = others.map((r) => '<button class="btn" data-join="' + r.code + '" style="display:flex;justify-content:space-between;min-height:40px">'
+            + '<span style="font:700 15px system-ui,sans-serif">' + (r.name || 'player') + '</span>'
+            + '<span style="opacity:.8">ONLINE · JOIN</span></button>').join('');
         Array.from(box.querySelectorAll('[data-join]')).forEach((b) => {
             const go = async (e) => {
                 if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
@@ -304,7 +310,7 @@ export function initOnline(game) {
     const pollList = async () => {
         if (listBusy || !panelOpen) return;
         listBusy = true;
-        try { paintList(await listRooms()); } catch (e) { paintList(null); }
+        try { paintList(await listPresence()); } catch (e) { paintList(null); }
         listBusy = false;
     };
     setInterval(() => { if (panelOpen) pollList(); }, 3000);
@@ -506,11 +512,51 @@ export function initOnline(game) {
     tap($('on-close'), close);
     // the one in the head, which is the only one reachable without scrolling on a phone
     tap($('on-close-top'), close);
+    // WHO'S ONLINE. He asked for this instead of codes: open the game, see your friend is online,
+    // tap him, play. Opening the door puts him online under his name - one peer, one six-digit id,
+    // registered with the presence tag and beaten every few seconds while the peer is genuinely
+    // open. The same digits stay on screen and still work as a code if anything goes wrong.
+    const NAME_KEY = 'dust-player-name';
+    const playerName = () => {
+        try {
+            const v = (localStorage.getItem(NAME_KEY) || '').trim();
+            if (v) return v.slice(0, 14);
+            const d = 'player ' + Math.floor(100 + Math.random() * 900);
+            localStorage.setItem(NAME_KEY, d);
+            return d;
+        } catch (e) { return 'player'; }
+    };
+    let presenceOn = false;
+    const startPresence = async () => {
+        if (presenceOn) return;
+        presenceOn = true;
+        const name = playerName();
+        try {
+            if (rooms.role === 'host' && rooms.room) { registerRoom(rooms.room, name, 1, 'DUSTP·'); return; }
+            try { if (rooms.close) rooms.close(); } catch (e) { }
+            try { if (net.close) net.close(); } catch (e) { }
+            const digits = Rooms.six();
+            const el2 = $('on-digits'); if (el2) el2.textContent = digits;
+            useTransport(rooms);
+            rooms._name = name;
+            await rooms.hostRoom(digits, name);
+            registerRoom(digits, name, 1, 'DUSTP·');
+            showCreated(true); showJoining(false); showOld(false);
+            setState('you are online as ' + name + ' - tap your friend in the list, or send ' + digits, 'ok');
+            paintReady();
+        } catch (err) {
+            presenceOn = false;
+            setState('could not go online - ' + (err.message || 'try CREATE ROOM below'), 'bad');
+            showOld(true);
+        }
+    };
+
     const open = () => {
         panelOpen = true;
         el.style.display = 'flex';
         if (game) game._menuOpen = true;
         if (game && game.setPaused) { try { game.setPaused(true); } catch (e) { } }
+        try { startPresence(); } catch (e) { }
     };
     window.DUST_ONLINE = { open, close, net, rooms };
 

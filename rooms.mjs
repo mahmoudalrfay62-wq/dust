@@ -383,6 +383,11 @@ export class Rooms {
 const REG_BASE = 'https://ghomayda-rooms.mahmoudalrfay62.workers.dev';
 // rooms from both games live in one list, so DUST tags its own and only shows its own
 const REG_TAG = 'DUST·';
+// PRESENCE IS THE SAME REGISTRY WITH A DIFFERENT TAG. He asked for a server with presence - see
+// who is online, tap them, play - and the Worker he already owns does register / list / beat /
+// expire. A presence row carries the player's NAME and their six digits, and those six digits ARE
+// their peer id, so tapping a row dials that player directly: no codes in the main path.
+const PRES_TAG = 'DUSTP·';
 
 async function regCall(path, opts) {
     const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
@@ -399,6 +404,18 @@ async function regCall(path, opts) {
     } catch (e) { if (timer) clearTimeout(timer); return null; }
 }
 
+export async function listPresence() {
+    const j = await regCall('/api/rooms', { method: 'GET' });
+    if (!j || !Array.isArray(j.rooms)) return null;       // null = could not reach the registry
+    return j.rooms.filter((g) => String(g.name || '').indexOf(PRES_TAG) === 0)
+        .map((g) => ({
+            code: String(g.code || '').replace(/\D/g, '').slice(0, 6),
+            name: String(g.name || '').slice(PRES_TAG.length) || 'player',
+            players: Math.max(1, Math.min(99, parseInt(g.players, 10) || 1)),
+        }))
+        .filter((g) => g.code.length === 6);
+}
+
 export async function listRooms() {
     const j = await regCall('/api/rooms', { method: 'GET' });
     if (!j || !Array.isArray(j.rooms)) return null;       // null = could not reach the registry
@@ -407,8 +424,8 @@ export async function listRooms() {
         .filter((g) => g.code.length === 6);
 }
 
-export function registerRoom(code, name, players) {
-    const body = JSON.stringify({ code: String(code), name: REG_TAG + (name || 'player'), players: players || 1 });
+export function registerRoom(code, name, players, tag) {
+    const body = JSON.stringify({ code: String(code), name: (tag || REG_TAG) + (name || 'player'), players: players || 1 });
     const post = (path, keepalive) => regCall(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: !!keepalive });
     post('/api/rooms');
     // the registry drops a room after 30 s of silence, so a heartbeat that stops takes the room
@@ -418,10 +435,14 @@ export function registerRoom(code, name, players) {
     Rooms._beatCode = String(code);
     Rooms._beatT = setInterval(async () => {
         if (!Rooms._beatCode) return;
-        // THE BEAT KEEPS GOING. A room that lapses off the list while he is reading the digits
-        // out is the whole bug: his friend asks for a new code. The peer is rebuilt within a
-        // couple of seconds under the same id, so the row is real again by the next beat, and
-        // the registry's own 30 s expiry is never reached.
+        // A PRESENCE ROW MUST BE HONEST: if the peer is not actually open, stop beating and let
+        // the registry expire him. A friend who appears online and cannot be reached is the exact
+        // failure we spent two hours on tonight. Room rows keep beating regardless, because his
+        // digits are a promise and the peer returns on the same id within about a second.
+        if (tag === PRES_TAG) {
+            const p = Rooms.peer;
+            if (!p || p.destroyed || p.disconnected || !p.open) return;
+        }
         const ok = await post('/api/rooms');
         if (ok === null) { /* a failed beat: register again rather than let the room lapse */ }
     }, 5000);
