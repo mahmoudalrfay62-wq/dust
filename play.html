@@ -400,7 +400,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 348;
+const BUILD = 349;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -954,6 +954,10 @@ if (pExit) {
     if (g && g.exitToMenu) { try { g.exitToMenu(); } catch (err) { } }
     const b2 = document.getElementById('boot');
     if (b2) { b2.classList.remove('hidden'); b2.style.display = ''; }
+    // AND RE-ARM THE CARD FOR THE NEXT MATCH. `hidden` stayed true after the first match,
+    // and tryHide() refuses to run while it is true, so the second PLAY started the match
+    // and left the main menu sitting on top of it - the fault he hits every session.
+    hidden = false; wantPlay = false;
     try { document.body.classList.remove('paused'); document.body.classList.add('frontend'); } catch (err) { }
     if (loadingEl) loadingEl.classList.add('gone');
     // AND STOP RENDERING THE WORLD. The front end sets autoRender = false when the page
