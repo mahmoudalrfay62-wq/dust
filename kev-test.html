@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>KEV soldier check</title>
+<style>
+  html, body { margin: 0; background: #101216; overflow: hidden; }
+  #c { width: 520px; height: 340px; display: block; }
+  #out { position: fixed; left: 6px; bottom: 4px; width: 508px; max-height: 120px; overflow: hidden;
+         font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
+         padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
+</style>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=423" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="out">loading...</div>
+<script type="module">
+import * as pc from 'playcanvas';
+
+const log = (s, bad) => {
+  const el = document.getElementById('out');
+  el.textContent += '\n' + s;
+  if (bad) el.style.color = '#ff9c8a';
+};
+document.getElementById('out').textContent = 'booting';
+
+const app = new pc.Application(document.getElementById('c'), { graphicsDeviceOptions: { antialias: true, alpha: false } });
+app.setCanvasFillMode(pc.FILLMODE_NONE);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.scene.ambientLight = new pc.Color(0.42, 0.44, 0.5);
+app.scene.exposure = 1.0;
+
+const cam = new pc.Entity('cam');
+cam.addComponent('camera', { clearColor: new pc.Color(0.06, 0.07, 0.09), fov: 34 });
+app.root.addChild(cam);
+const key = new pc.Entity('key');
+key.addComponent('light', { type: 'directional', intensity: 1.9 });
+key.setEulerAngles(-38, 40, 0);
+app.root.addChild(key);
+const fill = new pc.Entity('fill');
+fill.addComponent('light', { type: 'directional', intensity: 0.5, color: new pc.Color(0.6, 0.7, 0.9) });
+fill.setEulerAngles(-10, -140, 0);
+app.root.addChild(fill);
+
+const ground = new pc.Entity('g');
+const gm = new pc.StandardMaterial(); gm.diffuse = new pc.Color(0.22, 0.23, 0.25); gm.update();
+ground.addComponent('render', { type: 'plane', material: gm, receiveShadows: false });
+ground.setLocalScale(24, 1, 24);
+app.root.addChild(ground);
+
+const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url, 'container', (e, a) => (a && a.resource) ? res(a) : rej(e || new Error('load ' + url))));
+
+// THE CLIPS, BY INDEX. The engine names a track after its resource path, not after the glTF
+// animation, so the container is addressed by position and the manifest supplies the order.
+// 0 HumanM@Idle01, 10 HumanM@Run01_Forward, 26 HumanM@Walk01_Forward,
+// 36 HumanM@AssaultRifle_Aim01, 42 HumanM@AssaultRifle_Aim01_Shoot01
+const IDX = { idle: 0, run: 10, walk: 26, aim: 36, shoot: 42 };
+
+(async () => {
+  try {
+    const bodyAsset = await loadModel('./assets/kev-soldier.glb?v=423');
+    const body = bodyAsset.resource.instantiateRenderEntity();
+    body.name = 'KevSoldier';
+    app.root.addChild(body);
+    log('soldier loaded');
+
+    const clipAsset = await loadModel('./assets/kev-anims.glb?v=423');
+    const clips = (clipAsset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
+    log('clips: ' + clips.length);
+
+    const rifleAsset = await loadModel('./assets/kev-rifle.glb?v=423');
+    const rifle = rifleAsset.resource.instantiateRenderEntity();
+    rifle.name = 'KevRifle';
+
+    // THE WHOLE POINT: the rifle is a child of the animator's own prop bone, at the identity.
+    // No offset, no lever arm, no per-frame recomputation - the bone is in the palm.
+    const names = {};
+    const index = (e) => { if (e.name) names[e.name] = e; e.children.forEach(index); };
+    index(body);
+    const prop = names['B-handProp.R'];
+    log('B-handProp.R: ' + (prop ? 'found' : 'MISSING'), !prop);
+    if (prop) { prop.addChild(rifle); rifle.setLocalPosition(0, 0, 0); rifle.setLocalRotation(0, 0, 0, 1); }
+
+    const Binder = pc.DefaultAnimBinder || pc.AnimBinder;
+    const binder = new Binder(body);
+    const ev = new pc.AnimEvaluator(binder);
+
+    let cur = null;
+    const play = (idx, rate) => {
+      if (!clips[idx]) return false;
+      ev.removeClips();
+      const c = new pc.AnimClip(clips[idx], 0, rate || 1, true, true);
+      ev.addClip(c);
+      cur = idx;
+      return true;
+    };
+
+    const propPos = () => { const p = prop.getPosition(); return { x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3) }; };
+    const handPos = () => { const h = names['B-hand.R']; if (!h) return null; const p = h.getPosition(); return { x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3) }; };
+    const riflePos = () => { const p = rifle.getPosition(); return { x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3) }; };
+
+    const results = {};
+    const shots = ['idle', 'walk', 'run', 'aim'];
+    let si = 0;
+    const step = () => {
+      if (si >= shots.length) {
+        window.__kev = { clips: clips.length, prop: !!prop, results };
+        log('--- PROBE ---');
+        log(JSON.stringify(results));
+        return;
+      }
+      const name = shots[si++];
+      play(IDX[name], 1);
+      let n = 0;
+      const tick = () => {
+        ev.update(1 / 60);
+        if (++n < 30) requestAnimationFrame(tick);
+        else {
+          // frame the body from its own bones, then read the numbers
+          const hips = names['B-hips'], head = names['B-head'];
+          if (hips && head) {
+            const h = hips.getPosition(), t = head.getPosition();
+            const mid = new pc.Vec3((h.x + t.x) / 2, (h.y + t.y) / 2, (h.z + t.z) / 2);
+            cam.setPosition(mid.x + 2.4, mid.y + 0.35, mid.z + 2.4);
+            cam.lookAt(mid);
+          }
+          const gap = (() => {
+            const p = prop.getPosition(), r = rifle.getPosition();
+            return +Math.hypot(p.x - r.x, p.y - r.y, p.z - r.z).toFixed(4);
+          })();
+          results[name] = { prop: propPos(), hand: handPos(), rifleLocal: riflePos(), rifleToProp: gap };
+          log(name + ': ' + JSON.stringify(results[name]));
+          step();
+        }
+      };
+      tick();
+    };
+    step();
+  } catch (e) {
+    log('FAILED: ' + (e && e.message ? e.message : e), true);
+    window.__kev = { error: String((e && e.message) || e) };
+  }
+})();
+app.start();
+</script>
+</body>
+</html>
