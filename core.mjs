@@ -2523,6 +2523,18 @@ export class Game extends Script {
     }
 
     exitToMenu() {
+        // THE TEARDOWN OWNS THE VISUAL TOO. Hiding the result card only happened when the next
+        // match started, so BACK TO MAIN left a dead DEFEAT panel over the main screen and the
+        // only way past it was to start another match. Measured: the exit ran, score and kills
+        // reset, and the card stayed at display flex.
+        this._matchOver = false;
+        try {
+            if (this.hud && this.hud.endCard) this.hud.endCard.style.display = 'none';
+            if (this.hud && this.hud.board) this.hud.board.style.display = 'none';
+            document.body.classList.remove('match-over');
+            const boot = document.getElementById('boot');
+            if (boot) boot.style.pointerEvents = '';
+        } catch (e) { }
         this._exited = true;
         this._matchStarted = false;
         this.paused = true;
