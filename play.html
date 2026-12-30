@@ -33,6 +33,8 @@
     animation: turn 1.8s ease-in-out infinite;
   }
   #rotate b { color: #ff8a3d; font-size: 15px; letter-spacing: .2em; }
+  #rotate #rotate-why { max-width: 78vw; font-size: 11px; letter-spacing: .06em; text-transform: none;
+    color: #ffc3b4; line-height: 1.5; }
   body.dust-portrait #rotate { display: flex; }
   /* nothing in the game may be visible or tappable while the turn gate is up:
      the controls used to stay laid out for landscape and stayed live */
@@ -299,7 +301,7 @@
   #pause .ptitle { text-align: center; font: 800 22px/1 ui-sans-serif, system-ui, sans-serif; letter-spacing: .24em;
     color: #ff8a3d; margin-bottom: 10px; }
 </style>
-<div id="rotate"><div class="phone"></div><b>Turn your phone</b><div>the game plays in landscape</div></div>
+<div id="rotate"><div class="phone"></div><b>Turn your phone</b><div>the game plays in landscape</div><div id="rotate-why"></div></div>
 <div id="touch-toggle">TOUCH</div>
 <div id="view-toggle">VIEW 1ST</div>
 <div id="pause">
@@ -319,12 +321,12 @@
 </script>
 <script type="module">
 import { initSettings } from './settings.mjs?v277';
-import { initOnline } from './online.mjs?v337';
+import { initOnline } from './online.mjs?v338';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v337';
-import { PlayerMovement } from './player-movement.mjs?v337';
-import { Weapon } from './gun.mjs?v337';
-import { isTouchDevice } from './touch.mjs?v337';
+import { Game } from './core.mjs?v338';
+import { PlayerMovement } from './player-movement.mjs?v338';
+import { Weapon } from './gun.mjs?v338';
+import { isTouchDevice } from './touch.mjs?v338';
 
 const errBox = document.getElementById('err');
 window.addEventListener('error', (e) => { errBox.textContent = 'error: ' + e.message; });
@@ -369,7 +371,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 337;
+const BUILD = 338;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -493,23 +495,60 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', sync
 // and the gate itself is a button: a tap re-runs the check right away, so he can
 // never be stranded behind it
 const rotateEl = document.getElementById('rotate');
-if (rotateEl) rotateEl.addEventListener('click', () => { if (orientT) { clearTimeout(orientT); orientT = null; } applyOrientation(wantPortrait()); });
+if (rotateEl) rotateEl.addEventListener('click', () => {
+  if (orientT) { clearTimeout(orientT); orientT = null; }
+  applyOrientation(wantPortrait());
+  // a tap on the gate is a user gesture: spend it on the lock too
+  try { goFullscreen(); } catch (e) { }
+});
+window.addEventListener('touchstart', () => { if (!fsAsked) { try { goFullscreen(); } catch (e) { } } }, { passive: true });
 syncOrientation();
 setTimeout(syncOrientation, 300);
 setTimeout(syncTouchBtn, 400);
 
 // one gesture: fullscreen, so the browser chrome stops eating the screen
-let asked = false;
+// WHY THE SCREEN NO LONGER TURNS ITSELF. This page used to rotate its own stage a quarter
+// turn (that is what he is remembering); that was removed when the game started rendering
+// true landscape, and the turning was handed to the browser: requestFullscreen, then
+// screen.orientation.lock('landscape'). Inside an in-app WebView - Telegram's, which is what
+// he plays in - the fullscreen request is usually refused and the lock is then refused with
+// it, and the old code swallowed that in a .catch and said nothing, so the phone simply
+// stayed upright with no explanation. It is still attempted on every gesture that can grant
+// it, and when it is refused the gate now says so in words instead of leaving him to guess.
+let fsAsked = false;
 const goFullscreen = async () => {
-  if (!touch || asked) return;
-  asked = true;
+  if (!touch) return;
+  let locked = false, err = '';
   try {
     const el = document.documentElement;
-    if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
-    // fullscreen is the only context where a phone lets the page pick its own
-    // orientation, so ask for landscape right after it
-    if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
-  } catch (e) { /* refused, the page still works */ }
+    if (!document.fullscreenElement) {
+      if (el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+    }
+  } catch (e) { err = String((e && e.name) || e || 'fullscreen refused'); }
+  // the lock is tried whether or not fullscreen took: some WebViews refuse fullscreen and
+  // still honour an orientation lock, and trying costs nothing
+  try {
+    if (screen.orientation && screen.orientation.lock) { await screen.orientation.lock('landscape'); locked = true; }
+    else err = err || 'this browser has no orientation lock';
+  } catch (e) { err = String((e && e.name) || e || 'lock refused'); }
+  fsAsked = true;
+  window.DUST_ORIENT = { asked: true, locked: locked, err: err, fs: !!document.fullscreenElement,
+    type: (screen.orientation && screen.orientation.type) || 'none' };
+  // AND SAY IT OUT LOUD. If the phone is still upright a beat later, the browser refused and
+  // the gate carries the reason, in words, on his screen.
+  setTimeout(() => {
+    const stillUpright = wantPortrait() && !/landscape/.test((screen.orientation && screen.orientation.type) || '');
+    window.DUST_ORIENT.refused = stillUpright;
+    const why = document.getElementById('rotate-why');
+    if (why) {
+      why.textContent = stillUpright
+        ? (locked || /landscape/.test((screen.orientation && screen.orientation.type) || '')
+          ? ''
+          : 'this browser will not turn the screen by itself (' + (err || 'refused') + '). turn the phone sideways.')
+        : '';
+    }
+  }, 700);
   syncOrientation();
   setTimeout(syncOrientation, 400);
 };
