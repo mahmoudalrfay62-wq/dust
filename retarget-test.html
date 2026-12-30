@@ -14,15 +14,15 @@
 <body>
 <canvas id="c"></canvas>
 <div id="out">loading...</div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=407" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=408" } }</script>
 <script type="module">
 // RETARGET CHECK. Not a game page: it exists so the retarget can be proven by NUMBERS on the
 // served build, because the match cannot be rendered or even evaluated on a machine with one
 // core. It loads the soldier and the clip set, drives the clip rig, retargets onto the
 // soldier's ValveBiped skeleton, and prints where the bones actually ended up.
 import * as pc from 'playcanvas';
-import { ClipSet } from './animator.mjs?v=407';
-import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=407';
+import { ClipSet } from './animator.mjs?v=408';
+import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=408';
 
 const out = document.getElementById('out');
 const log = (s, cls) => { out.innerHTML += (cls ? '<span class="' + cls + '">' + s + '</span>' : s) + '\n'; try { console.log('RT ' + s); } catch (e) { } };
@@ -52,7 +52,7 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
 
 (async () => {
   try {
-    const bodyAsset = await loadModel('./assets/velikan.glb?v=407');
+    const bodyAsset = await loadModel('./assets/velikan.glb?v=408');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'Soldier';
     app.root.addChild(body);
@@ -61,7 +61,7 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
     // clip rig's, and rotating only one of them made a correct retarget look mirrored.
     // The camera is placed to see the soldier from the side instead.
 
-    const set = await ClipSet.load(app, './assets/anims-core.glb?v=407');
+    const set = await ClipSet.load(app, './assets/anims-core.glb?v=408');
     log('clips: ' + set.names.length);
 
     // the hidden clip rig: the source skeleton the tracks actually address
