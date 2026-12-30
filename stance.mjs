@@ -168,17 +168,26 @@ export function levelProneTorso(pb) {
     const spine = pb && (pb['B-spine'] || pb['B-chest']);
     if (!hips || !chest || !spine) return null;
     const H = hips.getWorldTransform().getTranslation();
-    const C = chest.getWorldTransform().getTranslation();
-    const v1 = new Vec3(C.x - H.x, C.y - H.y, C.z - H.z);
-    const span = Math.hypot(v1.x, v1.z);
-    if (span < 1e-4) return null;
-    const v2 = new Vec3(v1.x / span, 0, v1.z / span);
-    const q = new Quat();
-    q.setFromDirections(v1, v2);
-    q.mul(spine.getRotation().clone());
-    spine.setRotation(q);
-    const C2 = chest.getWorldTransform().getTranslation();
-    return { chestBefore: +C.y.toFixed(2), chestAfter: +C2.y.toFixed(2), hips: +H.y.toFixed(2) };
+    const chestBefore = +chest.getWorldTransform().getTranslation().y.toFixed(2);
+    // ITERATE, BECAUSE ONE WORLD-SPACE DELTA APPLIED AS A LOCAL ROTATION IS OFF BY THE PARENT.
+    // Measured: a hand-written 45 degrees on B-spine lifts the chest 33 cm, so rotations DO work
+    // and DO propagate down this chain (B-hips > B-spine > B-chest > B-neck > B-head). What did not
+    // work was my single correction: it computes the world-space delta and applies it as a local
+    // rotation, so the hips' own rotation rotates the correction away and the chest moved 4 cm
+    // instead of 28. Re-measuring after each application makes the error cancel instead of compound.
+    for (let i = 0; i < 5; i++) {
+        const C = chest.getWorldTransform().getTranslation();
+        const v1 = new Vec3(C.x - H.x, C.y - H.y, C.z - H.z);
+        const span = Math.hypot(v1.x, v1.z);
+        if (span < 1e-4 || Math.abs(v1.y) < 0.02) break;
+        const v2 = new Vec3(v1.x / span, 0, v1.z / span);
+        const q = new Quat();
+        q.setFromDirections(v1, v2);
+        q.mul(spine.getRotation().clone());
+        spine.setRotation(q);
+    }
+    const chestAfter = +chest.getWorldTransform().getTranslation().y.toFixed(2);
+    return { chestBefore, chestAfter, hips: +H.y.toFixed(2) };
 }
 
 /**
