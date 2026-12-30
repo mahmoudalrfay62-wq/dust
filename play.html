@@ -248,6 +248,9 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
           <button class="mode" data-mode="practice">Practice<small>empty yard, learn the map</small></button>
         </div>
         <button class="item" id="m-loadout"><span>Loadout</span><span class="val" id="m-loadout-val">M4</span></button>
+        <!-- THE MAP PICKER. Six arenas existed only as a URL flag, so he could not reach them:
+             this row cycles them by thumb and says what each one IS rather than mv=2. -->
+        <button class="item" id="m-map"><span>Map</span><span class="val" id="m-map-val">Yard</span></button>
         <button class="item" id="m-settings"><span>Settings</span></button>
         <button class="item" id="m-online" aria-disabled="true"><span>Online</span><span class="soon">coming soon</span></button>
       </div>
@@ -860,6 +863,34 @@ if (mOnline) {
     el.innerHTML = '<b>WASD</b> move &nbsp; <b>SHIFT</b> sprint &nbsp; <b>C</b> slide &nbsp; <b>X</b> crouch / prone &nbsp; <b>SPACE</b> jump<br>'
       + '<b>RMB</b> aim &nbsp; <b>LMB</b> fire &nbsp; <b>R</b> reload';
   }
+})();
+// THE MAP ROW. Tapping cycles the six arenas; the choice is saved and the page reloads into it,
+// because the arena is built while the page loads and there is no honest way to swap it under a
+// running world. One tap, one reload, and the row says which place he is going into.
+const MAPS = [
+  { v: 0, name: 'Yard' }, { v: 1, name: 'Open' }, { v: 2, name: 'Tight' },
+  { v: 3, name: 'Raised' }, { v: 4, name: 'Long' }, { v: 5, name: 'Pit' }
+];
+const MAP_KEY = 'dust-map';
+const mapIndex = () => {
+  try { const v = parseInt(localStorage.getItem(MAP_KEY) || '0', 10); return (v >= 0 && v < MAPS.length) ? v : 0; } catch (e) { return 0; }
+};
+const paintMap = () => { const el = document.getElementById('m-map-val'); if (el) el.textContent = MAPS[mapIndex()].name; };
+const chooseMap = (i) => {
+  const idx = ((i % MAPS.length) + MAPS.length) % MAPS.length;
+  try { localStorage.setItem(MAP_KEY, String(idx)); } catch (e) { }
+  const u = new URL(location.href);
+  u.searchParams.set('mv', String(MAPS[idx].v));
+  u.searchParams.set('map', 'blockout');
+  location.replace(u.toString());
+};
+(() => {
+  const el = document.getElementById('m-map');
+  if (!el) return;
+  paintMap();
+  const go = (e) => { if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } chooseMap(mapIndex() + 1); };
+  el.addEventListener('click', go);
+  el.addEventListener('touchend', go, { passive: false });
 })();
 paintProfile();
 setInterval(paintProfile, 1500);

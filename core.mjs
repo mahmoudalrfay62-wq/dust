@@ -343,6 +343,13 @@ export class Game extends Script {
         if (/[?&]fastload=1/.test(location.search)) { this.mapSlot = null; this.mapName = 'fastload'; }
         const mv = /[?&]mv=(\d)/.exec(location.search);
         if (mv) { this.mapVariant = Math.max(0, Math.min(5, parseInt(mv[1], 10) || 0)); this.mapSlot = null; this.mapName = 'blockout' + (this.mapVariant || ''); }
+        else {
+            // THE MAP HE PICKED ON THE MENU. The picker saves the choice and reloads with ?mv=, so
+            // this is the path a plain open of the link takes: honour what he chose last.
+            let stored = 0;
+            try { stored = parseInt(localStorage.getItem('dust-map') || '0', 10) || 0; } catch (e) { stored = 0; }
+            if (stored > 0 && stored < 6) { this.mapVariant = stored; this.mapSlot = null; this.mapName = 'blockout' + stored; }
+        }
         this.usingMap = !!(this.mapSlot && this.mapSlot.url);
 
         // THE PRESET OWNS THE AMBIENT. This line was a fourth writer of the same value -
