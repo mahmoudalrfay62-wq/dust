@@ -3534,6 +3534,33 @@ export class Game extends Script {
                 const boot = document.getElementById('boot');
                 if (boot) boot.style.pointerEvents = 'none';
             } catch (e) { }
+            // PLAY AGAIN, IN THE SAME ROOM. A match ending must not end the room: whoever presses
+            // this restarts it for both, with the same six digits and nobody dropped. Created here
+            // so the card always has it, next to BACK TO MAIN.
+            let again = document.getElementById('match-end-again');
+            if (!again) {
+                again = document.createElement('button');
+                again.id = 'match-end-again';
+                again.className = 'item primary';
+                again.textContent = 'PLAY AGAIN';
+                again.style.cssText = 'margin-top:8px;min-height:44px;font:700 13px ui-monospace,monospace;letter-spacing:.16em';
+                if (h.endBack && h.endBack.parentElement) h.endBack.parentElement.insertBefore(again, h.endBack);
+                else h.endCard.appendChild(again);
+            }
+            if (again && !again._wired) {
+                again._wired = true;
+                let lastA = 0;
+                const go = (e) => {
+                    if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
+                    const now = performance.now();
+                    if (now - lastA < 500) return;
+                    lastA = now;
+                    try { this._netSay('restart', {}); } catch (err) { }   // the other phone follows
+                    this.restartMatch();
+                };
+                again.addEventListener('click', go);
+                again.addEventListener('touchend', go, { passive: false });
+            }
             if (h.endBack && !h.endBack._wired) {
                 h.endBack._wired = true;
                 // A THUMB IS NOT A MOUSE. This button only ever listened for click, and on his
@@ -5755,6 +5782,7 @@ export class Game extends Script {
         if (m.t === 'respawn') { this._guestHp = 100; return; }
         if (m.t === 'hit') { this._netHit(m); return; }
         if (m.t === 'death') { if (m.who === 'guest' && !this._dead) this.die(); return; }
+        if (m.t === 'restart') { this.restartMatch(); return; }
     }
 
     // the other phone's body, driven by what it sends
@@ -6051,6 +6079,25 @@ export class Game extends Script {
             r.entity.setPosition(p.x, p.y - drop, p.z);
             r.entity.setEulerAngles(tip, yaw * 180 / Math.PI, 0);
         }
+    }
+
+    // A REMATCH IN THE SAME ROOM. The net layer is NOT touched: the connection, the room and the
+    // six digits outlive the match. Only the match state is rebuilt, on both phones.
+    restartMatch() {
+        try { if (this.hud && this.hud.endCard) this.hud.endCard.style.display = 'none'; } catch (e) { }
+        try { document.body.classList.remove('match-over'); } catch (e) { }
+        try { const boot = document.getElementById('boot'); if (boot) boot.style.pointerEvents = ''; } catch (e) { }
+        this._matchOver = false;
+        this._exited = false;
+        this._matchStarted = true;
+        this.score = 0; this.kills = 0; this.deaths = 0;
+        if (this.teamScore) { this.teamScore.A = 0; this.teamScore.B = 0; }
+        this._guestHp = 100;
+        try { if (this._respawn) this._respawn(); } catch (e) { }
+        try { if (this.player) this.placeBotsAround(this.player.getPosition()); } catch (e) { }
+        try { this.setPaused(false); } catch (e) { }
+        if (window.DUST_DIAG) window.DUST_DIAG.restart = (window.DUST_DIAG.restart || 0) + 1;
+        return true;
     }
 
     // ------------------------------------------------------------- war mode: tanks
