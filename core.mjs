@@ -3268,6 +3268,13 @@ export class Game extends Script {
                 }
             }
             this.animateBotWalk(b, moved, baseY);
+            if (moved > 0) {
+                b._stepAcc = (b._stepAcc || 0) + moved;
+                if (b._stepAcc >= 2.1) {
+                    b._stepAcc = 0;
+                    this.footstep(Math.hypot(hp.x - p.x, hp.z - p.z));
+                }
+            }
             // face him, and lean back for a beat when the shot lands
             const flinch = t.flash > 0 ? (t.flash / 0.12) * 9 : 0;
             b.holder.setEulerAngles(-flinch, Math.atan2(dx, dz) * 180 / Math.PI + 180, 0);
@@ -3426,7 +3433,101 @@ export class Game extends Script {
         src.start(now);
     }
 
+    // ---------------------------------------------------------------- sound cues
+    // A rifle that fires and a body that hits the floor in silence is the thing that made
+    // this read as a prototype: the only sounds in the build were gunshots, three impacts
+    // and two oscillator blips. These are all synthesised here, so there is no sample to
+    // licence and nothing to fetch.
+    _noiseBuf(ac) {
+        if (this._nb && this._nb.sampleRate === ac.sampleRate) return this._nb;
+        const n = Math.floor(ac.sampleRate * 0.4);
+        const b = ac.createBuffer(1, n, ac.sampleRate);
+        const d = b.getChannelData(0);
+        for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+        this._nb = b;
+        return b;
+    }
+    _noise(vol, freq, q, dur, type) {
+        const ac = this._audioCtx();
+        if (!ac || ac.state !== 'running') return false;
+        const src = ac.createBufferSource();
+        src.buffer = this._noiseBuf(ac);
+        src.playbackRate.value = 0.8 + Math.random() * 0.5;
+        const bp = ac.createBiquadFilter();
+        bp.type = type || 'bandpass';
+        bp.frequency.value = freq;
+        bp.Q.value = q;
+        const g = ac.createGain();
+        const now = ac.currentTime;
+        g.gain.setValueAtTime(vol, now);
+        g.gain.exponentialRampToValueAtTime(0.0008, now + dur);
+        src.connect(bp); bp.connect(g); g.connect(this._audioOut() || ac.destination);
+        src.start(now); src.stop(now + dur + 0.03);
+        return true;
+    }
+    // a boot on snow: a soft low thump with grit over it, quieter with distance
+    footstep(dist) {
+        const k = Math.max(0.1, 1 - (dist || 0) / 26);
+        this._noise(0.085 * k, 430 + Math.random() * 170, 0.9, 0.075);
+        this._noise(0.045 * k, 1350 + Math.random() * 350, 1.3, 0.045);
+    }
+    // a case on the ground: a bright metallic tick, a beat after the shot
+    casing() {
+        const delay = 90 + Math.random() * 130;
+        setTimeout(() => this._noise(0.055, 3400 + Math.random() * 1400, 6, 0.05), delay);
+    }
+    // mag out, mag in: two different clacks so a reload can be heard and not guessed
+    reloadCue(phase) {
+        if (phase === 'out') this._noise(0.1, 850 + Math.random() * 120, 1.6, 0.09);
+        else {
+            this._noise(0.12, 1450, 2.0, 0.07);
+            setTimeout(() => this._noise(0.09, 2400, 3, 0.05), 70);
+        }
+    }
+    // A KILL IS NOT A HIT. The hit is a short tick; the kill is a rising two-tone with a
+    // body under it, so the two can never be mistaken for each other in a firefight.
+    killCue() {
+        const ac = this._audioCtx();
+        if (!ac || ac.state !== 'running') return;
+        const now = ac.currentTime;
+        const o = ac.createOscillator(), g = ac.createGain();
+        o.type = 'triangle';
+        o.frequency.setValueAtTime(760, now);
+        o.frequency.exponentialRampToValueAtTime(1240, now + 0.09);
+        g.gain.setValueAtTime(0.11, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+        o.connect(g); g.connect(this._audioOut() || ac.destination);
+        o.start(now); o.stop(now + 0.15);
+        const o2 = ac.createOscillator(), g2 = ac.createGain();
+        o2.type = 'sine';
+        o2.frequency.setValueAtTime(210, now + 0.05);
+        o2.frequency.exponentialRampToValueAtTime(120, now + 0.2);
+        g2.gain.setValueAtTime(0.0001, now);
+        g2.gain.setValueAtTime(0.12, now + 0.05);
+        g2.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        o2.connect(g2); g2.connect(this._audioOut() || ac.destination);
+        o2.start(now + 0.05); o2.stop(now + 0.24);
+    }
+    // per frame, driven from the state the game already has: no new events to keep in sync
+    _audioCues(dt) {
+        const wp = this.wp, mv = this.mv;
+        if (!wp || !mv) return;
+        const sp = mv.speed || 0;
+        if (mv.onGround && sp > 0.8) {
+            this._stepAcc = (this._stepAcc || 0) + sp * dt;
+            const stride = sp > 6.2 ? 2.45 : (mv.stanceLevel ? 1.55 : 1.95);
+            if (this._stepAcc >= stride) { this._stepAcc = 0; this.footstep(0); }
+        } else this._stepAcc = 0;
+        if (this._lastShots == null) this._lastShots = wp.shots || 0;
+        if ((wp.shots || 0) !== this._lastShots) { this._lastShots = wp.shots || 0; this.casing(); }
+        const rl = !!wp.reloading;
+        if (this._wasReloading === undefined) this._wasReloading = rl;
+        else if (rl !== this._wasReloading) { this._wasReloading = rl; this.reloadCue(rl ? 'out' : 'in'); }
+    }
+
     hitCue(kill) {
+        // the kill gets its own cue, so a kill and a hit cannot sound the same
+        if (kill) { try { this.killCue(); } catch (e) { } }
         const ac = this._audioCtx();
         if (!ac || ac.state !== 'running') return;
         const now = ac.currentTime;
@@ -4880,6 +4981,7 @@ export class Game extends Script {
             if (this._respawn) this._respawn();
         }
         if (this._nades && this._nades.length) this.updateGrenades(dt);
+        try { this._audioCues(dt); } catch (e) { }
         if (this.fx) this.fx.update(dt);
         // the fall and the flinch are written here, every frame, into the movement
         // controller's inputs. The camera euler write itself is untouched.
