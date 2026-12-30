@@ -10,6 +10,7 @@ export const DEFAULTS = {
     sens: 100,      // % of the base look sensitivity
     adsSens: 125,   // % multiplier while aiming
     invertY: 0,
+    invertX: 0,
     view: 'first',
     fov: 72,
     btnSize: 100,   // %
@@ -61,6 +62,7 @@ const ROWS = {
     preferences: [
         { key: 'sens', label: 'Look sensitivity', type: 'range', min: 20, max: 200, step: 5, unit: '%' },
         { key: 'adsSens', label: 'ADS sensitivity', type: 'range', min: 50, max: 200, step: 5, unit: '%' },
+        { key: 'invertX', label: 'Invert horizontal look', type: 'switch' },
         { key: 'invertY', label: 'Invert vertical look', type: 'switch' }
     ],
     basic: [

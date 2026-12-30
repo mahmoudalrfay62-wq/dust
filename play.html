@@ -341,7 +341,7 @@
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v355"
+    "dust-touch": "./touch.mjs?v358"
   }
 }
 </script>
@@ -400,7 +400,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 357;
+const BUILD = 358;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -721,6 +721,13 @@ const setLoadout = (i) => {
   return idx;
 };
 // his record, pulled from the game and kept across reloads
+// the look axes publish their invert flags where the camera code can read them
+setInterval(() => {
+  try {
+    const s = JSON.parse(localStorage.getItem('dust-settings-v2') || '{}') || {};
+    window.DUST_INVERT = { x: !!s.invertX, y: !!s.invertY };
+  } catch (e) { }
+}, 800);
 const PROFILE_KEY = 'dust-profile';
 const readProfile = () => {
   try { return Object.assign({ name: 'MAHMOUD', kills: 0, deaths: 0, best: 0 }, JSON.parse(localStorage.getItem(PROFILE_KEY) || '{}')); }

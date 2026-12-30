@@ -408,8 +408,14 @@ export function initTouchControls(mv, wp, app) {
         const dPitch = (lookChase.tPitch - lookChase.cPitch) * k;
         lookChase.cYaw += dYaw;
         lookChase.cPitch += dPitch;
-        if (Math.abs(dYaw) > 1e-6) mv.yaw += dYaw;
-        if (Math.abs(dPitch) > 1e-6) mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - dPitch));
+        // THE SIGN IS A SETTING, NOT A GUESS. Dragging right must turn right: with the
+        // camera rig rotating the player by +yaw about Y, a positive yaw is a LEFT turn, so
+        // a rightward drag subtracts. ?invertX in the settings flips it for anyone who wants
+        // it the other way, which is what every shooter ships.
+        const inv = window.DUST_INVERT || {};
+        const sgnX = inv.x ? 1 : -1, sgnY = inv.y ? 1 : -1;
+        if (Math.abs(dYaw) > 1e-6) mv.yaw += sgnX * dYaw;
+        if (Math.abs(dPitch) > 1e-6) mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - sgnY * dPitch));
         const left = Math.abs(lookChase.tYaw - lookChase.cYaw) + Math.abs(lookChase.tPitch - lookChase.cPitch);
         if (left > 1e-4) lookChase.raf = requestAnimationFrame(chaseTick);
         else { lookChase.on = false; lookChase.tYaw = lookChase.cYaw; lookChase.tPitch = lookChase.cPitch; }
@@ -464,8 +470,10 @@ export function initTouchControls(mv, wp, app) {
         lookChase.tPitch += nowPitch;
         lookChase.cYaw += nowMove * 0.5;
         lookChase.cPitch += nowPitch * 0.5;
-        mv.yaw += nowMove * 0.5;
-        mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - nowPitch * 0.5));
+        const inv2 = window.DUST_INVERT || {};
+        const sgnX2 = inv2.x ? 1 : -1, sgnY2 = inv2.y ? 1 : -1;
+        mv.yaw += sgnX2 * nowMove * 0.5;
+        mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - sgnY2 * nowPitch * 0.5));
         if (!lookChase.on) {
             lookChase.on = true;
             lookChase.last = performance.now();
