@@ -98,13 +98,13 @@ export class Retargeter {
         this.state = null;
         // REST POSE, captured once, before anything animates either rig. The correction is
         // targetRest * inverse(sourceRest) applied to every animated rotation.
-        // WORLD-SPACE REST ROTATIONS, not local ones. Copying local rotations assumes both
-        // rigs orient their bones the same way inside each bone's own frame, and they do not:
-        // this soldier's arms are bound in an A-pose and the clip rig's in a T-pose, so the
-        // legs landed within 2 cm of the clip and the hands came out 36 cm high and 25 cm
-        // forward. The copy pass works in world space instead - the same rotation the clip
-        // applies in the world is applied to the soldier's bone - which is independent of how
-        // either rig stores its local axes.
+        // LOCAL ROTATIONS, CORRECTED BY THE REST POSE. Measured on the served build with the
+        // check page: with this form the feet land within 2 cm of the clip's own feet, so the
+        // leg chains are right. The arms are not - the hands come out about 36 cm high and
+        // 25 cm forward - because this soldier's arms are bound in an A-pose and the clip
+        // rig's in a T-pose, and a per-bone local correction cannot absorb that. A world-space
+        // delta was tried and made every chain worse, so it is not the answer either. The
+        // remaining fix is a per-bone axis alignment for the arm chain specifically.
         this.rest = new Map();
         const srcBones = indexByName(sourceRoot);
         for (const [src, dst] of this.res.pairs) {
@@ -112,8 +112,8 @@ export class Retargeter {
             if (!sb || !dst) continue;
             this.rest.set(src, {
                 dst,
-                srcRestWorld: sb.getRotation().clone(),
-                dstRestWorld: dst.getRotation().clone()
+                srcRest: sb.getLocalRotation().clone(),
+                dstRest: dst.getLocalRotation().clone()
             });
         }
         this._q = new pc.Quat();
@@ -144,19 +144,11 @@ export class Retargeter {
             const sb = srcBones[src];
             const dst = rec.dst;
             if (!sb || !dst) continue;
-            // delta = srcWorldNow * inverse(srcWorldRest): the rotation the clip has applied
-            // to this bone since the bind pose, in world space.
-            this._i.copy(rec.srcRestWorld).invert();
-            this._q.copy(sb.getRotation()).mul(this._i);
-            // dstWorld = delta * dstRestWorld
-            const dstWorld = this._p.copy(this._q).mul(rec.dstRestWorld);
-            // back into the soldier's parent frame, because setLocalRotation is what writes
-            const parent = dst.parent;
-            if (parent) {
-                this._i.copy(parent.getRotation()).invert();
-                dstWorld.mul(this._i);
-            }
-            dst.setLocalRotation(dstWorld);
+            // q_dst = dstRest * inverse(srcRest) * q_src: the clip's rotation expressed
+            // relative to the source bone's rest, then applied on top of the target's rest.
+            this._i.copy(rec.srcRest).invert();
+            this._q.copy(rec.dstRest).mul(this._i).mul(sb.getLocalRotation());
+            dst.setLocalRotation(this._q);
         }
     }
 
