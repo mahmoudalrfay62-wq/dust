@@ -129,9 +129,18 @@ export class Rooms {
                     try { registerRoom(this.room, this.peerName, 1); } catch (e) { }   // re-arm the beat
                     this._set('connecting', 'room ' + this.room + ' is open again');
                 }).catch((e) => {
-                    plog('reopen-fail', { try: attempt, why: String((e && e.message) || e || '') });
-                    // the watchdog schedules the next try with backoff; nothing here loops
+                    const why = String((e && e.message) || e || '');
+                    plog('reopen-fail', { try: attempt, why });
                     this._reopening = false;
+                    // `unavailable-id` MEANS THE BROKER STILL HOLDS THE OLD SESSION. It clears on
+                    // its own after roughly a minute, so it is not a failure: it costs no try and
+                    // the next attempt waits for the broker's own release window.
+                    if (why === 'unavailable-id') {
+                        this._reopenTries = Math.max(0, (this._reopenTries || 1) - 1);
+                        this._nextTry = Date.now() + 60000;
+                        this._nudges = 0;
+                        plog('id-held', { retryInMs: 60000 });
+                    }
                 });
             } catch (e) { this._reopening = false; }
         };
@@ -238,6 +247,7 @@ export class Rooms {
             this._reopenTries = 0;
             this._nextTry = 0;
             this._wantRebuild = false;
+            this._nudges = 0;
             if (this._announcedDown) { this._announcedDown = false; this._set('connecting', 'room ' + this.room + ' is open - send those six digits to your friend'); }
             return;
         }
@@ -251,6 +261,20 @@ export class Rooms {
                 plog('gave-up', { tries });
                 this._set('connecting', 'could not open a room - press CREATE ROOM to try again');
             }
+            return;
+        }
+        // RECONNECT THE PEER WE HAVE BEFORE BUILDING A NEW ONE. A rebuild asks the broker for the
+        // same id and gets `unavailable-id`, because the broker still holds the session that just
+        // died - every retry was doomed before it started. `peer.reconnect()` keeps the same peer
+        // object, so the id is never released and never contested. Only a peer that is destroyed,
+        // or one that has refused to reconnect repeatedly, is rebuilt.
+        if (p && !p.destroyed && (p.disconnected || p.open === false) && (this._nudges || 0) < 3) {
+            this._nudges = (this._nudges || 0) + 1;
+            plog('reconnect-same', { n: this._nudges, open: !!p.open, disc: !!p.disconnected });
+            try { p.reconnect(); } catch (e) { plog('reconnect-threw', { why: String((e && e.message) || e) }); }
+            this._peerBorn = now;             // give it the grace period to come back
+            this._nextTry = now + 4000;
+            this._set('connecting', 'room ' + this.room + ' is open - send those six digits to your friend');
             return;
         }
         const wait = Math.min(BACKOFF_CAP, REBUILD_GAP * Math.pow(2, tries));

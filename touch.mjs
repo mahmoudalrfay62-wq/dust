@@ -326,10 +326,31 @@ export function initTouchControls(mv, wp, app) {
         place(grenade, nadeS, colC, bpad + reloadS + GAP);
         // the tank button sits above the grenade in the same column, still inside the chain
         place(tankBtn, nadeS, colC, bpad + reloadS + nadeS + GAP * 2);
-        try {
-            const gm = window.DUST && window.DUST.game;
-            tankBtn.style.display = (gm && gm.mode === 'war') ? '' : 'none';
-        } catch (e) { tankBtn.style.display = 'none'; }
+        // THE DISC APPEARS WHEN THERE IS A TANK WITHIN REACH. It used to be shown for the whole
+        // of WAR mode, so it was either always there (doing nothing most of the time) or - if the
+        // mode flag was not what we thought - never there at all, and he had no way in. It is
+        // also refreshed by a timer below, because walking up to a tank is not a layout event.
+        const paintTankBtn = () => {
+            try {
+                const gm = window.DUST && window.DUST.game;
+                const inWar = !!(gm && gm.mode === 'war');
+                const near = !!(gm && gm.canMountTank && gm.canMountTank());
+                // 'flex', NOT '': clearing the inline value falls back to the disc stylesheet,
+                // which is what kept this button invisible on the phone while the mount code
+                // underneath worked perfectly.
+                tankBtn.style.display = (inWar && near) ? 'flex' : 'none';
+            } catch (e) { tankBtn.style.display = 'none'; }
+        };
+        paintTankBtn();
+        if (!window.__dustTankPaint) {
+            window.__dustTankPaint = setInterval(() => {
+                try { const gm = window.DUST && window.DUST.game; if (!gm) return;
+                    const near = !!(gm.canMountTank && gm.canMountTank());
+                    const show = (gm.mode === 'war' && near) ? 'flex' : 'none';
+                    if (tankBtn.style.display !== show) tankBtn.style.display = show;
+                } catch (e) { }
+            }, 300);
+        }
         // the arrows, when he switches them on: two narrow vertical strips at the far
         // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
         // against the edge points right; the one inside it points left. Nothing about
@@ -781,7 +802,13 @@ export function initTouchControls(mv, wp, app) {
         el.addEventListener('pointercancel', (e) => { if (e.pointerType !== 'touch' && e.pointerId === pid) up(); });
     };
 
-    bindButton(fire, () => wp.setFiring(true), () => wp.setFiring(false));
+    // WHILE HE IS IN A TANK, FIRE IS THE MAIN GUN. Same thumb, same disc: mounted fires a shell,
+    // on foot fires the rifle. Before this the tank had a rifle in it and no cannon at all.
+    bindButton(fire, () => {
+        const g = window.DUST && window.DUST.game;
+        if (g && g._tankMounted) { try { g.fireTankShell(); } catch (e) { } return; }
+        wp.setFiring(true);
+    }, () => wp.setFiring(false));
     bindButton(aim, () => { mv.ads = true; }, () => { mv.ads = false; });
     // JUMP is a tap and nothing else: a held jump is how he bunny-hops, and it must
     // never throw something he did not ask for
