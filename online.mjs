@@ -1,5 +1,5 @@
 import { Net } from './net.mjs?v519';
-import { Rooms } from './rooms.mjs?v534';
+import { Rooms, listRooms, registerRoom, dropRoom } from './rooms.mjs?v535';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -59,6 +59,7 @@ export function initOnline(game) {
       </div>
       <div class="body" style="display:flex;flex-direction:column;gap:8px">
         <!-- ONE SCREEN, THREE THINGS: make a room, join a room, start. Nothing else on the door. -->
+        <div id="on-list" style="display:flex;flex-direction:column;gap:4px;max-height:96px;overflow-y:auto"></div>
         <button class="btn primary" id="on-create" style="min-height:44px">CREATE ROOM</button>
         <div id="on-created" style="display:none;text-align:center">
           <div id="on-digits" style="font:700 40px/1.05 ui-monospace,monospace;letter-spacing:.14em;color:#ffb066">------</div>
@@ -200,6 +201,7 @@ export function initOnline(game) {
         rooms._name = (($('on-host-name') && $('on-host-name').value) || 'player 1');
         try {
             await rooms.hostRoom(digits, rooms._name);
+            try { registerRoom(digits, rooms._name, 1); } catch (e) { }   // it shows up in everyone's list
             setState('room ' + digits + ' is open — send those six digits to your friend', 'ok');
             const w = $('on-wait'); if (w) w.style.display = '';
         } catch (err) {
@@ -230,6 +232,37 @@ export function initOnline(game) {
         try { if (t.send) t.send({ t: 'start' }); } catch (e) { }
         startBoth();
     });
+    // THE LIVE ROOM LIST. Polls the registry every 3 s while the door is open and renders each
+    // open DUST room as a row you can tap to join - no typing at all.
+    let panelOpen = false;
+    let listBusy = false;
+    const paintList = (rooms) => {
+        const box = $('on-list'); if (!box) return;
+        if (rooms === null) { box.innerHTML = '<div class="hint">room list not available - type the digits below</div>'; return; }
+        if (!rooms.length) { box.innerHTML = '<div class="hint">no open rooms yet - make one below</div>'; return; }
+        box.innerHTML = rooms.map((r) => '<button class="btn" data-join="' + r.code + '" style="display:flex;justify-content:space-between;min-height:40px">'
+            + '<span style="font:700 18px ui-monospace,monospace;letter-spacing:.14em">' + r.code + '</span>'
+            + '<span style="opacity:.8">' + r.players + ' in · JOIN</span></button>').join('');
+        Array.from(box.querySelectorAll('[data-join]')).forEach((b) => {
+            const go = async (e) => {
+                if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
+                const code = b.getAttribute('data-join');
+                const f = $('on-room'); if (f) f.value = code;
+                const jb = $('on-join-room'); if (jb) jb.click();
+            };
+            b.addEventListener('click', go);
+            b.addEventListener('touchend', go, { passive: false });
+        });
+    };
+    const pollList = async () => {
+        if (listBusy || !panelOpen) return;
+        listBusy = true;
+        try { paintList(await listRooms()); } catch (e) { paintList(null); }
+        listBusy = false;
+    };
+    setInterval(() => { if (panelOpen) pollList(); }, 3000);
+    pollList();
+
     tap($('on-old-host'), () => { showOld(true); });
     tap($('on-old-join'), () => { showOld(true); });
 
@@ -341,7 +374,6 @@ export function initOnline(game) {
     // that, the panel now holds its own state and repairs it: while the door is open it re-asserts
     // itself, and if the broker dropped the room it re-registers the SAME six digits instead of
     // silently going back to "not connected" while he is reading them out.
-    let panelOpen = false;
     setInterval(() => {
         if (!panelOpen) return;
         try { if (el.style.display === 'none') el.style.display = 'flex'; } catch (e) { }
@@ -351,7 +383,9 @@ export function initOnline(game) {
         }
         paintReady();
     }, 4000);
-    const close = () => { panelOpen = false; el.style.display = 'none'; if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
+    const close = () => {
+        panelOpen = false; el.style.display = 'none';
+        try { if (rooms.role === 'host' && rooms.state !== 'connected') dropRoom(rooms.room); } catch (e) { } if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
     tap($('on-close'), close);
     // the one in the head, which is the only one reachable without scrolling on a phone
     tap($('on-close-top'), close);

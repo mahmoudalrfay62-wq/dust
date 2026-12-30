@@ -135,3 +135,60 @@ export class Rooms {
         this._set('idle');
     }
 }
+
+// ---------------------------------------------------------------- the room registry
+// LIFTED FROM THE HIDE-AND-SEEK GAME, which already had a room system that works: a Cloudflare
+// Worker that lists open rooms, registers one, beats it every 5 s and drops a room after 30 s of
+// silence. That is the thing DUST was missing - with it a player does not type anything at all:
+// he opens ONLINE, sees his friend's room in the list and taps it.
+const REG_BASE = 'https://ghomayda-rooms.mahmoudalrfay62.workers.dev';
+// rooms from both games live in one list, so DUST tags its own and only shows its own
+const REG_TAG = 'DUST·';
+
+async function regCall(path, opts) {
+    const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { } }, 6000) : 0;
+    try {
+        const o = opts || { method: 'GET' };
+        if (ctl) o.signal = ctl.signal;
+        const r = await fetch(REG_BASE + path, o);
+        if (timer) clearTimeout(timer);
+        if (!r.ok) return null;                 // 429/500 is "unavailable", never "empty"
+        const j = await r.json();
+        if (!j || j.ok === false) return null;
+        return j;
+    } catch (e) { if (timer) clearTimeout(timer); return null; }
+}
+
+export async function listRooms() {
+    const j = await regCall('/api/rooms', { method: 'GET' });
+    if (!j || !Array.isArray(j.rooms)) return null;       // null = could not reach the registry
+    return j.rooms.filter((g) => String(g.name || '').indexOf(REG_TAG) === 0)
+        .map((g) => ({ code: String(g.code || '').replace(/\D/g, '').slice(0, 6), players: Math.max(1, Math.min(99, parseInt(g.players, 10) || 1)) }))
+        .filter((g) => g.code.length === 6);
+}
+
+export function registerRoom(code, name, players) {
+    const body = JSON.stringify({ code: String(code), name: REG_TAG + (name || 'player'), players: players || 1 });
+    const post = (path, keepalive) => regCall(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body, keepalive: !!keepalive });
+    post('/api/rooms');
+    // the registry drops a room after 30 s of silence, so a heartbeat that stops takes the room
+    // off the list while the host is still sitting there - it beats every 5 s and re-registers
+    // if a beat comes back empty
+    if (Rooms._beatT) clearInterval(Rooms._beatT);
+    Rooms._beatCode = String(code);
+    Rooms._beatT = setInterval(async () => {
+        if (!Rooms._beatCode) return;
+        const ok = await post('/api/rooms');
+        if (ok === null) { /* a failed beat: register again rather than let the room lapse */ }
+    }, 5000);
+    return Rooms._beatT;
+}
+
+export function dropRoom(code) {
+    if (Rooms._beatT) { clearInterval(Rooms._beatT); Rooms._beatT = 0; }
+    const c = String(code || Rooms._beatCode || '');
+    Rooms._beatCode = null;
+    if (!c) return;
+    regCall('/api/rooms/leave', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: c }), keepalive: true });
+}
