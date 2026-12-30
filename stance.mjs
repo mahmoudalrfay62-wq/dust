@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v478';
+import { solveTwoBoneIK } from './arm-ik.mjs?v479';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -53,44 +53,16 @@ export function fitSlideLegs(pb, blend, forward) {
     const f = forward || new Vec3(0, 0, -1);
     const fl = Math.hypot(f.x, f.z) || 1;
     const ux = f.x / fl, uz = f.z / fl;
-    const gy = hp.y - SLIDE_DROP * blend;                 // the sliding hips
+    // THE FEET GO ON THE DECK, NOT AT THE HIPS. The first attempt put both targets at the SAME
+    // height as the sunk hips, so the lead foot floated 0.19 m in the air (measured on the page:
+    // hips 0.34, lead foot 0.32). A slide is a body low over the ground with the lead leg thrown
+    // out in front and the trailing leg folded under it - the feet belong on the surface.
     hips.setPosition(hp.x, hp.y - SLIDE_DROP * blend, hp.z);
-    // lead foot 0.62 m forward on the deck, trailing foot tucked 0.18 m forward
-    const lead = new Vec3(hp.x + ux * 0.62, gy - 0.02, hp.z + uz * 0.62);
-    const trail = new Vec3(hp.x + ux * 0.18, gy - 0.02, hp.z + uz * 0.18);
+    const deck = 0.02;                                    // the page's ground plane is y=0
+    const lead = new Vec3(hp.x + ux * 0.72, deck, hp.z + uz * 0.72);
+    const trail = new Vec3(hp.x + ux * 0.10, deck, hp.z + uz * 0.10);
     solveTwoBoneIK(pb['B-thigh.L'], pb['B-shin.L'], L, lead, null, new Vec3(0, -1, 0));
     solveTwoBoneIK(pb['B-thigh.R'], pb['B-shin.R'], R, trail, null, new Vec3(0, -1, 0));
-}
-
-/**
- * THE WEAPON'S FORWARD IN PRONE IS THE OTHER WAY. Measured on the served v476, prone forced: the
- * rifle's own +Z axis (the barrel, dot +0.99 with his toes when he stands) reads dot -0.90 against
- * the hips-to-head direction, i.e. the barrel points at his FEET. The prone clip lays him head-first
- * along +Z while the player entity still faces -Z, so the carry basis has to be turned round for
- * this stance. The page calls this too, so a still from the page stays evidence about the game.
- */
-export function proneForward(f) {
-    return new Vec3(-(f ? f.x : 0), 0, -(f ? f.z : -1));
-}
-
-/**
- * LIFT THE PRONE HEAD. On v474 his neck and helmet droop below the shoulder line, face down: a
- * prone SHOOTER looks down his sights, so the head comes up level with the ground rather than
- * hanging under the chest. The head bone's own world up is rotated onto world up, which fixes the
- * droop by however much it is instead of by a guessed angle.
- */
-export function liftProneHead(pb) {
-    const head = pb && pb['B-head'];
-    if (!head) return;
-    const m = head.getWorldTransform().data;
-    const up = new Vec3(m[4], m[5], m[6]);
-    const ul = up.length();
-    if (ul < 1e-4) return;
-    up.mulScalar(1 / ul);
-    const q = new Quat();
-    q.setFromDirections(up, new Vec3(0, 1, 0));
-    q.mul(head.getRotation().clone());
-    head.setRotation(q);
 }
 
 /**
