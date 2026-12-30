@@ -57,9 +57,15 @@ export class ClipSet {
         if (list.length !== CLIP_NAMES.length) {
             console.warn('anim set: expected', CLIP_NAMES.length, 'clips, got', list.length);
         }
-        list.forEach((t, i) => {
-            const name = CLIP_NAMES[i] || t.name;
-            this.tracks[name] = t;
+        // A CONTAINER'S animations ARE ASSETS, NOT TRACKS. Each entry is an asset whose
+        // .resource is the AnimTrack; handing the asset straight to AnimClip made the
+        // evaluator read _inputs off an object that does not have one, which is the
+        // "cannot read properties of undefined (reading 'length')" that killed the first
+        // three attempts at this. The track is taken out of the asset here, once.
+        list.forEach((entry, i) => {
+            const track = (entry && entry.resource) ? entry.resource : entry;
+            const name = CLIP_NAMES[i] || (track && track.name) || ('clip' + i);
+            this.tracks[name] = track;
         });
         this.names = Object.keys(this.tracks);
     }
