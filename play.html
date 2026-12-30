@@ -44,7 +44,7 @@
   #rotate {
     position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px; text-align: center;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v536') center/cover no-repeat;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v537') center/cover no-repeat;
     color: #e7eef7; font: 600 13px ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
   }
   #rotate::before { content: ''; position: absolute; inset: 0; background: rgba(6,9,13,.74); }
@@ -65,7 +65,7 @@
     position: fixed; inset: 0; display: flex; align-items: stretch;
     /* 115, not 100: the pause card is 110 so that it clears the HUD, and at 100 the
        front end drew UNDER it. The main screen has to win over a pause card, always. */
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v536') center/cover no-repeat; color: #e7eef7;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v537') center/cover no-repeat; color: #e7eef7;
     /* ABOVE THE STAGE AND ITS TOUCH LAYER, ALWAYS. At 115 the menu sat below the touch
        layer's full-screen surface once the stage became a stacking context (a transform
        makes one), so every menu item except PLAY hit-tested to the surface and did nothing. */
@@ -97,7 +97,7 @@
     color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
     border: 1px solid rgba(200,216,232,.16);
     background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
-                url('./assets/ui/menu-metal.jpg?v536') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v537') center/cover no-repeat;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
     position: relative; overflow: hidden;
     -webkit-tap-highlight-color: transparent; user-select: none;
@@ -106,7 +106,7 @@
   #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
     color: #fff; border-color: rgba(255,138,61,.75);
     background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
-                url('./assets/ui/menu-metal.jpg?v536') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v537') center/cover no-repeat;
   }
   #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
   #boot .item.primary {
@@ -159,7 +159,7 @@
   #boot .item .val { float: right; color: #ffb37a; letter-spacing: .12em; }
   #boot .item .soon { float: right; font-size: 9px; letter-spacing: .16em; color: #7d8fa0; }
   #boot .item[aria-disabled="true"] { opacity: .55; cursor: default; }
-  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v536') center/cover no-repeat; }
+  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v537') center/cover no-repeat; }
   #boot .item[aria-disabled="true"]:hover::before { background: transparent; }
   @media (min-aspect-ratio: 1/1) and (max-height: 460px) {
     #boot .body { gap: 12px; }
@@ -375,17 +375,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v536"
+    "dust-touch": "./touch.mjs?v537"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v536';
-import { initOnline } from './online.mjs?v536';
+import { initSettings } from './settings.mjs?v537';
+import { initOnline } from './online.mjs?v537';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v536';
-import { PlayerMovement } from './player-movement.mjs?v536';
-import { Weapon } from './gun.mjs?v536';
+import { Game } from './core.mjs?v537';
+import { PlayerMovement } from './player-movement.mjs?v537';
+import { Weapon } from './gun.mjs?v537';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -560,7 +560,11 @@ const wantPortrait = isPortraitView;
 // turn gate instead, which is what every phone shooter does and is honest about what the
 // layout supports. The rotation is still there for a WebView that reports portrait while it
 // is physically landscape: ?rotate=1 turns it back on for that case.
-const rotateOn = /[?&]rotate=1/.test(location.search);
+// THE WHOLE GAME IS LANDSCAPE, like a native mobile game: it takes the screen itself instead of
+// asking him to turn it. The CSS rotation stays as the fallback for a browser that refuses the
+// lock - the layout is then rendered a quarter turn inside a portrait viewport, which fills the
+// screen and stays playable, and the touch layer already converts its coordinates for it.
+const rotateOn = !/[?&]rotate=0/.test(location.search);
 const applyOrientation = () => {
   const portrait = isPortraitView();
   const turn = portrait && rotateOn;
@@ -568,8 +572,8 @@ const applyOrientation = () => {
   // was told to rotate before he could do anything - the menu, ONLINE and every panel lay out
   // fine in portrait, so they now work there. Only a running match needs landscape, and the gate
   // appears then, not on arrival.
-  const inMatch = !!(window.DUST && window.DUST.game && window.DUST.game._matchStarted);
-  const gate = portrait && !rotateOn && inMatch;
+  // NO GATE, EVER: he asked for the game to flip itself, not to be told to flip the phone.
+  const gate = false;
   const wasTurned = document.body.classList.contains('dust-rotated');
   // nothing changed: do nothing at all, so this can be called as often as we like
   if (turn === wasTurned && gate === document.body.classList.contains('dust-portrait')) return;
@@ -606,6 +610,31 @@ const syncOrientation = () => {
 // the class stayed one state behind. This is idempotent and returns immediately when
 // nothing changed, so it costs two classList reads twice a second.
 setInterval(() => { if (!orientT) applyOrientation(); }, 500);
+
+// TAKE THE SCREEN, THE WAY A MOBILE GAME DOES. `screen.orientation.lock` needs fullscreen and a
+// gesture, so this runs on the first touch and keeps retrying on later taps until it sticks; if
+// the browser refuses both, the CSS rotation above already has it covered.
+(() => {
+  let tries = 0;
+  const lock = async () => {
+    try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) { }
+    try {
+      const el = document.documentElement;
+      const fs = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fs) {
+        const req = el.requestFullscreen || el.webkitRequestFullscreen;
+        if (req) await req.call(el);
+      }
+    } catch (e) { }
+    try { applyOrientation(); } catch (e) { }
+    window.DUST_ORIENT_LOCK = { tries: ++tries, type: (screen.orientation && screen.orientation.type) || 'unknown', full: !!(document.fullscreenElement || document.webkitFullscreenElement) };
+  };
+  const once = () => { lock(); };
+  document.addEventListener('touchstart', once, { passive: true, once: false });
+  document.addEventListener('pointerdown', once, { passive: true, once: false });
+  window.addEventListener('orientationchange', () => setTimeout(lock, 300));
+  setTimeout(lock, 600);      // harmless attempt at load; the gesture ones are what count
+})();
 window.addEventListener('resize', syncOrientation);
 window.addEventListener('orientationchange', () => setTimeout(syncOrientation, 220));
 if (window.visualViewport) window.visualViewport.addEventListener('resize', syncOrientation);
