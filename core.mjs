@@ -1,4 +1,4 @@
-import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
+import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, ShaderMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs';
 import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
 import { isTouchDevice, initTouchControls } from 'dust-touch';
@@ -246,6 +246,9 @@ export class Game extends Script {
         this.app.root.addChild(this.world);
 
         this.buildLights();
+        // THE BLAST'S PHOTOGRAPHS ARE FETCHED AT BOOT, not on the first grenade: the loader is
+        // asynchronous, so a blast fired before the images arrive would draw nothing at all.
+        try { this._blastTextures(); } catch (e) { }
         if (!this.usingMap) this.buildBlockout();
         this.buildTargets();
         this.buildPlayer();
@@ -4816,60 +4819,74 @@ export class Game extends Script {
         return this._smokeM;
     }
 
+
+    // The blast's photographs, loaded once and kept. Five fire puffs, four smoke puffs and a
+    // flash, all CC0 (Kenney and Fupi, see CREDITS.md), 512x512 with a real alpha channel.
+    _blastTextures() {
+        if (this._blastTex) return this._blastTex;
+        const out = { fireball: [], smoke: [], flash: null };
+        this._blastTex = out;
+        const dev = this.app.graphicsDevice;
+        const load = (url, slot) => {
+            const img = new Image();
+            img.onload = () => {
+                const t = new Texture(dev, { width: img.width, height: img.height, format: PIXELFORMAT_RGBA8, mipmaps: true, minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR, addressU: ADDRESS_REPEAT, addressV: ADDRESS_REPEAT, name: 'blast' });
+                t.setSource(img);
+                if (slot === 'flash') out.flash = t;
+                else if (slot.indexOf('fireball') === 0) out.fireball[parseInt(slot.slice(8), 10) - 1] = t;
+                else out[slot].push(t);
+            };
+            img.onerror = () => { console.warn('blast texture failed', url); };
+            img.src = url;
+        };
+        for (let i = 1; i <= 8; i++) load('./assets/fx/fireball-0' + i + '.png', 'fireball' + i);
+        for (let i = 1; i <= 4; i++) load('./assets/fx/smoke-0' + i + '.png', 'smoke');
+        load('./assets/fx/flash-01.png', 'flash');
+        return out;
+    }
+
+    // One camera-facing quad with its own material, so each puff can carry its own tint and
+    // opacity. The shader is the one the hit puffs already use: a StandardMaterial here does
+    // not sample its map at all.
+    _blastQuad(tex, additive, tint) {
+        try {
+            if (!this._blastMesh) {
+                this._blastMesh = createMesh(this.app.graphicsDevice,
+                    [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0],
+                    { uvs: [0, 1, 1, 1, 1, 0, 0, 0], indices: [0, 1, 2, 0, 2, 3], normals: [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1] });
+            }
+            const m = new ShaderMaterial({
+                uniqueName: additive ? 'BlastAdd' : 'BlastNorm',
+                vertexGLSL: 'attribute vec3 aPosition;attribute vec2 aUv0;uniform mat4 matrix_model;uniform mat4 matrix_viewProjection;varying vec2 vUv;void main(void){vUv=aUv0;gl_Position=matrix_viewProjection*matrix_model*vec4(aPosition,1.0);}',
+                fragmentGLSL: additive
+                    ? 'varying vec2 vUv;uniform sampler2D uMap;uniform vec4 uColor;void main(void){vec4 c=texture2D(uMap,vUv);float a=c.a*uColor.a;if(a<0.02)discard;gl_FragColor=vec4(c.rgb*uColor.rgb*a,1.0);}'
+                    : 'varying vec2 vUv;uniform sampler2D uMap;uniform vec4 uColor;void main(void){vec4 c=texture2D(uMap,vUv);float a=c.a*uColor.a;if(a<0.02)discard;gl_FragColor=vec4(c.rgb*uColor.rgb,a);}',
+                attributes: { aPosition: SEMANTIC_POSITION, aUv0: SEMANTIC_TEXCOORD0 }
+            });
+            m.blendType = additive ? BLEND_ADDITIVE : BLEND_NORMAL;
+            m.depthWrite = false;
+            m.depthTest = true;
+            m.cull = CULLFACE_NONE;
+            m.setParameter('uMap', tex);
+            m.setParameter('uColor', [tint.r, tint.g, tint.b, 1]);
+            m.update();
+            const e = new Entity('BlastPuff');
+            e.addComponent('render', { meshInstances: [new MeshInstance(this._blastMesh, m)], castShadows: false, receiveShadows: false });
+            e._mat = m; e._col = tint;
+            this.world.addChild(e);
+            return e;
+        } catch (err) { console.warn('blast quad failed', err && err.message); return null; }
+    }
+
     explode(x, y, z, ent) {
         const R = 6.5, MAX = 120;
-        // A REAL EXPLOSION, BUILT HERE, NOT FETCHED. He said the bomb was just a circle: it was
-        // one sphere that swelled and vanished. This is five things at once - a fire core that
-        // flashes and collapses, an expanding smoke shell that rolls out and fades, a ring of
-        // embers, a light flash, and a shove on the camera. Every piece is a primitive or a
-        // particle this build already makes, so there is nothing to licence.
-        const fireMat = this._fireMat();
-        // 1. the fire core: fast, bright, gone in a quarter of a second
-        // FOUR LOBES, NOT ONE BALL. A single sphere is a perfect circle at its peak whatever
-        // the texture, which is what he saw. These are four fire lobes on different axes,
-        // growing at different rates and sitting off-centre from each other, so the outline is
-        // never round, plus a handful of dark fragments inside it for structure.
-        const lobes = [];
-        const LOBE_DIRS = [[1, 0.35, 0.2], [-0.7, 0.8, 0.4], [0.15, -0.55, 0.85], [-0.45, 0.1, -0.9]];
-        for (let i = 0; i < LOBE_DIRS.length; i++) {
-            const d = LOBE_DIRS[i];
-            const len = Math.hypot(d[0], d[1], d[2]) || 1;
-            const e = new Entity('BlastLobe' + i);
-            e.addComponent('render', { type: 'sphere', material: fireMat, castShadows: false });
-            e.setPosition(x + (d[0] / len) * 0.6, y + (d[1] / len) * 0.45, z + (d[2] / len) * 0.6);
-            e.setLocalScale(0.4, 0.4, 0.4);
-            try { e.render.meshInstances.forEach((mi) => { mi.drawOrder = 1; }); } catch (err) { }
-            this.world.addChild(e);
-            lobes.push({ e, dir: [d[0] / len, d[1] / len, d[2] / len], rate: 0.75 + i * 0.16, size: 0.55 + i * 0.10 });
-        }
-        // the dark fragments: sharp, small, inside the fire, so it is not one flat fill
-        const shardMat = this._smokeMat();
-        const shards = [];
-        for (let i = 0; i < 5; i++) {
-            const a = Math.random() * Math.PI * 2, el = (Math.random() - 0.5) * 1.2;
-            const e = new Entity('BlastShard' + i);
-            e.addComponent('render', { type: 'box', material: shardMat, castShadows: false, receiveShadows: false });
-            e.setPosition(x + Math.cos(a) * 0.7, y + el * 0.6, z + Math.sin(a) * 0.7);
-            e.setLocalScale(0.5, 0.35, 0.6);
-            e.setLocalEulerAngles(Math.random() * 90, Math.random() * 90, Math.random() * 90);
-            this.world.addChild(e);
-            shards.push({ e, dir: [Math.cos(a), el, Math.sin(a)], spin: 60 + Math.random() * 180 });
-        }
-        // 2. the smoke shell: a dozen lumps that roll outward and fade
-        const smokeMat = this._smokeMat();
-        const puffs = [];
-        for (let i = 0; i < 9; i++) {
-            const a = (i / 9) * Math.PI * 2 + Math.random() * 0.4;
-            const el = 0.15 + Math.random() * 0.75;
-            const dir = new Vec3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el));
-            const p = new Entity('BlastSmoke' + i);
-            p.addComponent('render', { type: 'sphere', material: smokeMat, castShadows: false, receiveShadows: false });
-            p.setPosition(x, y, z);
-            p.setLocalScale(0.35, 0.35, 0.35);
-            this.world.addChild(p);
-            puffs.push({ e: p, dir, speed: 2.2 + Math.random() * 3.4, size: 0.9 + Math.random() * 1.6, spin: (Math.random() - 0.5) * 40 });
-        }
-        // 3. the light flash: a real point light, so the ground and the walls light up
+        // A REAL EXPLOSION, MADE OF PHOTOGRAPHS. He rejected shapes twice, so there are no
+        // primitives left in this blast: it is photographic fire and smoke puffs drawn as
+        // camera-facing quads, the same shader-driven quad this build already uses for its
+        // hit puffs (a StandardMaterial never samples its map here, which is why earlier
+        // sprites came out as flat rectangles). Fire is additive and dies in a third of a
+        // second; smoke is alpha, rolls up and out for two seconds behind it.
+        const tex = this._blastTextures();
         let flash = null;
         try {
             flash = new Entity('BlastLight');
@@ -4877,55 +4894,87 @@ export class Game extends Script {
             flash.setPosition(x, y + 0.6, z);
             this.world.addChild(flash);
         } catch (e) { flash = null; }
-        // 4. the shove: his own camera takes a kick if he is close enough to feel it
+        // the shove: his own camera takes a kick if he is close enough to feel it
         try {
             const cam = this.camera ? this.camera.getPosition() : null;
             if (cam && this.mv) {
                 const d = Math.hypot(cam.x - x, cam.y - y, cam.z - z);
-                if (d < 18) { const k2 = (1 - d / 18); this.mv.kick = (this.mv.kick || 0) + 0.05 * k2; this._blastShake = performance.now() + 220 * k2 + 60; this._blastShakeAmp = 0.10 * k2; }
+                if (d < 18) { const k2 = (1 - d / 18); this.mv.kick = (this.mv.kick || 0) + 0.05 * k2; }
             }
         } catch (e) { }
-        // the whole thing steps per frame rather than by the wall clock: a starved frame loop
-        // used to jump straight to the end and the blast never drew at all
-        let k = 0;
-        const grow = () => {
-            k += 0.055;
-            if (k >= 1) {
-                for (const l of lobes) l.e.destroy();
-                for (const sh of shards) sh.e.destroy();
-                for (const p of puffs) p.e.destroy();
-                if (flash) flash.destroy();
-                return;
+        const parts = [];
+        if (tex && tex.fireball.length) {
+            // FIRE: ONE QUAD, EIGHT FRAMES. He rejected the last fire as one flat colour, and
+            // these frames are cut from real footage, so the fire now carries its own range -
+            // deep red, orange, a white-hot core - instead of a tint. Twenty frames a second
+            // over four tenths of a second, additive: the black behind each frame contributes
+            // nothing, so there is no cut-out square and no alpha needed.
+            // THE SEQUENCE HE APPROVED, EXACTLY. Sixteen frames at twenty a second is eight
+            // tenths of a second, and each of the eight photographs is held for two of them
+            // (the last for three) so the fire reads slower than the raw twenty-frame cut.
+            const raw = tex.fireball.filter(Boolean);
+            const ORDER = [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 7];
+            const fr = ORDER.filter((i) => raw[i]).map((i) => raw[i]);
+            const e = this._blastQuad(fr[0], true, new Color(1, 1, 1));
+            if (e) {
+                e.setPosition(x, y + 0.05 + R * 0.2, z);
+                // ON-SCREEN SIZE, not a guessed world size. He approved a fireball about 0.85
+                // of the screen height at close range, so that is what the peak width is: the
+                // height of the view frustum at seven metres, times 0.85, whatever the FOV is.
+                let w = R * 1.1;
+                try {
+                    const fov = this.camera.camera.fov;
+                    w = 0.85 * 2 * 7 * Math.tan((fov * Math.PI) / 360);
+                } catch (err) { }
+                e.setLocalScale(w * 0.35, w * 0.35, w * 0.35);
+                parts.push({ e, flip: fr, s0: w * 0.35, s1: w, life: 0.8, fire: true, frame: -1, idx: 0, bx: x, bz: z, base: y + 0.05 });
             }
-            // the lobes swell at their own rates and are gone by a fifth of the blast, so the
-            // smoke overtakes the fire early instead of both sitting there at once
-            const kf = Math.min(1, k / 0.20);
-            for (const l of lobes) {
-                const cs = 0.4 + kf * R * l.size * l.rate;
-                l.e.setLocalScale(cs, cs * (0.85 + l.rate * 0.2), cs);
-                l.e.setPosition(x + l.dir[0] * kf * 1.6, y + l.dir[1] * kf * 1.1, z + l.dir[2] * kf * 1.6);
-                l.e.enabled = k < 0.24;
+            // SMOKE: twelve billboards just behind the fire, alpha, rolling up and out, dark at
+            // the base and lighter as they climb. They outlive the fire by a second and a half.
+            for (let i = 0; i < 12; i++) {
+                const a = Math.random() * Math.PI * 2, rr = Math.random() * R * 0.34;
+                const px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
+                const t = tex.smoke[(Math.random() * tex.smoke.length) | 0];
+                const e = this._blastQuad(t, false, new Color(0.44, 0.42, 0.39));
+                if (!e) continue;
+                const s0 = R * (0.20 + Math.random() * 0.12), s1 = s0 * (3.6 + Math.random() * 1.6);
+                e.setPosition(px, y + 0.4 + Math.random() * 0.7, pz);
+                parts.push({ e, s0, s1, life: 1.5 + Math.random() * 1.0, t: 0, up: 0.7 + Math.random() * 1.1, roll: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.8, fire: false, dir: [Math.cos(a), Math.sin(a)] });
             }
-            for (const sh of shards) {
-                const p2 = sh.e.getPosition();
-                sh.e.setPosition(p2.x + sh.dir[0] * 0.06, p2.y + sh.dir[1] * 0.06, p2.z + sh.dir[2] * 0.06);
-                sh.e.setLocalEulerAngles(sh.spin * k, sh.spin * k * 0.6, 0);
-                sh.e.enabled = k < 0.34;
-            }
-            // the smoke: out and up, growing, thinning as it goes
-            for (const p of puffs) {
-                const t = k;
+        }
+        const t0 = performance.now();
+        const step = () => {
+            const el = (performance.now() - t0) / 1000;
+            let alive = 0;
+            for (const p of parts) {
+                const k = el / p.life;
+                if (k >= 1) { try { p.e.destroy(); p.e._mat.destroy(); } catch (err) { } p.done = true; continue; }
+                alive++;
+                const s = p.s0 + (p.s1 - p.s0) * Math.min(1, k * (p.flip ? 1 : (p.fire ? 1.6 : 0.85)));
+                if (p.flip) {
+                    const f = Math.min(p.flip.length - 1, Math.floor(el / 0.05));
+                    // twenty a second, so sixteen frames fill the eight tenths of a second
+                    if (f !== p.frame) { p.frame = f; p.idx = f; try { p.e._mat.setParameter('uMap', p.flip[f]); } catch (err) { } }
+                }
+                p.e.setLocalScale(s, s, s);
+                if (p.flip) { p.e.setPosition(p.bx, p.base + s * 0.5, p.bz); continue; }
                 const pos = p.e.getPosition();
-                const step = p.speed * 0.033;
-                p.e.setPosition(pos.x + p.dir.x * step, pos.y + p.dir.y * step * 0.8 + 0.004, pos.z + p.dir.z * step);
-                const s2 = p.size * (0.6 + t * 1.9);
-                p.e.setLocalScale(s2, s2, s2);
-                p.e.setLocalEulerAngles(p.spin * t, p.spin * t * 0.7, 0);
+                const y2 = pos.y + p.up * (1 / 60);
+                let x2 = pos.x, z2 = pos.z;
+                if (p.dir) { const out = (1.4 * (1 / 60)) * (1 - k); x2 += p.dir[0] * out; z2 += p.dir[1] * out; }
+                p.e.setPosition(x2, y2, z2);
+                p.roll += p.spin * (1 / 60);
+                if (this.camera) { p.e.setRotation(this.camera.getRotation()); if (p.flip) p.e.rotateLocal(0, 0, 12 * 57.2958); else p.e.rotateLocal(0, 0, p.roll * 57.2958); }
+                // fire holds full brightness then goes; smoke starts thin, thickens, then thins
+                const op = p.fire ? (1 - k * k) : Math.min(1, k * 5) * (1 - k * k);
+                p.e._mat.setParameter('uColor', [p.e._col.r, p.e._col.g, p.e._col.b, op]);
+                if (!p.fire) { const g = 0.44 + 0.34 * Math.min(1, k * 1.6); p.e._mat.setParameter('uColor', [g, g * 0.96, g * 0.91, op]); }
             }
-            if (flash) flash.light.intensity = Math.max(0, 9 * (1 - k / 0.30));
-            requestAnimationFrame(grow);
+            if (flash) flash.light.intensity = Math.max(0, 9 * (1 - el / 0.33));
+            if (alive > 0) requestAnimationFrame(step);
+            else if (flash) { try { flash.destroy(); } catch (err) { } }
         };
-        requestAnimationFrame(grow);
+        requestAnimationFrame(step);
         try { if (this.wp && this.wp._puff) this.wp._puff('spark', new Vec3(x, y, z), { pool: 26, from: 0.1, to: 0.6, alpha: 0.9, life: 0.5, rise: 3.4 }); } catch (e) { }
         if (ent) setTimeout(() => { try { ent.destroy(); } catch (e) { } }, 60);
         // Line of sight: the grenade's own flight stops on the map, so damage must

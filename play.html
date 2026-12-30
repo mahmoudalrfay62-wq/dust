@@ -400,7 +400,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 347;
+const BUILD = 348;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -740,11 +740,17 @@ const paintProfile = () => {
   _banked.kills = sk; _banked.deaths = sd;
   const kills = (p.kills || 0) + addK;
   const deaths = (p.deaths || 0) + addD;
-  const best = Math.max(p.best || 0, g ? (g.bestScore || g.score || 0) : 0);
+  // A STORED BEST THAT CANNOT BE REAL IS NOT A BEST. The profile showed 1000000 with three
+  // kills behind it, because nothing ever bounded the value. Anything outside the range a
+  // match can actually reach is treated as poisoned and thrown away rather than displayed.
+  const sane = (v) => { const n = Math.floor(Number(v) || 0); return (n >= 0 && n <= 1000) ? n : 0; };
+  const best = Math.max(sane(p.best), sane(g ? (g.bestScore || g.score || 0) : 0));
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = String(v); };
   set('p-kills', kills); set('p-deaths', deaths); set('p-best', best);
   const n = document.getElementById('p-name'); if (n) n.textContent = p.name;
   writeProfile({ name: p.name, kills, deaths, best });
+  // and the clean value goes back to storage, so the fake score does not survive a reload
+  try { if (sane(p.best) !== (p.best || 0)) writeProfile(Object.assign(readProfile(), { best })); } catch (e) { }
 };
 window.DUST_PROFILE = { paint: paintProfile, read: readProfile };
 const mLoadout = document.getElementById('m-loadout');
