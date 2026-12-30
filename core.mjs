@@ -1656,7 +1656,7 @@ export class Game extends Script {
         // with shadows off. A low sun still reads at a 512 map over 25 m, and past that
         // distance the fog has taken over anyway.
         sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.78, 0.60), intensity: 1.95,
-            castShadows: true, shadowResolution: 1024, shadowDistance: 90, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
+            castShadows: true, shadowResolution: 2048, shadowDistance: 90, numCascades: 3, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
         sun.setEulerAngles(-SUNSET.elev, SUNSET.az, 0);
         this.world.addChild(sun);
         this.sun = sun;
@@ -1796,7 +1796,28 @@ export class Game extends Script {
             this.mapEntity = entity;
             // the map is static: drawing it a second time into the depth pass every
             // frame buys nothing. The player, the bots and the viewmodel keep theirs.
-            if (!/[?&]staticshadow=1/.test(location.search)) this._cullStaticShadows(entity);
+            // THE MAP CASTS SHADOWS NOW. This used to switch every static mesh out of the
+            // shadow pass because drawing a static map into the shadow map every frame buys
+            // nothing - but with nothing casting, the containers and the buildings threw no
+            // shadow at all and the yard was uniformly lit. The map is static, so the shadow
+            // map is drawn ONCE (shadowUpdateMode 'once' below) and every frame after that
+            // only samples it: one extra texture read per fragment, not a second scene.
+            let castOn = 0;
+            if (/[?&]staticshadow=0/.test(location.search)) this._cullStaticShadows(entity);
+            else {
+                // the map's meshes come out of the GLB with castShadows off, so skipping the
+                // cull is not enough - they have to be switched on, or the containers and the
+                // buildings still throw nothing.
+                try {
+                    entity.forEach((e) => {
+                        if (!e.render) return;
+                        e.render.castShadows = true;
+                        e.render.receiveShadows = true;
+                        castOn++;
+                    });
+                } catch (err) { }
+                console.log('map casts shadows', castOn, 'entities');
+            }
             // container quads stay OFF in the shipped build; they are only built
             // behind ?props=1 so a still can prove them before they are default
             this._propShadows = [];
@@ -1812,6 +1833,14 @@ export class Game extends Script {
             let shOn = true;
             try { shOn = new URLSearchParams(location.search).get('shadows') !== '0'; } catch (e) { }
             this.setShadows(shOn);
+            // ONE DRAW, THEN FROZEN. The world is static, so the shadow map only has to be
+            // rendered once; the characters are the only movers and they keep their blob
+            // shadows, which is what a phone can afford.
+            try {
+                if (this.sun && this.sun.light) {
+                    this.sun.light.shadowUpdateMode = 'once';
+                }
+            } catch (e) { console.warn('static shadow mode skipped', e && e.message); }
         }).catch((e) => {
             console.warn('map failed to load, keeping the blockout:', e && e.message);
             this.usingMap = false;
