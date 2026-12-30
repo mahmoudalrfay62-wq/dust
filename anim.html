@@ -7,7 +7,7 @@
 <style>
   html,body{margin:0;height:100%;background:#12161c;overflow:hidden;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e8eef5;}
   canvas{display:block;}
-  #bar{position:fixed;left:0;right:0;bottom:0;max-height:21vh;overflow-y:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:4px;background:linear-gradient(180deg,rgba(8,12,17,.15),rgba(8,12,17,.92));}
+  #bar{position:fixed;left:0;right:0;bottom:0;height:22vh;overflow-y:auto;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));display:flex;flex-wrap:wrap;gap:4px;background:linear-gradient(180deg,rgba(8,12,17,.15),rgba(8,12,17,.92));}
   #bar button{flex:1 1 18%;min-width:58px;padding:6px 2px;font:600 9px ui-monospace,Menlo,monospace;letter-spacing:.04em;color:#dfe9f3;background:rgba(22,30,40,.92);border:1px solid rgba(120,150,180,.35);border-radius:6px;}
   #bar button.on{background:#2c6ea8;border-color:#7fb6e6;color:#fff;}
   #top{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:10px;right:10px;display:flex;justify-content:space-between;align-items:baseline;font-size:11px;letter-spacing:.10em;}
@@ -38,7 +38,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(1);
-renderer.setSize(window.innerWidth, window.innerHeight);
+// THE 3D VIEW OWNS THE TOP OF THE SCREEN AND THE BUTTONS OWN THE BOTTOM. They used to
+// overlap, so a slide or a prone pose - which lies on the ground, low in the frame - was
+// hidden behind the bar. The canvas is sized to the free area and the bar sits below it.
+const VIEW = 0.78;
+const viewH = () => Math.max(120, Math.round(window.innerHeight * VIEW));
+renderer.setSize(window.innerWidth, viewH());
+renderer.domElement.style.position = 'fixed';
+renderer.domElement.style.top = '0';
+renderer.domElement.style.left = '0';
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
@@ -47,7 +55,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x161a20);
 // fog pulls the far ground into the background, so the plane's edge is not a hard seam
 scene.fog = new THREE.Fog(0x161a20, 9, 26);
-const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / viewH(), 0.1, 200);
 const camTarget = new THREE.Vector3(0, 0.98, 0);
 
 // plain ground: a dark plane so the feet and the shadow read
@@ -69,7 +77,8 @@ const rim = new THREE.DirectionalLight(0x9fc0e8, 0.7);
 rim.position.set(-4, 3, -5);
 scene.add(rim);
 
-let mixer = null, actions = [], clips = [], current = -1, orbit = 0;
+let mixer = null, actions = [], clips = [], current = -1, orbit = 0, bodyRoot = null;
+let fit = { c: new THREE.Vector3(0, 0.95, 0), r: 3.2 };
 const bar = document.getElementById('bar');
 const clipEl = document.getElementById('clip');
 const metaEl = document.getElementById('meta');
@@ -90,7 +99,7 @@ function play(i) {
   [...bar.children].forEach((b, k) => { if (b.textContent !== 'SPEED' && !/^SPEED/.test(b.textContent)) b.classList.toggle('on', k === shown); });
 }
 
-new GLTFLoader().load('./assets/anims-core.glb?v=384', (gltf) => {
+new GLTFLoader().load('./assets/anims-core.glb?v=385', (gltf) => {
   const body = gltf.scene;
   body.traverse((o) => {
     if (o.isMesh) {
@@ -101,6 +110,7 @@ new GLTFLoader().load('./assets/anims-core.glb?v=384', (gltf) => {
     }
   });
   scene.add(body);
+  bodyRoot = body;
   clips = gltf.animations || [];
   mixer = new THREE.AnimationMixer(body);
   actions = clips.map((c) => mixer.clipAction(c));
@@ -141,12 +151,13 @@ new GLTFLoader().load('./assets/anims-core.glb?v=384', (gltf) => {
 }, undefined, (e) => { clipEl.textContent = 'set failed to load: ' + (e && e.message ? e.message : 'unknown'); });
 
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.aspect = window.innerWidth / viewH();
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(window.innerWidth, viewH());
 });
 
 const clock = new THREE.Clock();
+let frameClock = 0;
 function tick() {
   const dt = Math.min(0.05, clock.getDelta());
   if (mixer) mixer.update(dt);
@@ -154,9 +165,26 @@ function tick() {
   orbit += dt * 0.35;
   // far enough back that the whole body clears the button bar: he is judging a body's
   // motion, so the body gets the screen
-  const r = 3.05;
-  camera.position.set(Math.sin(0.85 + orbit * 0.22) * r, 1.28, Math.cos(0.85 + orbit * 0.22) * r);
-  camera.lookAt(camTarget);
+  // AUTO-FRAME. A sprint stands 1.8 m tall and a slide lies 0.4 m off the floor; one fixed
+  // camera cannot fill the view with both. The posed body's own bounding box is measured
+  // (throttled, it is not free) and the camera is placed to fit it, so every clip fills the
+  // frame instead of half of them sitting in the bottom corner.
+  frameClock += dt;
+  if (bodyRoot && frameClock > 0.25) {
+    frameClock = 0;
+    try {
+      const box = new THREE.Box3().setFromObject(bodyRoot);
+      if (!box.isEmpty()) {
+        const c = box.getCenter(new THREE.Vector3());
+        const sz = box.getSize(new THREE.Vector3());
+        fit.c.lerp(c, 0.5);
+        fit.r += ((Math.max(sz.y, sz.x) * 1.75) + 1.0 - fit.r) * 0.5;
+      }
+    } catch (e) {}
+  }
+  const r = Math.max(2.2, Math.min(6.5, fit.r));
+  camera.position.set(fit.c.x + Math.sin(0.85 + orbit * 0.22) * r, fit.c.y + r * 0.30, fit.c.z + Math.cos(0.85 + orbit * 0.22) * r);
+  camera.lookAt(fit.c);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
