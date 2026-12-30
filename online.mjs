@@ -1,5 +1,5 @@
 import { Net } from './net.mjs?v519';
-import { Rooms } from './rooms.mjs?v532';
+import { Rooms } from './rooms.mjs?v533';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -336,11 +336,27 @@ export function initOnline(game) {
         try { net.close(); } catch (err) { }
         setState('not connected', '');
     });
-    const close = () => { el.style.display = 'none'; if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
+    // A ROOM MUST STAY OPEN WHILE THE SCREEN IS UP. It died on its own within a couple of minutes
+    // in the audit's run: panel shut, digits gone, state back to idle, no error. Whatever fires
+    // that, the panel now holds its own state and repairs it: while the door is open it re-asserts
+    // itself, and if the broker dropped the room it re-registers the SAME six digits instead of
+    // silently going back to "not connected" while he is reading them out.
+    let panelOpen = false;
+    setInterval(() => {
+        if (!panelOpen) return;
+        try { if (el.style.display === 'none') el.style.display = 'flex'; } catch (e) { }
+        const r = rooms;
+        if (r && r.peer && !r.peer.destroyed && r.state !== 'connected' && r.peer.disconnected) {
+            try { r.peer.reconnect(); r._set('connecting', 'reconnecting to the room service'); } catch (e) { }
+        }
+        paintReady();
+    }, 4000);
+    const close = () => { panelOpen = false; el.style.display = 'none'; if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
     tap($('on-close'), close);
     // the one in the head, which is the only one reachable without scrolling on a phone
     tap($('on-close-top'), close);
     const open = () => {
+        panelOpen = true;
         el.style.display = 'flex';
         if (game) game._menuOpen = true;
         if (game && game.setPaused) { try { game.setPaused(true); } catch (e) { } }
