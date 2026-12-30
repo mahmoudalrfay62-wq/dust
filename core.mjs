@@ -7,7 +7,7 @@ import { Weapon } from './gun.mjs';
 import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v301';
 import { buildReloadPoses, poseAt } from './reload-anim.mjs?v301';
 import { Fx } from './fx.mjs?v=251';
-import { applyDustSky, applySunsetSky } from './dust-sky.mjs?v=29';
+import { applyDustSky, applySunsetSky } from './dust-sky.mjs?v=344';
 import { DeathRagdoll } from './ragdoll-bots.mjs?v=2';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -1073,6 +1073,59 @@ export class Game extends Script {
     // they are instead of throwing the arms across the screen.
     startReloadCant() { this._cantOn = true; }
     endReloadCant() { this._cantOn = false; }
+    // THE WEAPON LEADS, THE HANDS FOLLOW IT. He said it reads as a static weapon with hands
+    // drifting on their own, and he was right: the viewmodel group was pinned to _vmBase and
+    // only the cant and the reload clip ever moved it, while the arms were driven separately.
+    // The weapon now carries the bob, the sway, the landing dip and the recoil kick, and the
+    // arms are IK'd to a grip that actually moves, which is what makes them read as one thing.
+    _vmMotion(dt) {
+        const out = { x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, bob: 0 };
+        const mv = this.mv;
+        if (!mv || !(dt > 0)) return out;
+        const sp = Math.min(1, Math.max(0, (mv.speed || 0) / 6.5));
+        const grounded = mv.onGround !== false;
+        // the gait, counted in metres walked so it cannot run at a different speed to his feet
+        this._vmPhase = (this._vmPhase || 0) + (mv.speed || 0) * dt * 1.85;
+        const ph = this._vmPhase;
+        if (grounded && sp > 0.05) {
+            const s1 = Math.sin(ph), c2 = Math.cos(ph * 2);
+            out.y += Math.abs(s1) * 0.045 * sp;      // the bob: 4.5 cm at a run, raised from 3 cm after he said the weapon reads static
+            out.x += c2 * 0.028 * sp;                // side to side with the strides
+            out.z += s1 * 0.012 * sp;                // in and out a touch
+            out.rz += c2 * 2.4 * sp;                 // the weapon rolls with the gait
+            out.rx += Math.abs(s1) * 0.9 * sp;
+            out.bob = Math.abs(s1) * 0.030 * sp;
+        }
+        // SWAY: the weapon lags the camera by a fraction of a degree, never more than 2
+        const yaw = mv.yaw || 0, pitch = mv.pitch || 0;
+        const dy = yaw - (this._vmYaw == null ? yaw : this._vmYaw);
+        const dp = pitch - (this._vmPitch == null ? pitch : this._vmPitch);
+        this._vmYaw = yaw; this._vmPitch = pitch;
+        out.ry += Math.max(-2.0, Math.min(2.0, -dy * 26));
+        out.rx += Math.max(-2.0, Math.min(2.0, dp * 20));
+        out.x += Math.max(-0.018, Math.min(0.018, -dy * 0.8));
+        // LANDING DIP: the weapon drops when he lands and comes back up over 220 ms
+        const now = performance.now();
+        if (grounded && this._vmWasAir) this._vmLandAt = now;
+        this._vmWasAir = !grounded;
+        if (this._vmLandAt && now - this._vmLandAt < 220) {
+            const k = 1 - (now - this._vmLandAt) / 220;
+            out.y -= 0.055 * k;
+            out.rx -= 2.6 * k;
+        }
+        // RECOIL: the weapon kicks back with the shot, from the camera's own kick
+        const kick = mv.kick || 0;
+        const dk = kick - (this._vmKick == null ? kick : this._vmKick);
+        this._vmKick = kick;
+        if (dk > 0.001) this._vmKickAt = now;
+        if (this._vmKickAt && now - this._vmKickAt < 120) {
+            const k = 1 - (now - this._vmKickAt) / 120;
+            out.z += 0.045 * k;
+            out.rx -= 1.8 * k;
+        }
+        return out;
+    }
+
     updateViewmodelCant(dt) {
         if (!this.vmGroup || !this._vmBase) return;
         const Quat = this.vmGroup.getRotation().constructor;
@@ -1085,6 +1138,16 @@ export class Game extends Script {
         const b = this._vmBase;
         const baseQ = new Quat(b.q[0], b.q[1], b.q[2], b.q[3]);
         const baseP = new Vec3(b.p[0], b.p[1], b.p[2]);
+        // the weapon's own motion rides on the base pose, so every existing cant and clip
+        // path composes on top of it exactly as before
+        const M = this._vmMotion(dt);
+        baseP.x += M.x; baseP.y += M.y; baseP.z += M.z;
+        if (M.rx || M.ry || M.rz) {
+            const mq = new Quat();
+            mq.setFromEulerAngles(M.rx, M.ry, M.rz);
+            baseQ.mul2(baseQ, mq);
+        }
+        this._vmTravel = M;
         if (t < 0.001) {
             this.vmGroup.setLocalRotation(baseQ);
             this.vmGroup.setLocalPosition(baseP);

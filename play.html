@@ -330,7 +330,7 @@
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v343"
+    "dust-touch": "./touch.mjs?v344"
   }
 }
 </script>
@@ -389,7 +389,7 @@ app.start();
 // hours judging builds that were already fixed, from a link whose ?v= was old. So the page
 // compares the build it loaded against version.json on the server and, if the server is
 // newer, puts a tappable line at the top. Silent staleness is the bug; this makes it loud.
-const BUILD = 343;
+const BUILD = 344;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -555,6 +555,22 @@ window.addEventListener('touchstart', () => { if (!fsAsked) { try { goFullscreen
 syncOrientation();
 setTimeout(syncOrientation, 300);
 setTimeout(syncTouchBtn, 400);
+
+// THE HUD'S TAPPABLE BITS MUST TURN WITH THE STAGE. #menu-toggle and #score-tap were
+// body-level, outside #stage, so when the stage took its quarter turn in portrait they
+// stayed upright: MENU and the score strip read sideways while HP, SCORE and ammo were
+// right way up. They live inside the stage now and turn with everything else.
+const putInStage = () => {
+  const st = document.getElementById('stage');
+  if (!st) return;
+  ['menu-toggle', 'score-tap'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && el.parentElement !== st) st.appendChild(el);
+  });
+};
+putInStage();
+setTimeout(putInStage, 1200);
+setTimeout(putInStage, 3000);
 
 // one gesture: fullscreen, so the browser chrome stops eating the screen
 // WHY THE SCREEN NO LONGER TURNS ITSELF. This page used to rotate its own stage a quarter

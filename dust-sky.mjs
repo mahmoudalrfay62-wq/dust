@@ -77,14 +77,14 @@ export function tuneSun(sunEntity) {
 // equirectangular image, then builds both the skybox the player sees and the environment
 // atlas the materials are lit by from that same image, so they cannot disagree.
 const SUNSET_LOOK = {
-    elev: 13,
+    elev: 11,
     az: 236,
-    zenith: [18, 24, 44],
-    upper: [46, 40, 66],
-    mid: [108, 62, 74],
-    horizon: [206, 108, 52],
-    horizonHot: [238, 170, 100],
-    ground: [30, 24, 20]
+    zenith: [22, 34, 66],
+    upper: [58, 54, 96],
+    mid: [146, 84, 88],
+    horizon: [236, 132, 62],
+    horizonHot: [255, 196, 120],
+    ground: [34, 26, 22]
 };
 
 export function paintSunset(W = 1024, H = 512, look = SUNSET_LOOK) {
@@ -112,10 +112,50 @@ export function paintSunset(W = 1024, H = 512, look = SUNSET_LOOK) {
     glow.addColorStop(1.00, 'rgba(246,140,66,0)');
     g.fillStyle = glow;
     g.fillRect(0, 0, W, H);
+    // THE SUN ITSELF: a bright core with a second, tighter halo on top of the wide glow,
+    // so it reads as a sun and not as a lighter patch of sky
+    const halo = g.createRadialGradient(su, sv, 0, su, sv, W * 0.075);
+    halo.addColorStop(0.00, 'rgba(255,248,226,1)');
+    halo.addColorStop(0.18, 'rgba(255,214,150,0.72)');
+    halo.addColorStop(1.00, 'rgba(255,170,90,0)');
+    g.fillStyle = halo;
+    g.fillRect(0, 0, W, H);
     g.beginPath();
-    g.arc(su, sv, H * 0.022, 0, Math.PI * 2);
-    g.fillStyle = 'rgba(255,246,220,1)';
+    g.arc(su, sv, H * 0.038, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255,252,240,1)';
     g.fill();
+    // CLOUDS. An empty sky is what he complained about: long soft bands low down where the
+    // sunset catches them, and a few higher and thinner, warm underneath and grey on top.
+    const cloud = (cx, cy, w, h, warm, alpha) => {
+        const cg = g.createRadialGradient(cx, cy, 0, cx, cy, w);
+        cg.addColorStop(0, 'rgba(' + warm[0] + ',' + warm[1] + ',' + warm[2] + ',' + alpha + ')');
+        cg.addColorStop(0.55, 'rgba(' + warm[0] + ',' + warm[1] + ',' + warm[2] + ',' + (alpha * 0.45) + ')');
+        cg.addColorStop(1, 'rgba(' + warm[0] + ',' + warm[1] + ',' + warm[2] + ',0)');
+        g.save();
+        g.translate(cx, cy);
+        g.scale(1, h / w);
+        g.translate(-cx, -cy);
+        g.fillStyle = cg;
+        g.beginPath();
+        g.arc(cx, cy, w, 0, Math.PI * 2);
+        g.fill();
+        g.restore();
+    };
+    // a seeded scatter, so the sky is the same every load and on every phone
+    let seed = 20261230;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+    for (let i = 0; i < 14; i++) {
+        const cx = rnd() * W;
+        const cy = H * (0.40 + rnd() * 0.13);          // low, in the sunset band
+        const w = W * (0.05 + rnd() * 0.09);
+        cloud(cx, cy, w, w * (0.16 + rnd() * 0.12), [255, 206, 168], 0.22 + rnd() * 0.16);
+    }
+    for (let i = 0; i < 8; i++) {
+        const cx = rnd() * W;
+        const cy = H * (0.22 + rnd() * 0.16);          // higher, thinner, cooler
+        const w = W * (0.04 + rnd() * 0.07);
+        cloud(cx, cy, w, w * 0.13, [188, 178, 196], 0.14 + rnd() * 0.10);
+    }
     return cv;
 }
 
@@ -137,7 +177,9 @@ export function applySunsetSky(app) {
     // the environment lights every material, so it is the brightest thing in the scene
     // unless it is held back: 0.45 keeps the metal reflections while letting the low
     // sun be the light that shapes the map
-    app.scene.skyboxIntensity = 0.45;
+    // 0.45 dimmed the whole sky to half, which is why a sunset read as a flat dark
+    // gradient. The metal still gets its reflections at 0.8, and the sky is a sky again.
+    app.scene.skyboxIntensity = 0.8;
     tuneScene(app);
     return envAtlas;
 }
