@@ -413,7 +413,7 @@ export function initTouchControls(mv, wp, app) {
         // a rightward drag subtracts. ?invertX in the settings flips it for anyone who wants
         // it the other way, which is what every shooter ships.
         const inv = window.DUST_INVERT || {};
-        const sgnX = inv.x ? -1 : 1, sgnY = inv.y ? 1 : -1;
+        const sgnX = inv.x ? 1 : -1, sgnY = inv.y ? 1 : -1;
         if (Math.abs(dYaw) > 1e-6) mv.yaw += sgnX * dYaw;
         if (Math.abs(dPitch) > 1e-6) mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - sgnY * dPitch));
         const left = Math.abs(lookChase.tYaw - lookChase.cYaw) + Math.abs(lookChase.tPitch - lookChase.cPitch);
@@ -471,7 +471,7 @@ export function initTouchControls(mv, wp, app) {
         lookChase.cYaw += nowMove * 0.5;
         lookChase.cPitch += nowPitch * 0.5;
         const inv2 = window.DUST_INVERT || {};
-        const sgnX2 = inv2.x ? -1 : 1, sgnY2 = inv2.y ? 1 : -1;
+        const sgnX2 = inv2.x ? 1 : -1, sgnY2 = inv2.y ? 1 : -1;
         mv.yaw += sgnX2 * nowMove * 0.5;
         mv.pitch = Math.max(-1.45, Math.min(1.45, mv.pitch - sgnY2 * nowPitch * 0.5));
         if (!lookChase.on) {
