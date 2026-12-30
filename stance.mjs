@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v487';
+import { solveTwoBoneIK } from './arm-ik.mjs?v488';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -128,6 +128,32 @@ export function plantFoot(pb, side, deck = 0.02) {
     q.setFromDirections(v1, v2);
     q.mul(foot.getRotation().clone());
     foot.setRotation(q);
+}
+
+/**
+ * LEVEL THE TOE THROUGH THE SHIN, because a rotation written on the FOOT bone changes nothing in
+ * this rig (measured: the toe stayed at 0.19 m above the deck with the foot rotated, in the render
+ * and in the numbers). The shin does respond, so the foot is swung about the knee by the angle
+ * between the ankle-to-toe line and the deck. The ankle rises a little as a result, which is inside
+ * the leg and invisible.
+ */
+export function levelToe(pb, side, forward, deck = 0.02) {
+    const shin = pb && pb['B-shin.' + side], foot = pb && pb['B-foot.' + side], toe = pb && pb['B-toe.' + side];
+    if (!shin || !foot || !toe) return;
+    const A = foot.getWorldTransform().getTranslation();
+    const T = toe.getWorldTransform().getTranslation();
+    const v1 = new Vec3(T.x - A.x, T.y - A.y, T.z - A.z);
+    const v2 = new Vec3(T.x - A.x, deck - A.y, T.z - A.z);
+    if (v1.length() < 1e-4 || v2.length() < 1e-4) return;
+    const f = forward || new Vec3(0, 0, 1);
+    const fl = Math.hypot(f.x, f.z) || 1;
+    const axis = new Vec3(-f.z / fl, 0, f.x / fl);
+    const ang = Math.acos(Math.max(-1, Math.min(1, (v1.x * v2.x + v1.y * v2.y + v1.z * v2.z) / (v1.length() * v2.length()))));
+    const sign = (v1.y > v2.y) ? 1 : -1;                 // the toe has to come DOWN
+    const q = new Quat();
+    q.setFromAxisAngle(axis, sign * ang);
+    q.mul(shin.getRotation().clone());
+    shin.setRotation(q);
 }
 
 /**
