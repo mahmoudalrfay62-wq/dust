@@ -1,4 +1,4 @@
-import { Net } from './net.mjs?v510';
+import { Net } from './net.mjs?v511';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
