@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v541';
-import { Rooms, listRooms, registerRoom, dropRoom } from './rooms.mjs?v541';
+import { Net } from './net.mjs?v543';
+import { Rooms, listRooms, registerRoom, dropRoom } from './rooms.mjs?v543';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -42,6 +42,19 @@ const CSS = `
   #dust-online .state.bad { border-color: rgba(255,120,90,.6); color: #ffc3b4; }
   #dust-online .hint { color: #8fa6ba; font-size: 11px; margin-top: 8px; }
   #dust-online .mic { margin-top: 12px; }
+  /* A SHORT PHONE MUST SHOW THE LIST AND START WITHOUT SCROLLING. An iPhone SE in Safari is
+     568 px tall with the browser's own chrome eating more; the door used to end at 562 of 576.
+     Nothing is removed here - the same controls, tighter. */
+  @media (max-height: 640px) {
+    #dust-online .body { gap: 5px !important; }
+    #dust-online .head { margin-bottom: 5px !important; }
+    #dust-online .tabs { margin-bottom: 5px !important; }
+    #dust-online #on-list { max-height: 62px !important; }
+    #dust-online #on-digits { font-size: 30px !important; }
+    #dust-online .btn { padding: 6px 14px !important; }
+    #dust-online .state { margin-top: 8px !important; padding: 7px 9px !important; }
+    #dust-online label { margin: 5px 0 3px !important; }
+  }
 `;
 
 export function initOnline(game) {
@@ -59,7 +72,7 @@ export function initOnline(game) {
       </div>
       <div class="body" style="display:flex;flex-direction:column;gap:8px">
         <!-- ONE SCREEN, THREE THINGS: make a room, join a room, start. Nothing else on the door. -->
-        <div id="on-list" style="display:flex;flex-direction:column;gap:4px;max-height:96px;overflow-y:auto"></div>
+        <div id="on-list" style="display:flex;flex-direction:column;gap:4px;max-height:78px;overflow-y:auto"></div>
         <button class="btn primary" id="on-create" style="min-height:44px">CREATE ROOM</button>
         <div id="on-created" style="display:none;text-align:center">
           <div id="on-digits" style="font:700 40px/1.05 ui-monospace,monospace;letter-spacing:.14em;color:#ffb066">------</div>
@@ -131,10 +144,12 @@ export function initOnline(game) {
     rooms.onState = onTransportState;
     // IF THE ROOM CANNOT BE RECOVERED, TAKE IT OUT OF THE LIST. A room advertised as joinable that
     // cannot answer is what made him think his correct digits were wrong.
+    // THE DIGITS ARE HIS TO KEEP. This used to drop the row and blank the code to "------" -
+    // which is what he saw: he read a code out, it vanished, and his friend asked for another
+    // one. Nothing here touches the code any more. The room keeps trying, and the panel says so
+    // in words. Only CLOSE ends the room.
     rooms.onDown = () => {
-        try { dropRoom(rooms.room); } catch (e) { }
-        const d = $('on-digits'); if (d) d.textContent = '------';
-        setState('lost the room service — press CREATE ROOM to open a new room', 'bad');
+        setState('the room service is not answering - still trying. your code ' + (rooms.room || '') + ' stays the same', 'bad');
         paintReady();
     };
 
@@ -156,9 +171,14 @@ export function initOnline(game) {
         const line = $('on-ready-line');
         if (btn) { btn.textContent = 'START'; btn.disabled = !connected; btn.className = 'btn primary'; }
         if (line) {
-            if (ready.started) line.textContent = 'starting the match';
-            else if (connected) line.textContent = 'you are both in - press START, it starts for both of you';
-            else line.textContent = 'make a room or join one, then press START';
+            // ONCE A ROOM EXISTS THE STATUS LINE ALREADY SAYS WHAT IS HAPPENING, so this hint is
+            // only for the empty door. On a 568-tall phone that line was the difference between
+            // START being on screen and being over the edge.
+            const hasRoom = !!(window.DUST_NET && (window.DUST_NET.room || window.DUST_NET.state === 'connected'));
+            if (ready.started) { line.textContent = 'starting the match'; line.style.display = ''; }
+            else if (connected) { line.textContent = 'you are both in - press START, it starts for both of you'; line.style.display = ''; }
+            else if (hasRoom) { line.style.display = 'none'; }
+            else { line.textContent = 'make a room or join one, then press START'; line.style.display = ''; }
         }
     };
     const startBoth = () => {
@@ -250,7 +270,16 @@ export function initOnline(game) {
     const paintList = (rooms) => {
         const box = $('on-list'); if (!box) return;
         if (rooms === null) { box.innerHTML = '<div class="hint">room list not available - type the digits below</div>'; return; }
-        if (!rooms.length) { box.innerHTML = '<div class="hint">no open rooms yet - make one below</div>'; return; }
+        // NEVER TELL A HOST HE HAS NO ROOM. While he is hosting, the list may be empty of OTHER
+        // rooms - that says nothing about his own, and "no open rooms yet" read to him as "you
+        // have nothing to give away" while he was trying to give a number away.
+        if (!rooms.length) {
+            const mine = (window.DUST_ROOMS && window.DUST_ROOMS.room) || '';
+            box.innerHTML = mine
+                ? '<div class="hint">your room ' + mine + ' is open - waiting for your friend</div>'
+                : '<div class="hint">no open rooms yet - make one below</div>';
+            return;
+        }
         box.innerHTML = rooms.map((r) => '<button class="btn" data-join="' + r.code + '" style="display:flex;justify-content:space-between;min-height:40px">'
             + '<span style="font:700 18px ui-monospace,monospace;letter-spacing:.14em">' + r.code + '</span>'
             + '<span style="opacity:.8">' + r.players + ' in · JOIN</span></button>').join('');

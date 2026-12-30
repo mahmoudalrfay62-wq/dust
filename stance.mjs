@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v494';
+import { solveTwoBoneIK } from './arm-ik.mjs?v543';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;

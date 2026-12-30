@@ -8,13 +8,36 @@
 // broker is a public server we do not own and a dead six-digit box is worse than a long link.
 
 const ROOM_PREFIX = 'dust-room-';
+// THE SAME BROKER SETUP AS THE HIDE-AND-SEEK GAME, WHICH WORKS FOR HIM ON REAL PHONES. That game
+// passes its peer options explicitly (host, port, path, secure, and one STUN server); DUST
+// inherited PeerJS's defaults instead. Same values, written out, so the two apps are on the same
+// server by intent and not by luck.
+const PEER_OPTS = {
+    host: '0.peerjs.com', port: 443, path: '/', secure: true, debug: 0,
+    config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }], iceCandidatePoolSize: 0 },
+};
+const peerOpts = () => Object.assign({}, PEER_OPTS);
 const OPEN_TIMEOUT = 12000;
 // A broker socket that dies does NOT always emit 'disconnected': PeerJS reports socket-error /
 // socket-closed / network instead, and the peer then sits there dead with `disconnected` false.
 // Every one of these means the same thing - the peer must be rebuilt, not nudged.
 const SOCKET_DEAD = ['socket-error', 'socket-closed', 'socket-closing', 'network', 'server-error'];
 const DOWN_LIMIT = 30000;      // how long the room may be off the broker before it goes down honestly
-const REBUILD_GAP = 5000;      // never rebuild faster than this
+const REBUILD_GAP = 2000;      // NEVER retry faster than this: the broker is a public server
+const MAX_TRIES = 6;           // after this the room says so plainly instead of hammering
+const BACKOFF_CAP = 30000;     // 2, 4, 8, 16, 30, 30 seconds
+
+// WHICH EVENT ACTUALLY FIRES. Reading the state alone cannot tell you whether the broker sent
+// `disconnected`, `close` or an error type, and each needs a different answer. Every lifecycle
+// event lands here with a timestamp, so a four-minute run can be read afterwards instead of
+// guessed at. Read it in the page: JSON.stringify(window.DUST_PEERLOG).
+function plog(ev, extra) {
+    try {
+        const L = (window.DUST_PEERLOG = window.DUST_PEERLOG || []);
+        L.push(Object.assign({ at: new Date().toISOString().slice(11, 19), ms: Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now())), ev }, extra || {}));
+        if (L.length > 150) L.shift();
+    } catch (e) { }
+}
 
 export class Rooms {
     constructor() {
@@ -71,34 +94,37 @@ export class Rooms {
         this._reopening = true;
         this._reopenTries = (this._reopenTries || 0) + 1;
         const attempt = this._reopenTries;
+        plog('reopen', { try: attempt });
         this._set('connecting', 'reconnecting to the room service (try ' + attempt + ')');
         const rebuild = () => {
+            plog('destroy', { try: attempt, reason: 'rebuild', open: !!(this.peer && this.peer.open) });
             try { if (this.peer) this.peer.destroy(); } catch (e) { }
             try {
                 const Peer = this._lib();
-                this.peer = new Peer(ROOM_PREFIX + this.room, { debug: 0 });
+                this.peer = new Peer(ROOM_PREFIX + this.room, peerOpts());
                 this.peer.on('connection', (c) => this._attach(c));
                 this.peer.on('call', (c) => this._answerCall(c));
-                this.peer.on('disconnected', () => { if (this.state !== 'connected') this._reopen(); });
-                this.peer.on('close', () => { if (this.state !== 'connected') this._reopen(true); });
+                this.peer.on('open', () => plog('open', { try: attempt }));
+                this.peer.on('disconnected', () => { plog('disconnected', { try: attempt }); if (this.state !== 'connected') this._reopen(); });
+                this.peer.on('close', () => { plog('close', { try: attempt }); if (this.state !== 'connected') this._reopen(true); });
                 this.peer.on('error', (e) => {
                     const t = (e && e.type) || 'error';
+                    plog('error', { type: t, try: attempt });
                     if (t === 'unavailable-id') { this._set('failed', 'that room number is taken - make a new room'); return; }
                     if (SOCKET_DEAD.indexOf(t) >= 0) { this._reopen(true); return; }
                     this._set('failed', t);
                 });
                 this._waitOpen(this.peer, OPEN_TIMEOUT).then(() => {
+                    plog('reopen-ok', { try: attempt });
                     this._reopening = false;
                     this._downSince = 0;
                     this._reopenTries = 0;
+                    try { registerRoom(this.room, this.peerName, 1); } catch (e) { }   // re-arm the beat
                     this._set('connecting', 'room ' + this.room + ' is open again');
-                }).catch(() => {
+                }).catch((e) => {
+                    plog('reopen-fail', { try: attempt, why: String((e && e.message) || e || '') });
+                    // the watchdog schedules the next try with backoff; nothing here loops
                     this._reopening = false;
-                    if (attempt < 3) setTimeout(() => this._reopen(), 1500);
-                    else {
-                        // let the watchdog keep trying on fresh peers until its own deadline
-                        this._down();
-                    }
                 });
             } catch (e) { this._reopening = false; }
         };
@@ -129,7 +155,7 @@ export class Rooms {
         this.peerName = name || 'player 1';
         this._set('connecting', 'opening room ' + this.room);
         const Peer = this._lib();
-        this.peer = new Peer(ROOM_PREFIX + this.room, { debug: 0 });
+        this.peer = new Peer(ROOM_PREFIX + this.room, peerOpts());
         this.peer.on('error', (e) => {
             // 'unavailable-id' means the room number is already taken: say so plainly
             const t = (e && e.type) || 'error';
@@ -152,7 +178,9 @@ export class Rooms {
             if (this.state === 'connected') return;      // a live match does not need the broker
             this._reopen();
         });
-        this.peer.on('close', () => { if (this.state !== 'connected') this._reopen(true); });
+        this.peer.on('close', () => { plog('close', { host: true }); if (this.state !== 'connected') this._reopen(true); });
+        this.peer.on('open', () => plog('open', { host: true }));
+        plog('host-peer', { room: this.room });
         await this._waitOpen(this.peer, OPEN_TIMEOUT);
         this._downSince = 0;
         this._lastRebuild = Date.now();
@@ -175,25 +203,62 @@ export class Rooms {
         if (Rooms._wdT) { clearInterval(Rooms._wdT); Rooms._wdT = 0; }
     }
 
+    // WHAT IS HEALTHY HERE IS THE BROKER LINK, NOT THE MATCH. `state` only becomes 'connected'
+    // when a guest joins, so a host sitting alone with a perfectly open room reads 'connecting'
+    // forever. The first version of this watchdog judged `state`, decided a healthy room was down
+    // after 30 s and tore it apart - which blanked his digits while he was reading them out, the
+    // exact complaint. It judges `peer.open` now: open means the room is real and the six digits
+    // work, whether or not anyone has joined yet.
     _tick() {
         if (this.role !== 'host' || !this.room) return;
-        if (this.state === 'connected') { this._downSince = 0; return; }
+        // THE CODE MUST NEVER LAPSE WHILE THE DOOR IS OPEN. The registry drops a room after 30 s
+        // of silence, so the beat is asserted on every tick, not merely started once: a peer
+        // teardown used to take it with it and the row expired 30 s later.
+        if (!Rooms._beatT || !Rooms._beatCode) { try { registerRoom(this.room, this.peerName, 1); } catch (e) { } }
         const now = Date.now();
-        if (!this._downSince) this._downSince = now;
-        if (now - this._downSince > DOWN_LIMIT) { this._down(); return; }
         const p = this.peer;
-        const dead = !p || p.destroyed || p.disconnected;
-        if (dead && now - (this._lastRebuild || 0) >= REBUILD_GAP) this._reopen(true);
+        const healthy = !!(p && !p.destroyed && !p.disconnected && p.open);
+        if (healthy) {
+            this._downSince = 0;
+            this._reopenTries = 0;
+            this._nextTry = 0;
+            if (this._announcedDown) { this._announcedDown = false; this._set('connecting', 'room ' + this.room + ' is open - send those six digits to your friend'); }
+            return;
+        }
+        if (!this._downSince) this._downSince = now;
+        // ONE OWNER OF THE RETRY CADENCE: this tick. A failed rebuild does not schedule itself,
+        // so the page cannot end up at 1.5 attempts a second against a broker we do not own.
+        const tries = this._reopenTries || 0;
+        if (tries >= MAX_TRIES) {
+            if (!this._announcedDown) {
+                this._announcedDown = true;
+                plog('gave-up', { tries });
+                this._set('connecting', 'could not open a room - press CREATE ROOM to try again');
+            }
+            return;
+        }
+        const wait = Math.min(BACKOFF_CAP, REBUILD_GAP * Math.pow(2, tries));
+        if (now >= (this._nextTry || 0) && now - (this._lastRebuild || 0) >= REBUILD_GAP) {
+            this._nextTry = now + wait;
+            this._reopen(true);
+        }
+        // NEVER GIVE UP, AND NEVER TAKE THE CODE AWAY. After a few failed rebuilds he is told the
+        // truth in words, and the digits stay exactly as they are: they are the number he has
+        // already read out, and a code that changes is a code his friend cannot use.
+        if (now - this._downSince > DOWN_LIMIT && !this._announcedDown) {
+            this._announcedDown = true;
+            plog('still-trying');
+            try { if (this.onDown) this.onDown(); } catch (e) { }
+            this._set('connecting', 'the room service is not answering - still trying. your code ' + this.room + ' stays the same');
+        }
     }
 
-    // the room is gone for good: stop lying about it
+    // kept for the rebuild path: report, but never destroy the room or its code
     _down() {
-        this._stopWatchdog();
-        this._reopening = false;
-        this._downSince = 0;
-        this.state = 'failed';
+        plog('down');
+        this._announcedDown = true;
         try { if (this.onDown) this.onDown(); } catch (e) { }
-        this._set('failed', 'lost the room service - press CREATE ROOM to open a new room');
+        this._set('connecting', 'the room service is not answering - still trying. your code ' + this.room + ' stays the same');
     }
 
     // guest: dial a room number
@@ -204,7 +269,7 @@ export class Rooms {
         if (!/^\d{6}$/.test(this.room)) throw new Error('that is not six digits yet');
         this._set('connecting', 'looking for room ' + this.room);
         const Peer = this._lib();
-        this.peer = new Peer(null, { debug: 0 });
+        this.peer = new Peer(null, peerOpts());
         this.peer.on('error', (e) => this._set('failed', (e && e.type) || 'error'));
         this.peer.on('call', (call) => this._answerCall(call));
         await this._waitOpen(this.peer, OPEN_TIMEOUT);
@@ -314,12 +379,10 @@ export function registerRoom(code, name, players) {
     Rooms._beatCode = String(code);
     Rooms._beatT = setInterval(async () => {
         if (!Rooms._beatCode) return;
-        // DO NOT ADVERTISE A ROOM THAT CANNOT ANSWER. The registry kept listing a room whose host
-        // had fallen off the broker, so his friend tapped a dead room. If the peer is not open,
-        // skip the beat and let the registry expire it; the watchdog either restores the peer
-        // (beats resume) or takes the room down for good.
-        const p = Rooms.peer;
-        if (!p || p.destroyed || p.disconnected || !p.open) return;
+        // THE BEAT KEEPS GOING. A room that lapses off the list while he is reading the digits
+        // out is the whole bug: his friend asks for a new code. The peer is rebuilt within a
+        // couple of seconds under the same id, so the row is real again by the next beat, and
+        // the registry's own 30 s expiry is never reached.
         const ok = await post('/api/rooms');
         if (ok === null) { /* a failed beat: register again rather than let the room lapse */ }
     }, 5000);
