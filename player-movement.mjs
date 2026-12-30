@@ -32,14 +32,19 @@ export class PlayerMovement extends Script {
     // 33 reaches 95 percent of walk speed in about 90 ms.
     // Walk to sprint is the measured one: 12 reaches 95 percent in about 250 ms,
     // which is the 0.2 to 0.3 s the reference shows.
-    groundAccel = 33;
-    sprintAccel = 12;
+    // MEASURED AGAINST THE MOVEMENT SPEC, NOT AGAINST MY EAR. At 33 m/s^2 it took 90 ms to
+    // reach walk speed; CoD takes about 50 ms, and that lag on every start and stop is the most
+    // plausible reading of "stiff" - it is felt on every single input, where a wrong top speed
+    // would only be felt at a sprint. 92 is the spec's number and it reaches 5 m/s in 54 ms.
+    // sprintAccel goes to 90 for the same reason: the walk-to-sprint ramp was 250 ms.
+    groundAccel = 92;
+    sprintAccel = 90;
     /** @attribute */
     // THE STOP HAD NO WEIGHT: 62 is a brake that reaches 0.05 m/s in 0.083 s, which on
     // the filmstrip reads as the body halting on the frame the thumb lifts. 20 is a
     // quarter of a second of decel - measured 0.17 s to half speed and 0.25 s to rest -
     // which is the CoD stop, not a snap. Raise it to sharpen, lower it to slide.
-    groundDecel = 20;
+    groundDecel = 52;      // the spec's stop: 52 reaches rest from 5 m/s in about 96 ms
     /** @attribute */
     // stick noise: below this the thumb is resting, not steering. 0.06, not 0.14 -
     // 14 percent of the stick doing nothing is most of a slow walk.
@@ -47,7 +52,7 @@ export class PlayerMovement extends Script {
     /** @attribute */
     // where the sprint ramp begins. Above this the stick adds sprint speed continuously
     // instead of switching at a threshold; 1.0 is full sprint.
-    sprintBlendStart = 0.84;
+    sprintBlendStart = 0.85;
     /** @attribute */
     // THE STEP THE MAP EXPECTS. The voxel grid is 0.5 m cells and the map's ledges and
     // container lips are one cell tall, but the allowance was 0.45 - five centimetres
