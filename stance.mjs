@@ -7,11 +7,13 @@
 //
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
-import { Vec3 } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v475';
+import { Vec3, Quat } from 'playcanvas';
+import { solveTwoBoneIK } from './arm-ik.mjs?v476';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
+/** how far the whole prone body sinks so the torso meets the deck, metres */
+export const PRONE_SINK = 0.10;
 /** standing hips to sliding hips, metres */
 export const SLIDE_DROP = 0.58;
 
@@ -61,6 +63,26 @@ export function fitSlideLegs(pb, blend, forward) {
 }
 
 /**
+ * LIFT THE PRONE HEAD. On v474 his neck and helmet droop below the shoulder line, face down: a
+ * prone SHOOTER looks down his sights, so the head comes up level with the ground rather than
+ * hanging under the chest. The head bone's own world up is rotated onto world up, which fixes the
+ * droop by however much it is instead of by a guessed angle.
+ */
+export function liftProneHead(pb) {
+    const head = pb && pb['B-head'];
+    if (!head) return;
+    const m = head.getWorldTransform().data;
+    const up = new Vec3(m[4], m[5], m[6]);
+    const ul = up.length();
+    if (ul < 1e-4) return;
+    up.mulScalar(1 / ul);
+    const q = new Quat();
+    q.setFromDirections(up, new Vec3(0, 1, 0));
+    q.mul(head.getRotation().clone());
+    head.setRotation(q);
+}
+
+/**
  * PRONE: a body lying flat. Ankles at the hip line, feet 1.05 m behind the hips, knee breaking
  * downward so it never becomes the highest point of the leg.
  * @param {Vec3} forward flattened body forward, world space
@@ -68,6 +90,13 @@ export function fitSlideLegs(pb, blend, forward) {
 export function fitProneLegs(pb, forward) {
     const hips = pb && pb['B-hips'];
     if (!hips) return;
+    const hp0 = hips.getPosition();
+    // THE WHOLE BODY COMES DOWN, NOT JUST THE LEGS. The audit's side frame on v474 shows snow
+    // between him and his own shadow along his entire length - 5 to 10 cm of daylight, scaled off
+    // the 0.76 m rifle. The limbs are above the deck too, so one sink brings everything down
+    // together: the hips move down and every leg target is derived from them, and the torso and
+    // head hang off the hips and follow. Everything below is written in terms of hp.
+    hips.setPosition(hp0.x, hp0.y - PRONE_SINK, hp0.z);
     const hp = hips.getPosition();
     const f = forward || new Vec3(0, 0, -1);
     const fl = Math.hypot(f.x, f.z) || 1;
