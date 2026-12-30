@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v480';
+import { solveTwoBoneIK } from './arm-ik.mjs?v481';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -59,8 +59,12 @@ export function fitSlideLegs(pb, blend, forward) {
     // out in front and the trailing leg folded under it - the feet belong on the surface.
     hips.setPosition(hp.x, hp.y - SLIDE_DROP * blend, hp.z);
     const deck = 0.02;                                    // the page's ground plane is y=0
-    const lead = new Vec3(hp.x + ux * 0.72, deck, hp.z + uz * 0.72);
-    const trail = new Vec3(hp.x + ux * 0.10, deck, hp.z + uz * 0.10);
+    // THE LEAD LEG GOES FORWARD AND THE TRAILING LEG TUCKED UNDER THE HIP. v480 threw the "lead"
+    // leg 0.72 m along a forward vector that was itself backwards for this body, so the frame read
+    // as a kneeling man with a leg out behind him. The lead foot is out in front, the trailing foot
+    // is under and slightly behind the hips, and both are on the deck.
+    const lead = new Vec3(hp.x + ux * 0.80, deck, hp.z + uz * 0.80);
+    const trail = new Vec3(hp.x - ux * 0.12, deck, hp.z - uz * 0.12);
     solveTwoBoneIK(pb['B-thigh.L'], pb['B-shin.L'], L, lead, null, new Vec3(0, -1, 0));
     solveTwoBoneIK(pb['B-thigh.R'], pb['B-shin.R'], R, trail, null, new Vec3(0, -1, 0));
 }
@@ -83,6 +87,44 @@ export function proneForward(f) {
  * droop by however much it is instead of by a guessed angle.
  */
 export function liftProneHead(pb) {
+    const head = pb && pb['B-head'];
+    if (!head) return;
+    const m = head.getWorldTransform().data;
+    const up = new Vec3(m[4], m[5], m[6]);
+    const ul = up.length();
+    if (ul < 1e-4) return;
+    up.mulScalar(1 / ul);
+    const q = new Quat();
+    q.setFromDirections(up, new Vec3(0, 1, 0));
+    q.mul(head.getRotation().clone());
+    head.setRotation(q);
+}
+
+/**
+ * RECLINE THE TORSO. A slide is not a crouch and not a kneel: the body is low and long with the
+ * shoulders BEHIND the hips, so the spine is rotated backward about the lateral axis. The lateral
+ * axis is world up crossed with the body's forward, which needs no naming agreement about which
+ * way the model was authored.
+ * @param {number} deg how far back to lean
+ * @param {Vec3} forward flattened body forward, world space
+ */
+export function reclineTorso(pb, deg, forward) {
+    const spine = pb && (pb['B-spine'] || pb['B-chest']);
+    if (!spine || !deg) return;
+    const f = forward || new Vec3(0, 0, 1);
+    const fl = Math.hypot(f.x, f.z) || 1;
+    const fx = f.x / fl, fz = f.z / fl;
+    const axis = new Vec3(-fz, 0, fx);                    // up x forward, flattened
+    const q = new Quat();
+    q.setFromAxisAngle(axis, deg * Math.PI / 180);
+    q.mul(spine.getRotation().clone());
+    spine.setRotation(q);
+}
+
+/**
+ * LEVEL THE HEAD, so he looks forward instead of at the deck. Shared by prone and slide.
+ */
+export function levelHead(pb) {
     const head = pb && pb['B-head'];
     if (!head) return;
     const m = head.getWorldTransform().data;
