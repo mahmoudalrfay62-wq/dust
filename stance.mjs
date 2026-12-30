@@ -1,0 +1,83 @@
+// STANCE POSES IN ONE PLACE. Neither container has a crouch clip, a slide clip, or a prone pose
+// that comes out right on its own, so these poses are built on top of whatever clip is playing:
+// keep the feet where the clip planted them, move the hips, and let the two-bone solve bend the
+// knees. Both the game (core.mjs) and the capture page (stance.html) call THESE functions, for the
+// reason carry.mjs exists: a still from a page that solves its own pose is not evidence about the
+// game, and every argument we had after dark was settled by a picture.
+//
+// EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
+// up, so a world height dragged the prone legs through the floor for three builds.
+import { Vec3 } from 'playcanvas';
+import { solveTwoBoneIK } from './arm-ik.mjs?v472';
+
+/** standing hips to crouched hips, metres */
+export const CROUCH_DROP = 0.42;
+/** standing hips to sliding hips, metres */
+export const SLIDE_DROP = 0.58;
+
+const footOf = (pb, s) => pb['B-foot.' + s] || null;
+
+/**
+ * CROUCH: feet stay planted, hips drop, knees break forward.
+ * @param {object} pb      bone map (B-hips, B-thigh.L, B-shin.L, B-foot.L, ...)
+ * @param {number} blend   0 standing .. 1 full crouch
+ * @param {Vec3} forward   flattened body forward, world space
+ */
+export function fitCrouchLegs(pb, blend, forward) {
+    const hips = pb && pb['B-hips'];
+    if (!hips) return;
+    const L = footOf(pb, 'L'), R = footOf(pb, 'R');
+    if (!L || !R) return;
+    const lp = L.getPosition().clone();
+    const rp = R.getPosition().clone();
+    const hp = hips.getPosition();
+    hips.setPosition(hp.x, hp.y - CROUCH_DROP * blend, hp.z);
+    const fwd = forward || new Vec3(0, 0, -1);
+    solveTwoBoneIK(pb['B-thigh.L'], pb['B-shin.L'], L, lp, null, fwd);
+    solveTwoBoneIK(pb['B-thigh.R'], pb['B-shin.R'], R, rp, null, fwd);
+}
+
+/**
+ * SLIDE: lower than a crouch, the lead leg thrown forward and the trailing leg tucked under.
+ * Built against stance.html frames, not against theory.
+ * @param {Vec3} forward flattened body forward, world space
+ */
+export function fitSlideLegs(pb, blend, forward) {
+    const hips = pb && pb['B-hips'];
+    if (!hips) return;
+    const L = footOf(pb, 'L'), R = footOf(pb, 'R');
+    if (!L || !R) return;
+    const hp = hips.getPosition();
+    const f = forward || new Vec3(0, 0, -1);
+    const fl = Math.hypot(f.x, f.z) || 1;
+    const ux = f.x / fl, uz = f.z / fl;
+    const gy = hp.y - SLIDE_DROP * blend;                 // the sliding hips
+    hips.setPosition(hp.x, hp.y - SLIDE_DROP * blend, hp.z);
+    // lead foot 0.62 m forward on the deck, trailing foot tucked 0.18 m forward
+    const lead = new Vec3(hp.x + ux * 0.62, gy - 0.02, hp.z + uz * 0.62);
+    const trail = new Vec3(hp.x + ux * 0.18, gy - 0.02, hp.z + uz * 0.18);
+    solveTwoBoneIK(pb['B-thigh.L'], pb['B-shin.L'], L, lead, null, new Vec3(0, -1, 0));
+    solveTwoBoneIK(pb['B-thigh.R'], pb['B-shin.R'], R, trail, null, new Vec3(0, -1, 0));
+}
+
+/**
+ * PRONE: a body lying flat. Ankles at the hip line, feet 1.05 m behind the hips, knee breaking
+ * downward so it never becomes the highest point of the leg.
+ * @param {Vec3} forward flattened body forward, world space
+ */
+export function fitProneLegs(pb, forward) {
+    const hips = pb && pb['B-hips'];
+    if (!hips) return;
+    const hp = hips.getPosition();
+    const f = forward || new Vec3(0, 0, -1);
+    const fl = Math.hypot(f.x, f.z) || 1;
+    const ux = f.x / fl, uz = f.z / fl;
+    const gy = hp.y - 0.02;                               // ankles at the hip line
+    const reach = 1.05;                                   // hips to ankle, a lying leg
+    const solveLeg = (thigh, shin, foot, target) => {
+        if (!thigh || !shin || !foot) return;
+        solveTwoBoneIK(thigh, shin, foot, target, null, new Vec3(0, -1, 0));
+    };
+    solveLeg(pb['B-thigh.L'], pb['B-shin.L'], pb['B-foot.L'], new Vec3(hp.x - ux * reach, gy, hp.z - uz * reach));
+    solveLeg(pb['B-thigh.R'], pb['B-shin.R'], pb['B-foot.R'], new Vec3(hp.x - ux * reach + uz * 0.16, gy, hp.z - uz * reach - ux * 0.16));
+}

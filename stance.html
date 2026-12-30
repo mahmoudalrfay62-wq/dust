@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>DUST stance capture</title>
+<style>
+  html, body { margin: 0; background: #101216; overflow: hidden; }
+  #c { width: 520px; height: 340px; display: block; }
+  #out { position: fixed; left: 6px; bottom: 4px; width: 508px; max-height: 96px; overflow: hidden;
+         font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
+         padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
+</style>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=472" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="out">loading...</div>
+<script type="module">
+// THE PAGE THAT GIVES AN EYE A FRAME. Live-match capture on the build box dies with a
+// TargetCloseError, so gameplay states went many builds with no picture and changes shipped on
+// numbers alone. This page draws the SAME rig, the SAME clips, the SAME carry module and the SAME
+// stance poses the game uses (stance.mjs, carry.mjs), with no match running, so it captures.
+//
+//   stance.html?stance=stand|crouch|slide|prone&blend=0..1&clip=NN&rifle=0|1
+//
+// A frame from here is evidence about the game because nothing here is re-derived: if the pose
+// looks wrong in this page it is wrong in the game.
+import * as pc from 'playcanvas';
+import { fitCrouchLegs, fitSlideLegs, fitProneLegs } from './stance.mjs?v472';
+import { carryQuat } from './carry.mjs?v472';
+
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += '\n' + s; };
+out.textContent = 'booting';
+
+const q = new URLSearchParams(location.search);
+const stance = (q.get('stance') || 'stand').toLowerCase();
+const blend = parseFloat(q.get('blend') || '1');
+const proneMode = stance === 'prone';
+const wantRifle = q.get('rifle') !== '0';
+// clip: prone uses the prone container (2 = aims_rifle_in_prone_firing_stance); every other stance
+// uses the clip the game plays while standing there (36 = HumanM@AssaultRifle_Aim01, the idle)
+const wantClip = parseInt(q.get('clip') || (proneMode ? '2' : '36'), 10);
+
+const app = new pc.Application(document.getElementById('c'), { graphicsDeviceOptions: { antialias: true, alpha: false } });
+app.setCanvasFillMode(pc.FILLMODE_NONE);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.scene.ambientLight = new pc.Color(0.45, 0.47, 0.52);
+app.scene.exposure = 1.0;
+
+const cam = new pc.Entity('cam');
+cam.addComponent('camera', { clearColor: new pc.Color(0.07, 0.08, 0.10), fov: 34 });
+app.root.addChild(cam);
+if (proneMode) { cam.setPosition(2.1, 1.05, 1.5); cam.lookAt(0, 0.15, 0); }
+else { cam.setPosition(2.2, 1.25, 1.7); cam.lookAt(0, 0.85, 0); }
+const key = new pc.Entity('key');
+key.addComponent('light', { type: 'directional', intensity: 2.0 });
+key.setEulerAngles(-40, 35, 0);
+app.root.addChild(key);
+const ground = new pc.Entity('g');
+const gm = new pc.StandardMaterial(); gm.diffuse = new pc.Color(0.24, 0.25, 0.27); gm.update();
+ground.addComponent('render', { type: 'plane', material: gm });
+ground.setLocalScale(20, 1, 20);
+app.root.addChild(ground);
+
+const loadModel = (u) => new Promise((res, rej) => app.assets.loadFromUrl(u, 'container', (e, a) => (a && a.resource) ? res(a) : rej(e || new Error('load ' + u))));
+
+app.start();
+
+(async () => {
+  try {
+    const bodyAsset = await loadModel('./kev-soldier.glb?v=472');
+    const body = bodyAsset.resource.instantiateRenderEntity();
+    body.name = 'KevSoldier';
+    app.root.addChild(body);
+    const names = {}; const index = (e) => { if (e.name) names[e.name] = e; e.children.forEach(index); };
+    index(body);
+
+    const animUrl = proneMode ? './kev-prone.glb?v=472' : './kev-anims.glb?v=472';
+    const animAsset = await loadModel(animUrl);
+    const clips = (animAsset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
+    const Binder = pc.DefaultAnimBinder || pc.AnimBinder;
+    const ev = new pc.AnimEvaluator(new Binder(body));
+    const clip = clips[Math.max(0, Math.min(clips.length - 1, wantClip))];
+    log('clip ' + wantClip + ': ' + (clip ? clip.name : 'MISSING'));
+    ev.addClip(new pc.AnimClip(clip, 0, 1, true, true));
+
+    // the weapon, exactly as the game carries it: the prop bone holds the position, carry.mjs holds
+    // the orientation (barrel along the body's forward, 5 degrees down)
+    let rifle = null;
+    if (wantRifle) {
+      const prop = names['B-handProp.R'];
+      const rAsset = await loadModel('./kev-rifle.glb?v=472').catch(() => null);
+      if (prop && rAsset) {
+        rifle = rAsset.resource.instantiateRenderEntity();
+        prop.addChild(rifle);
+        rifle.setLocalPosition(0, 0, 0);
+        log('rifle on the prop bone');
+      } else log('rifle MISSING (prop ' + !!prop + ', asset ' + !!rAsset + ')');
+    }
+
+    const fwd = new pc.Vec3(0, 0, -1);          // the model faces its own -Z, as the game's does
+    const applyStance = () => {
+      if (blend <= 0) return;
+      if (stance === 'crouch') fitCrouchLegs(names, blend, fwd);
+      else if (stance === 'slide') fitSlideLegs(names, blend, fwd);
+      else if (stance === 'prone') fitProneLegs(names, fwd);
+    };
+
+    let n = 0;
+    const tick = () => {
+      ev.update(1 / 60);
+      applyStance();
+      if (rifle) rifle.setRotation(carryQuat(fwd, 5));
+      if (++n < 60) return requestAnimationFrame(tick);
+      const P = (k) => { const e = names[k]; if (!e) return null; const p = e.getWorldTransform().getTranslation(); return [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]; };
+      const hips = P('B-hips'), head = P('B-head'), knee = P('B-shin.L'), foot = P('B-foot.L'), toe = P('B-toe.L');
+      log('STATS ' + JSON.stringify({ stance, blend, hips, head, knee, foot, toe,
+        hipsFoot: (hips && foot) ? +(foot[1] - hips[1]).toFixed(2) : null,
+        hipsKnee: (hips && knee) ? +(knee[1] - hips[1]).toFixed(2) : null }));
+      log('READY');
+    };
+    requestAnimationFrame(tick);
+  } catch (e) {
+    log('FAILED ' + (e && e.message));
+  }
+})();
+</script>
+</body>
+</html>
