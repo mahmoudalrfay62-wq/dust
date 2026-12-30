@@ -19,7 +19,7 @@
 <canvas id="c"></canvas>
 <div id="top"><span id="clip">loading...</span><span id="meta">preview only</span></div>
 <div id="bar"></div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=379" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=380" } }</script>
 <script type="module">
 // ANIMATION PREVIEW. One character, plain ground, a fixed three-quarter camera from the
 // side and slightly in front, and a button per clip. No map, no bots, no HUD - the scene
@@ -88,7 +88,7 @@ function play(name) {
   [...bar.children].forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
 }
 
-app.assets.loadFromUrl('./assets/anims-core.glb?v=379', 'container', (err, asset) => {
+app.assets.loadFromUrl('./assets/anims-core.glb?v=380', 'container', (err, asset) => {
   // a container can come back with a non-null err AND a usable resource, so the
   // resource is what is checked here; treating err as fatal threw away a good set
   if (!asset || !asset.resource) { clipEl.textContent = 'set failed to load' + (err ? ': ' + err.message : ''); return; }
@@ -99,6 +99,15 @@ app.assets.loadFromUrl('./assets/anims-core.glb?v=379', 'container', (err, asset
   // states comes up empty and the body sits in its bind pose, which is the T-pose this
   // page showed on its first run.
   body.addComponent('anim', { activate: true });
+  // THE COMPONENT HAS TO BE TOLD WHERE THE BONES ARE. Left unset it looks for them from
+  // the entity it sits on, and with a container-instantiated glTF that lookup comes back
+  // empty: the states exist, the layer reports playing, and nothing moves. The rig's root
+  // node in this GLB is 'Armature'.
+  try {
+    const arm = body.findByName('Armature') || body;
+    if (body.anim) body.anim.rootBone = arm;
+    window.__rootBone = arm.name;
+  } catch (e) { window.__rootBone = 'none'; }
   const tracks = asset.resource.animations || [];
   // the mannequin ships untextured, and glTF defaults metalness to 1, which renders black
   const fix = (e) => {
