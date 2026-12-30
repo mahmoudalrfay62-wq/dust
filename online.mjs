@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v549';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v549';
+import { Net } from './net.mjs?v550';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v550';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -546,7 +546,12 @@ export function initOnline(game) {
             await rooms.hostRoom(digits, name);
             registerRoom(digits, name, 1, 'DUSTP·');
             showCreated(true); showJoining(false); showOld(false);
-            setState('you are online as ' + name + ' - tap your friend in the list, or send ' + digits, 'ok');
+            // DO NOT PAINT OVER A CONNECTION THAT ALREADY LANDED. This message is written after an
+            // await, so a friend who joined in the meantime had his "connected" replaced by "you
+            // are online" - a healthy match reading like it never connected.
+            if (rooms.state !== 'connected') {
+                setState('you are online as ' + name + ' - tap your friend in the list, or send ' + digits, 'ok');
+            }
             paintReady();
         } catch (err) {
             presenceOn = false;

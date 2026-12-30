@@ -111,7 +111,7 @@ export class Rooms {
                 this.peer.on('connection', (c) => this._attach(c));
                 this.peer.on('call', (c) => this._answerCall(c));
                 this._peerBorn = Date.now();
-                this.peer.on('open', () => plog('open', { try: attempt }));
+                this.peer.on('open', () => { plog('open', { try: attempt }); try { this._placeCall(); } catch (e) { } });
                 this.peer.on('disconnected', () => { plog('disconnected', { try: attempt }); this._wantRebuild = true; });
                 this.peer.on('close', () => { if (this._selfDestroy) return; plog('close', { try: attempt }); this._wantRebuild = true; });
                 this.peer.on('error', (e) => {
@@ -152,6 +152,7 @@ export class Rooms {
         conn.on('open', () => {
             this._set('connected');
             try { this.send({ t: 'hello', name: this.peerName || '' }); } catch (e) { }
+            try { this._placeCall(); } catch (e) { }        // a mic pressed before he arrived starts now
         });
         conn.on('data', (m) => {
             let msg = m;
@@ -190,6 +191,7 @@ export class Rooms {
         // advertising it as joinable - so his friend tapped a room that could not answer. `reconnect()`
         // alone did not bring it back; this destroys the dead peer and registers the SAME six digits
         // again, and if that keeps failing the room goes down honestly instead of lying in the list.
+        this.peer.on('open', () => { this._placeCall(); });
         this.peer.on('disconnected', () => { plog('disconnected', { host: true }); this._wantRebuild = true; });
         this.peer.on('close', () => { if (this._selfDestroy) return; plog('close', { host: true }); this._wantRebuild = true; });
         this.peer.on('open', () => plog('open', { host: true }));
@@ -340,6 +342,21 @@ export class Rooms {
         this._incomingCall = call;
     }
 
+    // THE CALL IS PLACED HERE AND NOWHERE ELSE, so it can be placed again after anything that
+    // drops it. A mic that looks live while the call is gone is worse than no mic at all.
+    _placeCall() {
+        if (!this.micOn || !this._localStream) return false;
+        if (this._call && this._call.open) return true;
+        const other = (this.conn && this.conn.peer) || null;
+        if (!this.peer || !this.peer.open || !other) return false;
+        try {
+            this._call = this.peer.call(other, this._localStream);
+            this._call.on('stream', (s) => { this._remoteStream = s; try { if (this.onVoice) this.onVoice(s); } catch (e) { } });
+            plog('voice-call', { to: other });
+            return true;
+        } catch (e) { plog('voice-call-fail', { why: String((e && e.message) || e) }); return false; }
+    }
+
     async mic(on) {
         if (!on) {
             this.micOn = false;
@@ -348,20 +365,27 @@ export class Rooms {
             this._voiceTrack = null; this._localStream = null; this._call = null;
             return true;
         }
-        if (!Rooms.micAvailable()) throw new Error('this browser will not give the page a microphone');
+        if (!Rooms.micAvailable()) throw new Error('this browser will not give the page a microphone - the game plays fine without voice');
         // the permission prompt must come from THIS tap, not from page load, or the browser
         // denies it silently and the mic looks broken
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+        let stream = null;
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+        } catch (e) {
+            // SAY WHAT TO DO ABOUT IT. "mic: NotAllowedError" tells him nothing; a button that
+            // looks on and does nothing is worse than one that explains itself.
+            const n = (e && e.name) || '';
+            if (n === 'NotAllowedError' || n === 'SecurityError') {
+                throw new Error('the browser refused the microphone. allow the mic for this site (the padlock in the address bar), then press MIC again');
+            }
+            if (n === 'NotFoundError' || n === 'DevicesNotFoundError') throw new Error('no microphone on this device');
+            throw new Error('the microphone did not start (' + (n || 'unknown') + ')');
+        }
         this._localStream = stream;
         this._voiceTrack = stream.getAudioTracks()[0];
-        const other = this.conn && this.conn.peer;
-        if (this.peer && other) {
-            try {
-                this._call = this.peer.call(other, stream);
-                this._call.on('stream', (s) => { this._remoteStream = s; try { if (this.onVoice) this.onVoice(s); } catch (e) { } });
-            } catch (e) { }
-        }
         this.micOn = true;
+        // if his friend has not joined yet the call waits for the connection instead of failing
+        this._placeCall();
         return true;
     }
 
