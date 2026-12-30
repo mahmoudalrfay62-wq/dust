@@ -7,7 +7,7 @@ import { Weapon } from './gun.mjs';
 import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v301';
 import { buildReloadPoses, poseAt } from './reload-anim.mjs?v301';
 import { Fx } from './fx.mjs?v=251';
-import { applyDustSky, applySunsetSky } from './dust-sky.mjs?v=344';
+import { applyDustSky, applySunsetSky, applyPhotoSky } from './dust-sky.mjs?v=352';
 import { DeathRagdoll } from './ragdoll-bots.mjs?v=2';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
@@ -71,7 +71,7 @@ const KNEEL_DROP = 0.529;    // metres the body root sinks, derived from the fro
 // the haze and the painted shadows all agree: elevation 13 degrees is low enough to rake
 // across the yard and throw long shadows, azimuth 236 puts the sun behind the yard's
 // south-west so the front faces catch it.
-const SUNSET = { elev: 13, az: 236 };
+const SUNSET = { elev: 51.3, az: 34.8 };   // the sun in the photographed panorama
 
 // A team deathmatch needs a number to reach and a clock to run out.
 const MATCH_SCORE_LIMIT = 30;
@@ -1598,14 +1598,28 @@ export class Game extends Script {
             let day = false;
             try { day = new URLSearchParams(location.search).get('sky') === 'day'; } catch (e) { }
             if (!day) {
-                try {
-                    applySunsetSky(this.app);
+                // THE PHOTOGRAPHED SKY IS THE DEFAULT NOW. Everything painted - the gradient
+                // sphere, the lobed cloud clusters and the billboard sun disc - is switched
+                // off with it, because the picture already carries the clouds and the sun.
+                applyPhotoSky(this.app, './assets/sky-4k.jpg').then(() => {
                     if (this.gradientSky) this.gradientSky.enabled = false;
-                    return;
-                } catch (e) {
-                    console.warn('sunset sky failed, falling back to the gradient', e);
-                    if (this.gradientSky) this.gradientSky.enabled = true;
-                }
+                    if (this.sunDisc) this.sunDisc.enabled = false;
+                    // the fog takes the horizon's own colour, so the ground fades into the
+                    // photograph instead of into a purple band
+                    try {
+                        this.app.scene.fog.color = new Color(0.80, 0.85, 0.90);
+                        this.app.scene.fog.start = 40;
+                        this.app.scene.fog.end = 165;
+                    } catch (e) { }
+                    console.log('photo sky in');
+                }).catch((e) => {
+                    console.warn('photo sky failed, falling back to the painted sunset', e);
+                    try {
+                        applySunsetSky(this.app);
+                        if (this.gradientSky) this.gradientSky.enabled = false;
+                    } catch (e2) { if (this.gradientSky) this.gradientSky.enabled = true; }
+                });
+                return;
             }
             applyDustSky(this.app, './assets/dust-sky-day-1k.hdr').then(() => {
                 // THE HDR IS ONLY THE ENVIRONMENT HERE. Its own skybox is a bright day
@@ -1642,7 +1656,7 @@ export class Game extends Script {
         // with shadows off. A low sun still reads at a 512 map over 25 m, and past that
         // distance the fog has taken over anyway.
         sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.78, 0.60), intensity: 1.95,
-            castShadows: true, shadowResolution: 512, shadowDistance: 25, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
+            castShadows: true, shadowResolution: 1024, shadowDistance: 90, normalOffsetBias: 0.08, shadowIntensity: 1.0 });
         sun.setEulerAngles(-SUNSET.elev, SUNSET.az, 0);
         this.world.addChild(sun);
         this.sun = sun;
@@ -1697,7 +1711,7 @@ export class Game extends Script {
         // DARK, WARM, MILITARY. The flat blue ambient was what made the map read as a
         // bright showroom; the sky supplies most of the ambient through the env atlas,
         // so this only lifts the deepest shadows a little.
-        this.app.scene.ambientLight = new Color(0.070, 0.068, 0.090);
+        this.app.scene.ambientLight = new Color(0.030, 0.032, 0.045);
         this.app.scene.fog.type = 'linear';
         this.app.scene.fog.color = new Color(0.74, 0.52, 0.30);
         this.app.scene.fog.start = 22;
@@ -4925,6 +4939,14 @@ export class Game extends Script {
                 try {
                     const fov = this.camera.camera.fov;
                     w = 0.85 * 2 * 7 * Math.tan((fov * Math.PI) / 360);
+                    // A BALL, NOT FIRE POURING OFF THE TOP. The quad stands on the ground, so its
+                    // height is its width; at close range the old size put the top of the fire
+                    // past the top of the screen. The cap keeps the top inside the upper edge of
+                    // the view for the distance he is actually standing at.
+                    const cp = this.camera.getPosition();
+                    const dd = Math.hypot(cp.x - x, cp.y - y, cp.z - z);
+                    const half = Math.tan((fov * Math.PI) / 360);
+                    w = Math.min(w, Math.max(R * 0.9, dd * half * 0.95 + 1.5));
                 } catch (err) { }
                 e.setLocalScale(w * 0.35, w * 0.35, w * 0.35);
                 parts.push({ e, flip: fr, s0: w * 0.35, s1: w, life: 0.8, fire: true, frame: -1, idx: 0, bx: x, bz: z, base: y + 0.05 });
@@ -4932,14 +4954,23 @@ export class Game extends Script {
             // SMOKE: twelve billboards just behind the fire, alpha, rolling up and out, dark at
             // the base and lighter as they climb. They outlive the fire by a second and a half.
             for (let i = 0; i < 12; i++) {
-                const a = Math.random() * Math.PI * 2, rr = Math.random() * R * 0.34;
+                const a = Math.random() * Math.PI * 2, rr = R * (0.12 + Math.random() * 0.45);
                 const px = x + Math.cos(a) * rr, pz = z + Math.sin(a) * rr;
                 const t = tex.smoke[(Math.random() * tex.smoke.length) | 0];
                 const e = this._blastQuad(t, false, new Color(0.44, 0.42, 0.39));
                 if (!e) continue;
-                const s0 = R * (0.20 + Math.random() * 0.12), s1 = s0 * (3.6 + Math.random() * 1.6);
+                // AND IT MUST NOT COVER THE SCREEN. The old puffs grew to ten metres across, which
+                // is what put a pale curtain over the view and under his controls. Each one now
+                // stops at about a third of the damage radius, so the column reads as smoke
+                // rolling out of the blast rather than as fog in front of the camera.
+                const s0 = R * (0.14 + Math.random() * 0.10);
+                const s1 = Math.min(R * 0.62, s0 * (2.2 + Math.random() * 1.3));
                 e.setPosition(px, y + 0.4 + Math.random() * 0.7, pz);
-                parts.push({ e, s0, s1, life: 1.5 + Math.random() * 1.0, t: 0, up: 0.7 + Math.random() * 1.1, roll: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.8, fire: false, dir: [Math.cos(a), Math.sin(a)] });
+                // RANGE, NOT A CURTAIN. Twelve puffs at one grey and one opacity stack into the
+                // pale wash he complained about. Each one now starts dark and ends light on its
+                // own curve, and no puff is allowed past its own opacity ceiling.
+                parts.push({ e, s0, s1, life: 1.5 + Math.random() * 1.0, t: 0, up: 0.7 + Math.random() * 1.1, roll: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 1.6, fire: false, dir: [Math.cos(a), Math.sin(a)],
+                    tint0: 0.24 + Math.random() * 0.14, tint1: 0.52 + Math.random() * 0.26, opMax: 0.25 + Math.random() * 0.35 });
             }
         }
         const t0 = performance.now();
@@ -4968,7 +4999,10 @@ export class Game extends Script {
                 // fire holds full brightness then goes; smoke starts thin, thickens, then thins
                 const op = p.fire ? (1 - k * k) : Math.min(1, k * 5) * (1 - k * k);
                 p.e._mat.setParameter('uColor', [p.e._col.r, p.e._col.g, p.e._col.b, op]);
-                if (!p.fire) { const g = 0.44 + 0.34 * Math.min(1, k * 1.6); p.e._mat.setParameter('uColor', [g, g * 0.96, g * 0.91, op]); }
+                if (!p.fire) {
+                    const g = (p.tint0 || 0.3) + ((p.tint1 || 0.6) - (p.tint0 || 0.3)) * Math.min(1, k * 1.6);
+                    p.e._mat.setParameter('uColor', [g, g * 0.96, g * 0.91, op * (p.opMax || 0.45)]);
+                }
             }
             if (flash) flash.light.intensity = Math.max(0, 9 * (1 - el / 0.33));
             if (alive > 0) requestAnimationFrame(step);

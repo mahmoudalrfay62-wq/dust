@@ -222,3 +222,60 @@ export function applySunsetSky(app) {
     tuneScene(app);
     return envAtlas;
 }
+
+// A PHOTOGRAPHED SKY, NOT A PAINTED ONE. He asked for blue with real clouds and a visible
+// sun, and no amount of procedural painting gives that: this is a 4096x2048 equirectangular
+// panorama (Poly Haven kloofendal_48d_partly_cloudy_puresky, CC0), turned into the scene
+// skybox and into the environment atlas so the light in the sky and the light on the metal
+// are the same light.
+export function applyPhotoSky(app, url = './assets/sky-4k.jpg') {
+    return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+            try {
+                // THE SKYBOX SOURCE IS HALF SIZE. A 4096x2048 source makes a 1024-per-face
+                // cubemap with full mips, and on a software renderer that is a stall per frame
+                // for a sky that is a smooth gradient to the eye. 2048x1024 is the same sky and
+                // a quarter of the texture memory on his phone.
+                const W2 = Math.min(2048, img.width), H2 = W2 / 2;
+                const cv0 = document.createElement('canvas');
+                cv0.width = W2; cv0.height = H2;
+                cv0.getContext('2d').drawImage(img, 0, 0, W2, H2);
+                const tex = new Texture(app.graphicsDevice, {
+                    width: W2, height: H2, format: PIXELFORMAT_RGBA8,
+                    mipmaps: true, minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR,
+                    addressU: ADDRESS_REPEAT, addressV: ADDRESS_CLAMP_TO_EDGE, name: 'photoSky'
+                });
+                tex.setSource(cv0);
+                const skybox = EnvLighting.generateSkyboxCubemap(tex);
+                // THE ENVIRONMENT ATLAS IS BUILT FROM A QUARTER-SIZE COPY. Prefiltering a
+                // 4096x2048 panorama on the main thread is seconds of stall on a phone, and
+                // the atlas is 512 wide either way - the full-resolution image is only needed
+                // for the sky he actually looks at.
+                let src = tex;
+                try {
+                    const cv = document.createElement('canvas');
+                    cv.width = Math.min(1024, img.width); cv.height = cv.width / 2;
+                    const c2 = cv.getContext('2d');
+                    c2.drawImage(cv0, 0, 0, cv.width, cv.height);
+                    src = new Texture(app.graphicsDevice, {
+                        width: cv.width, height: cv.height, format: PIXELFORMAT_RGBA8,
+                        mipmaps: false, minFilter: FILTER_LINEAR, magFilter: FILTER_LINEAR,
+                        addressU: ADDRESS_REPEAT, addressV: ADDRESS_CLAMP_TO_EDGE, name: 'photoSkyLight'
+                    });
+                    src.setSource(cv);
+                } catch (e) { src = tex; }
+                const lighting = EnvLighting.generateLightingSource(src);
+                const envAtlas = EnvLighting.generateAtlas(lighting);
+                lighting.destroy();
+                app.scene.skybox = skybox;
+                app.scene.envAtlas = envAtlas;
+                app.scene.skyboxIntensity = 1.0;
+                tuneScene(app);
+                resolve(envAtlas);
+            } catch (e) { reject(e); }
+        };
+        img.onerror = () => reject(new Error('photo sky failed to load: ' + url));
+        img.src = url;
+    });
+}
