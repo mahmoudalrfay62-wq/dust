@@ -30,8 +30,8 @@
 // A frame from here is evidence about the game because nothing here is re-derived: if the pose
 // looks wrong in this page it is wrong in the game.
 import * as pc from 'playcanvas';
-import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward, reclineTorso, levelHead } from './stance.mjs?v482';
-import { carryQuat, dressRifle } from './carry.mjs?v482';
+import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward, reclineTorso, levelHead } from './stance.mjs?v483';
+import { carryQuat, dressRifle } from './carry.mjs?v483';
 
 const out = document.getElementById('out');
 const log = (s) => { out.textContent += '\n' + s; };
@@ -118,7 +118,7 @@ app.start();
     const applyStance = () => {
       if (blend <= 0) return;
       if (stance === 'crouch') fitCrouchLegs(names, blend, fwd);
-      else if (stance === 'slide') { fitSlideLegs(names, blend, fwd, { back }); reclineTorso(names, lean * blend, fwd); levelHead(names); }
+      else if (stance === 'slide') { fitSlideLegs(names, blend, fwd, { back, lean }); levelHead(names); }
       else if (stance === 'prone') { fitProneLegs(names, fwd); liftProneHead(names); }
     };
 

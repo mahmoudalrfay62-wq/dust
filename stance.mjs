@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v482';
+import { solveTwoBoneIK } from './arm-ik.mjs?v483';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -68,6 +68,18 @@ export function fitSlideLegs(pb, blend, forward, opts) {
     const trail = new Vec3(hp.x - ux * 0.12, deck, hp.z - uz * 0.12);
     // the hips slide back over the trailing leg, which is what makes the body long instead of stacked
     hips.setPosition(hp.x - ux * back, hp.y - SLIDE_DROP * blend, hp.z - uz * back);
+    // THE RECLINE GOES ON THE HIPS, NOT THE SPINE. A rotation written onto B-spine moved nothing at
+    // all (the head height did not change between a 50 and a 70 degree lean), so the spine bone is
+    // not the parent of the torso in this rig. The hips are, and the legs are solved AFTER this, so
+    // they still land on their planted targets while everything above leans back.
+    const lean = (opts && opts.lean != null) ? opts.lean : -50;
+    if (lean) {
+        const axis = new Vec3(-uz, 0, ux);                 // up x forward, flattened
+        const q = new Quat();
+        q.setFromAxisAngle(axis, lean * Math.PI / 180);
+        q.mul(hips.getRotation().clone());
+        hips.setRotation(q);
+    }
     solveTwoBoneIK(pb['B-thigh.L'], pb['B-shin.L'], L, lead, null, new Vec3(0, -1, 0));
     solveTwoBoneIK(pb['B-thigh.R'], pb['B-shin.R'], R, trail, null, new Vec3(0, -1, 0));
 }
