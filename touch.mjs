@@ -99,7 +99,7 @@ export function initTouchControls(mv, wp, app) {
     // at 30-40% opacity, a white glyph, NO border and NO label. The glyphs are
     // inline SVG so nothing depends on a font shipping a unicode symbol.
     const ICON = {
-        fire: '<path d="M24 10c4.4 0 7 3.4 7 8v8c0 5.5-3.1 9-7 9s-7-3.5-7-9v-8c0-4.6 2.6-8 7-8z" fill="currentColor"/><path d="M20 36h8v3.6h-8z" fill="currentColor" opacity=".85"/>',
+        fire: '<path d="M24 7l6 9v16l-6 9-6-9V16z" fill="currentColor"/><path d="M20 40h8v3.6h-8z" fill="currentColor" opacity=".85"/>',
         aim: '<circle cx="24" cy="24" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M24 8v7M24 33v7M8 24h7M33 24h7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
         jump: '<path d="M24 34V15M15.5 23.5L24 14l8.5 9.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
         crouch: '<path d="M24 13v10M16.5 22.5L24 31l7.5-8.5" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 35h18" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
@@ -117,6 +117,13 @@ export function initTouchControls(mv, wp, app) {
         const el = document.createElement('div');
         el.dataset.btn = '1';
         el.dataset.label = label;
+        // AN ID AND A NAME ON EVERY DISC. A probe reading the icon shape mistook the fire disc
+        // for a microphone - its flame was drawn as a vertical capsule - and reported that the
+        // biggest button on the screen did nothing. Naming them removes the guesswork for
+        // anybody, human or not, looking at this layer.
+        el.id = 'btn-' + String(label).toLowerCase();
+        el.setAttribute('aria-label', label);
+        el.setAttribute('role', 'button');
         el.style.cssText = [
             'position:absolute', 'border-radius:50%',
             'display:flex', 'align-items:center', 'justify-content:center',
@@ -679,10 +686,11 @@ export function initTouchControls(mv, wp, app) {
         if (svg) svg.innerHTML = ICON[key] || '';
     };
     const stanceTimer = setInterval(stanceTick, 200);
+    // ONE PRESS STEPS THE STANCE DOWN. This handler used to hand a press to a slide when it
+    // thought he was sprinting, so the first press from standing did nothing he could see and it
+    // took two to crouch. SLIDE is its own disc, so this one only ever cycles the stance.
     bindButton(stanceBtn, () => {
-        const sprinting = mv.sprintAmount !== undefined ? mv.sprintAmount > 0.5 : (mv.speed > (mv.walkSpeed || 4) * 1.25);
-        if (sprinting && mv.slide) mv.slide();
-        else if (mv.cycleStance) mv.cycleStance();
+        if (mv.cycleStance) mv.cycleStance();
         else if (mv.toggleCrouch) mv.toggleCrouch();
     }, null);
     bindButton(grenade, () => {
