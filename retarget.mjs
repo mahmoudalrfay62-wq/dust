@@ -146,6 +146,17 @@ export class Retargeter {
         this._q = new pc.Quat();
         this._i = new pc.Quat();
         this._p = new pc.Quat();
+        // THE ARM CHAIN IS AIMED, NOT ROTATED. Copying rotations cannot bridge an A-pose bind
+        // to a T-pose bind: measured, the hands came out 36 cm high with the corrected local
+        // form and 65 cm low with per-bone axis alignment. So the arms are driven by POSITION
+        // instead - each arm bone is turned so that it points at where the clip's next joint
+        // actually is, in world space, which never consults either rig's rest orientation for
+        // direction. The chain is walked from the clavicle down so each bone is aimed after
+        // its parent has already moved.
+        this.armChain = ['clavicle_l', 'upperarm_l', 'lowerarm_l', 'hand_l',
+                         'clavicle_r', 'upperarm_r', 'lowerarm_r', 'hand_r'];
+        this.pairsBySrc = new Map();
+        for (const [src, dst] of this.res.pairs) this.pairsBySrc.set(src, dst);
     }
 
     get coverage() {
@@ -180,6 +191,46 @@ export class Retargeter {
             if (rec.align) { this._q.copy(rec.align).mul(this._q).mul(rec.alignInv); }
             this._q.copy(rec.dstRest).mul(this._q);
             dst.setLocalRotation(this._q);
+        }
+        this._aimArms(srcBones);
+    }
+
+    // Look-at retarget for the arm chain. For each arm bone: the direction from that bone to
+    // the clip rig's child joint, applied to the soldier's own bone, using the world rotation
+    // that swings the soldier's current bone direction onto it.
+    _aimArms(srcBones) {
+        const tmpA = new pc.Vec3(), tmpB = new pc.Vec3(), axis = new pc.Vec3();
+        for (let i = 0; i < this.armChain.length; i++) {
+            const srcName = this.armChain[i];
+            const dst = this.pairsBySrc.get(srcName);
+            const sb = srcBones[srcName];
+            if (!dst || !sb) continue;
+            // the child this bone should point at, in each rig
+            const srcChildName = this.armChain[i + 1];
+            const srcChild = (srcChildName && srcChildName.slice(-2) === srcName.slice(-2)) ? srcBones[srcChildName] : null;
+            const dstChild = (srcChildName && srcChildName.slice(-2) === srcName.slice(-2)) ? this.pairsBySrc.get(srcChildName) : null;
+            if (!srcChild || !dstChild) continue;
+            const sp = sb.getPosition(), sc = srcChild.getPosition();
+            const dp = dst.getPosition(), dc = dstChild.getPosition();
+            tmpA.sub2(sc, sp);                       // where the clip points this bone
+            tmpB.sub2(dc, dp);                       // where the soldier points it now
+            if (tmpA.lengthSq() < 1e-8 || tmpB.lengthSq() < 1e-8) continue;
+            tmpA.normalize(); tmpB.normalize();
+            const dot = Math.max(-1, Math.min(1, tmpA.dot(tmpB)));
+            if (dot > 0.99995) continue;
+            axis.cross(tmpB, tmpA);
+            if (axis.lengthSq() < 1e-10) continue;
+            axis.normalize();
+            const swing = new pc.Quat();
+            swing.setFromAxisAngle(axis, Math.acos(dot) * 180 / Math.PI);
+            const world = dst.getWorldTransform().getRotation(new pc.Quat());
+            world.mul(swing);
+            const parent = dst.parent;
+            if (parent) {
+                const pq = parent.getWorldTransform().getRotation(new pc.Quat()).invert();
+                world.mul(pq);
+            }
+            dst.setLocalRotation(world);
         }
     }
 
