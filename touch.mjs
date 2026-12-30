@@ -63,11 +63,21 @@ export function initTouchControls(mv, wp, app) {
     const existing = document.getElementById('dust-touch');
     if (existing) return existing;
     const pressStyle = document.createElement('style');
-    pressStyle.textContent = '#dust-touch [data-btn].dust-pressed{' +
+    // THE HIT BOX IS THE SQUARE, THE PLATE IS THE CIRCLE. A round element is only hittable
+    // inside its circle, so every corner of a disc fell through to whatever sat behind it -
+    // and with the discs packed together, the top of FIRE was AIM's circle. The element is a
+    // plain square now (fully hittable) and the round plate is painted by ::before, which
+    // takes no hits of its own. The look is identical; the whole box is the button.
+    pressStyle.textContent = '#dust-touch [data-btn].dust-pressed::before{' +
         'background:radial-gradient(circle at 50% 34%, rgba(255,255,255,.34), rgba(255,138,61,.30) 58%, rgba(20,12,6,.55)) !important;' +
         'border-color:rgba(255,190,140,.85) !important;' +
-        'box-shadow:inset 0 0 0 2px rgba(255,190,140,.45), 0 0 18px rgba(255,138,61,.35) !important;' +
-        'transform:scale(.94); }';
+        'box-shadow:inset 0 0 0 2px rgba(255,190,140,.45), 0 0 18px rgba(255,138,61,.35) !important; }' +
+        '#dust-touch [data-btn].dust-pressed{ transform:scale(.94); }' +
+        '#dust-touch [data-btn]::before{ content:""; position:absolute; inset:0; border-radius:50%; pointer-events:none;' +
+        'background:radial-gradient(circle at 50% 34%, rgba(255,255,255,.16), rgba(12,17,24,var(--pa,.5)) 58%, rgba(6,9,13,var(--pb,.64)));' +
+        'border:1.5px solid rgba(230,240,255,.30); box-sizing:border-box;' +
+        'box-shadow:inset 0 1px 0 rgba(255,255,255,.22), inset 0 -6px 14px rgba(0,0,0,.30), 0 3px 12px rgba(0,0,0,.45); }' +
+        '#dust-touch [data-btn] svg{ position:relative; z-index:1; }';
     document.head.appendChild(pressStyle);
 
     const root = document.createElement('div');
@@ -157,17 +167,21 @@ export function initTouchControls(mv, wp, app) {
         // with a lit top edge, a soft outer shadow and a crisp white glyph - the shape a
         // modern mobile shooter uses - and the pressed state is a visible change rather than
         // a slightly brighter fill.
+        // no border-radius, no background, no border on the ELEMENT: it is the square hit box.
+        // The plate that used to be here is drawn by [data-btn]::before (see pressStyle above).
+        el.style.setProperty('--pa', String(alpha));
+        el.style.setProperty('--pb', String(Math.min(0.62, alpha + 0.14)));
         el.style.cssText = [
-            'position:absolute', 'border-radius:50%',
+            'position:absolute',
             'display:flex', 'align-items:center', 'justify-content:center',
             'color:rgba(255,255,255,.95)',
-            'background:radial-gradient(circle at 50% 34%, rgba(255,255,255,.16), rgba(12,17,24,' + alpha + ') 58%, rgba(6,9,13,' + Math.min(0.62, alpha + 0.14) + '))',
-            'border:1.5px solid rgba(230,240,255,.30)', 'box-sizing:border-box',
-            'box-shadow:inset 0 1px 0 rgba(255,255,255,.22), inset 0 -6px 14px rgba(0,0,0,.30), 0 3px 12px rgba(0,0,0,.45)',
+            'box-sizing:border-box',
             'text-shadow:none', 'z-index:3', 'pointer-events:auto', 'touch-action:none',
-            'transition:transform .06s linear, box-shadow .06s linear, background-color .06s linear',
+            'transition:transform .06s linear',
             '-webkit-tap-highlight-color:transparent'
         ].join(';');
+        el.style.setProperty('--pa', String(alpha));
+        el.style.setProperty('--pb', String(Math.min(0.62, alpha + 0.14)));
         el.innerHTML = '<svg viewBox="0 0 48 48" width="100%" height="100%" style="display:block;padding:24%;box-sizing:border-box;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))">' + (ICON[icon] || '') + '</svg>';
         root.appendChild(el);
         return el;
@@ -284,14 +298,21 @@ export function initTouchControls(mv, wp, app) {
             const bottom = Math.round(h * (1 - yf) - size / 2);
             place(el, size, right, bottom);
         };
-        place(fire, fireS, fireR, bpad);
-        // FIRE stays the biggest disc in the corner and the stick is untouched.
-        placeAt(aim, aimS, 0.90, 0.58);          // just above FIRE, under the same thumb
-        placeAt(jump, jumpS, 0.79, 0.70);        // the compact cluster, right of the thumb
-        placeAt(stanceBtn, stanceS, 0.79, 0.585);
-        placeAt(slideBtn, stanceS, 0.79, 0.47);
-        placeAt(reloadBtn, reloadS, 0.66, 0.62); // a step further in, out of FIRE's path
-        placeAt(grenade, nadeS, 0.66, 0.78);
+        // NO TWO HIT BOXES MAY OVERLAP. The audit measured the old fractions: 47% of FIRE's
+        // box fired, 28% aimed, 14% was STANCE, 11% JUMP - he pressed fire and aimed instead.
+        // These are three columns built from each disc's own size plus one GAP, so a box can
+        // never reach into its neighbour's: column 0 = FIRE (AIM above it), column 1 = JUMP,
+        // STANCE, SLIDE stacked, column 2 = RELOAD with GRENADE above it.
+        const colA = rEdge;
+        const colB = colA + fireS + GAP;
+        const colC = colB + Math.max(jumpS, stanceS) + GAP;
+        place(fire, fireS, colA, bpad);
+        place(aim, aimS, colA, bpad + fireS + GAP);
+        place(jump, jumpS, colB, bpad);
+        place(stanceBtn, stanceS, colB, bpad + jumpS + GAP);
+        place(slideBtn, stanceS, colB, bpad + jumpS + stanceS + GAP * 2);
+        place(reloadBtn, reloadS, colC, bpad);
+        place(grenade, nadeS, colC, bpad + reloadS + GAP);
         // the arrows, when he switches them on: two narrow vertical strips at the far
         // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
         // against the edge points right; the one inside it points left. Nothing about
@@ -526,18 +547,21 @@ export function initTouchControls(mv, wp, app) {
     // unexpected element under the finger, and a wrong answer here is the
     // difference between a look drag and a dead screen. Every disc claims its own
     // circle plus a little padding; everything else is a look drag.
+    // A BOX TEST, NOT A CIRCLE. The element's hit box is square now, so a circular test here
+    // would disagree with the browser: a thumb on the corner of FIRE would look like a look
+    // drag to this layer while the DOM said the button. Padding is 0 by default for the same
+    // reason - a padded circle was what let one disc claim its neighbour's edge.
     const discAt = (el, sx, sy, pad) => {
         const r = el.getBoundingClientRect();
         if (!r || r.width <= 0) return false;
-        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-        const rad = r.width / 2 + (pad || 6);
-        return (sx - cx) * (sx - cx) + (sy - cy) * (sy - cy) <= rad * rad;
+        const p = pad || 0;
+        return sx >= r.left - p && sx <= r.right + p && sy >= r.top - p && sy <= r.bottom + p;
     };
     const overButton = (sx, sy) => {
         const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade];
         if (padEl) list.push(padEl);
         if (typeof gear !== 'undefined' && gear) list.push(gear);
-        for (let i = 0; i < list.length; i++) if (list[i] && discAt(list[i], sx, sy, 6)) return true;
+        for (let i = 0; i < list.length; i++) if (list[i] && discAt(list[i], sx, sy, 0)) return true;
         return false;
     };
     // Every finger currently on the glass. A look drag used to be refused
