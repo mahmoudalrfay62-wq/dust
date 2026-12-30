@@ -149,6 +149,13 @@ export class Retargeter {
         // the clip body facing 90 degrees off its direction of travel; to know whether that is
         // the retarget twisting the body or just the two rigs' rest poses differing, the only
         // valid reference is this body's own rest shoulder line.
+        // THE ORDER AND THE TWO REST CHAINS. The rest correction has to be done in world
+        // space, not per bone: q = dstRest * inv(srcRest) * q_src is only right when the two
+        // parents' frames agree, and ValveBiped's spine axes do not agree with the clip rig's
+        // - which left the torso rolled 90 degrees about its own axis (measured against an
+        // untouched control body). Composing both chains from their roots makes the correction
+        // frame-free: the clip's world delta from its own rest, applied to the soldier's rest.
+        this.order = [];
         this.restShoulders = null;
         try {
             const l = this.pairsBySrc.get('clavicle_l'), r = this.pairsBySrc.get('clavicle_r');
@@ -159,6 +166,44 @@ export class Retargeter {
                 this.restShoulders = { x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3) };
             }
         } catch (e) { }
+    }
+
+    // PARENT-FIRST ORDER AND THE TWO REST CHAINS, built once.
+    _buildOrder() {
+        const srcNames = new Map();
+        for (const [srcName, dst] of this.res.pairs) srcNames.set(srcName, dst);
+        const srcEntities = indexByName(this.src);
+        const entries = this.res.pairs.map(([srcName, dst]) => {
+            // nearest mapped ancestor, walking up the SOURCE hierarchy
+            let anc = null;
+            let e = srcEntities[srcName] ? srcEntities[srcName].parent : null;
+            while (e) { if (srcNames.has(e.name)) { anc = e.name; break; } e = e.parent; }
+            return { src: srcName, dst, parent: anc, sb: srcEntities[srcName] || null };
+        });
+        const placed = new Map();
+        const out = [];
+        let guard = 0;
+        while (out.length < entries.length && guard++ < 200) {
+            for (const en of entries) {
+                if (placed.has(en.src)) continue;
+                if (en.parent && !placed.has(en.parent)) continue;
+                en.parentIdx = en.parent ? placed.get(en.parent) : -1;
+                placed.set(en.src, out.length);
+                out.push(en);
+            }
+        }
+        // the rest rotations, composed down each chain from an identity base
+        const R = (q) => new pc.Quat().copy(q);
+        for (const en of out) {
+            if (!en.sb || !en.dst) { en.skip = true; continue; }
+            const sLocal = R(en.sb.getLocalRotation());
+            const dLocal = R(en.dst.getLocalRotation());
+            const base = en.parentIdx >= 0 ? out[en.parentIdx] : null;
+            en.srcRestW = (base ? base.srcRestW.clone() : new pc.Quat()).mul(sLocal);
+            en.dstRestW = (base ? base.dstRestW.clone() : new pc.Quat()).mul(dLocal);
+        }
+        this.order = out.filter((e) => !e.skip);
+        this.rootSrc = this.order.length ? this.order[0].src : null;
     }
 
     get coverage() {
@@ -180,18 +225,30 @@ export class Retargeter {
         if (!this.evaluator) return;
         this.evaluator.update(Math.max(0, Math.min(0.1, dt || 0)));
         const srcBones = indexByName(this.src);
-        for (const [src, rec] of this.rest) {
-            const sb = srcBones[src];
-            const dst = rec.dst;
-            if (!sb || !dst) continue;
-            // q_dst = dstRest * inverse(srcRest) * q_src: the clip's rotation expressed
-            // relative to the source bone's rest, then applied on top of the target's rest.
-            this._i.copy(rec.srcRest).invert();
-            // delta in the source bone's own frame
-            this._q.copy(this._i).mul(sb.getLocalRotation());
-            // put on top of the soldier's own rest pose
-            this._q.copy(rec.dstRest).mul(this._q);
-            dst.setLocalRotation(this._q);
+        if (!this.order || !this.order.length) this._buildOrder();
+        // THE WORLD-SPACE COPY PASS. For each bone, in parent-first order:
+        //   W_src   = the clip's world rotation for this bone, composed from its own root
+        //   W_dst   = base * dstRest * inv(srcRest) * W_src
+        //   local   = inv(W_dst parent) * W_dst
+        // The base is the soldier's LIVE parent frame, read fresh, so the body keeps the
+        // yaw the game gives it and only the clip's own motion is transferred.
+        const order = this.order;
+        // READ FRESH EVERY FRAME: the character turns, and a base captured once would pin the
+        // body's facing to whatever yaw it had on the first frame.
+        const rootDst = order[0] && order[0].dst;
+        this._baseQ = rootDst && rootDst.parent
+            ? new pc.Quat().setFromMat4(rootDst.parent.getWorldTransform())
+            : new pc.Quat();
+        for (let i = 0; i < order.length; i++) {
+            const en = order[i];
+            if (!en.sb || !en.dst) continue;
+            const parent = en.parentIdx >= 0 ? order[en.parentIdx] : null;
+            en.srcW = (parent && parent.srcW ? parent.srcW.clone() : new pc.Quat()).mul(en.sb.getLocalRotation());
+            const base = en.parentIdx >= 0 ? (parent.dstW || this._baseQ) : this._baseQ;
+            const world = base.clone().mul(en.dstRestW).mul(en.srcRestW.clone().invert()).mul(en.srcW);
+            en.dstW = world;
+            const parentWorld = en.parentIdx >= 0 ? (parent.dstW || this._baseQ) : this._baseQ;
+            en.dst.setLocalRotation(parentWorld.clone().invert().mul(world));
         }
         // THE ARM AIM PASS IS OFF. It was tried two ways on the served build and measured:
         // the local-frame swing put the idle hands 0.67 m BELOW the pelvis against the clip's
@@ -200,7 +257,6 @@ export class Retargeter {
         // result so far: feet within 2 cm, hands 0.36 m high. So the aim pass is not called
         // until the bone-length and hierarchy order of the arm chain has been worked out
         // properly, which is a bigger job than a timeboxed attempt.
-        this._anchorPelvis();
         this._aimArms(srcBones);
     }
 
@@ -215,29 +271,6 @@ export class Retargeter {
     //     plane of the arm.
     // So both chains are composed here from local rotations only, which no scene update can
     // leave stale, and each bone's aim is solved in the frame of its own parent.
-    // ONE CONSTANT, MEASURED ONCE: the world rotation that puts the soldier's pelvis back on
-    // its own rest orientation. It is fixed on the first posed frame and never recomputed, so
-    // the clip still animates - only the 90 degree rig offset is cancelled.
-    _anchorPelvis() {
-        const p = this.pairsBySrc.get('pelvis');
-        if (!p || !p.parent) return;
-        const worldRot = (e) => new pc.Quat().setFromMat4(e.getWorldTransform());
-        const parentW = worldRot(p.parent);
-        const nowW = parentW.clone().mul(p.getLocalRotation());
-        if (!this.pelvisRest) {
-            this.pelvisRest = nowW.clone();
-            return;
-        }
-        if (!this.pelvisFix) {
-            // D = rest * inverse(now): at this frame the body sits exactly as it rests
-            this.pelvisFix = this.pelvisRest.clone().mul(nowW.clone().invert());
-            const e = this.pelvisFix.getEulerAngles();
-            this.pelvisFixEuler = [+e.x.toFixed(1), +e.y.toFixed(1), +e.z.toFixed(1)];
-        }
-        const fixedWorld = this.pelvisFix.clone().mul(nowW);
-        p.setLocalRotation(parentW.clone().invert().mul(fixedWorld));
-    }
-
     _aimArms(srcBones) {
         const v3 = (x, y, z) => new pc.Vec3(x, y, z);
         const worldRot = (e) => new pc.Quat().setFromMat4(e.getWorldTransform());
