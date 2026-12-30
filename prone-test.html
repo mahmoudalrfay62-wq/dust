@@ -10,7 +10,7 @@
          font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
          padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
 </style>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=457" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=458" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -43,15 +43,17 @@ app.root.addChild(ground);
 
 const loadModel = (u) => new Promise((res, rej) => app.assets.loadFromUrl(u, 'container', (e, a) => (a && a.resource) ? res(a) : rej(e || new Error('load ' + u))));
 
+app.start();
+
 (async () => {
   try {
     const q = new URLSearchParams(location.search);
     const wantClip = parseInt(q.get('clip') || '2', 10);      // 2 = aims_rifle_in_prone_firing_stance
-    const bodyAsset = await loadModel('./kev-soldier.glb?v=457');
+    const bodyAsset = await loadModel('./kev-soldier.glb?v=458');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'KevSoldier';
     app.root.addChild(body);
-    const proneAsset = await loadModel('./kev-prone.glb?v=457');
+    const proneAsset = await loadModel('./kev-prone.glb?v=458');
     const clips = (proneAsset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
     log('prone clips: ' + clips.length);
     const names = {}; const index = (e) => { if (e.name) names[e.name] = e; e.children.forEach(index); };
