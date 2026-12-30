@@ -79,6 +79,7 @@ scene.add(rim);
 
 let mixer = null, actions = [], clips = [], current = -1, orbit = 0, bodyRoot = null;
 let fit = { c: new THREE.Vector3(0, 0.95, 0), r: 3.2 };
+let bones = [];
 const bar = document.getElementById('bar');
 const clipEl = document.getElementById('clip');
 const metaEl = document.getElementById('meta');
@@ -99,12 +100,13 @@ function play(i) {
   [...bar.children].forEach((b, k) => { if (b.textContent !== 'SPEED' && !/^SPEED/.test(b.textContent)) b.classList.toggle('on', k === shown); });
 }
 
-new GLTFLoader().load('./assets/anims-core.glb?v=385', (gltf) => {
+new GLTFLoader().load('./assets/anims-core.glb?v=386', (gltf) => {
   const body = gltf.scene;
   body.traverse((o) => {
     if (o.isMesh) {
       o.castShadow = true;
       o.receiveShadow = true;
+      if (o.isSkinnedMesh && o.skeleton && o.skeleton.bones) bones = o.skeleton.bones;
       // the mannequin ships untextured; give it a readable neutral material
       o.material = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.7, metalness: 0.05 });
     }
@@ -173,12 +175,22 @@ function tick() {
   if (bodyRoot && frameClock > 0.25) {
     frameClock = 0;
     try {
-      const box = new THREE.Box3().setFromObject(bodyRoot);
+      // THE BOX COMES FROM THE BONES, NOT FROM THE MESH. Box3.setFromObject on a skinned
+      // mesh returns the geometry's bind-pose bounds, which are the standing T-pose - so a
+      // slide was framed as if he were standing up and ended up under the button bar. The
+      // bones carry the pose, so the frame is fitted to their world positions.
+      const box = new THREE.Box3();
+      if (bones.length) {
+        const v = new THREE.Vector3();
+        for (const bn of bones) { bn.getWorldPosition(v); box.expandByPoint(v); }
+      } else {
+        box.setFromObject(bodyRoot);
+      }
       if (!box.isEmpty()) {
         const c = box.getCenter(new THREE.Vector3());
         const sz = box.getSize(new THREE.Vector3());
-        fit.c.lerp(c, 0.5);
-        fit.r += ((Math.max(sz.y, sz.x) * 1.75) + 1.0 - fit.r) * 0.5;
+        fit.c.lerp(c, 0.6);
+        fit.r += ((Math.max(sz.y, sz.x * 0.8) * 1.65) + 0.9 - fit.r) * 0.6;
       }
     } catch (e) {}
   }
