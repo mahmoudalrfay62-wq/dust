@@ -178,7 +178,7 @@ export function levelHead(pb) {
  * downward so it never becomes the highest point of the leg.
  * @param {Vec3} forward flattened body forward, world space
  */
-export function fitProneLegs(pb, forward) {
+export function fitProneLegs(pb, forward, opts) {
     const hips = pb && pb['B-hips'];
     if (!hips) return;
     const hp0 = hips.getPosition();
@@ -187,7 +187,13 @@ export function fitProneLegs(pb, forward) {
     // the 0.76 m rifle. The limbs are above the deck too, so one sink brings everything down
     // together: the hips move down and every leg target is derived from them, and the torso and
     // head hang off the hips and follow. Everything below is written in terms of hp.
-    hips.setPosition(hp0.x, hp0.y - PRONE_SINK, hp0.z);
+    // THE SINK IS RELATIVE TO THE DECK, NOT A CONSTANT. The page's ground is y=0 and the map's deck
+    // is about 2.63 (his own contact shadow), so a constant 0.10 put the body 0.01 above the deck on
+    // the page and 0.12 BELOW it in the game - the page rendered a clean prone and the game rendered
+    // a heap. With a deck given, the hips are placed a centimetre above it, exactly as the page does.
+    const deckGiven = (opts && opts.deck != null) ? opts.deck : null;
+    if (deckGiven != null) hips.setPosition(hp0.x, deckGiven + 0.01, hp0.z);
+    else hips.setPosition(hp0.x, hp0.y - PRONE_SINK, hp0.z);
     const hp = hips.getPosition();
     const f = forward || new Vec3(0, 0, -1);
     const fl = Math.hypot(f.x, f.z) || 1;
