@@ -10,7 +10,7 @@
          font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
          padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
 </style>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=427" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=428" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -129,11 +129,11 @@ const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = Assau
           const ax = (v) => { const o = new pc.Vec3(); q.transformVector(new pc.Vec3(v[0], v[1], v[2]), o); return o; };
           const longPos = ax([0, 0, 1]), longNeg = ax([0, 0, -1]);
           // the body's forward: the hips-to-chest axis is up, so forward is the chest's own -Z
-          const hips = names['B-hips'], chest = names['B-chest'];
-          const up = new pc.Vec3(); up.sub2(chest.getPosition(), hips.getPosition()); up.normalize();
-          // forward = up x right, with right taken from the shoulder line
-          const sl = new pc.Vec3(); sl.sub2(names['B-shoulder.L'].getPosition(), names['B-shoulder.R'].getPosition()); sl.normalize();
-          const fwd = new pc.Vec3(); fwd.cross(sl, up); fwd.normalize();
+          // FORWARD, FROM THE FEET. The shoulder line crossed with up gave a zero vector on this
+          // rig, so forward comes from the toe in front of the heel, which cannot be ambiguous.
+          const toe = names['B-toe.L'], foot = names['B-foot.L'];
+          const fwd = new pc.Vec3(); fwd.sub2(toe.getPosition(), foot.getPosition());
+          fwd.y = 0; fwd.normalize();
           const long = longPos.dot(fwd) >= longNeg.dot(fwd) ? longPos : longNeg;
           axes = { long: { x: +long.x.toFixed(3), y: +long.y.toFixed(3), z: +long.z.toFixed(3) }, fwd: { x: +fwd.x.toFixed(3), y: +fwd.y.toFixed(3), z: +fwd.z.toFixed(3) }, dotBefore: +long.dot(fwd).toFixed(3) };
           const want = fwd.clone();
