@@ -35,7 +35,7 @@ export async function applyDustSky(app, url = './assets/dust-sky-day-1k.hdr') {
 
     app.scene.skybox = skybox;
     app.scene.envAtlas = envAtlas;
-    app.scene.skyboxIntensity = 1.0;
+    // the sky's brightness is owned by core.mjs, next to the exposure it compensates
     tuneScene(app);
     return envAtlas;
 }
@@ -49,7 +49,7 @@ export async function applyDustSkyFaces(app, dir = './assets/sky') {
     }
     app.scene.prefilteredCubemaps = texs; // the Scene prefilters these into the env atlas
     app.scene.skybox = texs[0];
-    app.scene.skyboxIntensity = 1.0;
+    // the sky's brightness is owned by core.mjs, next to the exposure it compensates
     tuneScene(app);
     return app.scene.envAtlas;
 }
