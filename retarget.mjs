@@ -105,6 +105,14 @@ export class Retargeter {
         // rig's in a T-pose, and a per-bone local correction cannot absorb that. A world-space
         // delta was tried and made every chain worse, so it is not the answer either. The
         // remaining fix is a per-bone axis alignment for the arm chain specifically.
+        // THE PELVIS ANCHOR. The clip set's own root and armature are not in the bone map -
+        // the map starts at the pelvis - so whatever constant difference there is between the
+        // two rigs' root orientations lands entirely in the pelvis, the first mapped bone.
+        // Measured by the audit on the served build: the body faces 90 degrees off its
+        // direction of travel. The fix is to re-base the pelvis on the soldier's own rest
+        // orientation, captured here before any clip runs, and applied as one constant.
+        this.pelvisRest = null;
+        this.pelvisFix = null;
         this.rest = new Map();
         const srcBones = indexByName(sourceRoot);
         for (const [src, dst] of this.res.pairs) {
@@ -199,6 +207,7 @@ export class Retargeter {
         // result so far: feet within 2 cm, hands 0.36 m high. So the aim pass is not called
         // until the bone-length and hierarchy order of the arm chain has been worked out
         // properly, which is a bigger job than a timeboxed attempt.
+        this._anchorPelvis();
         this._aimArms(srcBones);
     }
 
@@ -213,6 +222,29 @@ export class Retargeter {
     //     plane of the arm.
     // So both chains are composed here from local rotations only, which no scene update can
     // leave stale, and each bone's aim is solved in the frame of its own parent.
+    // ONE CONSTANT, MEASURED ONCE: the world rotation that puts the soldier's pelvis back on
+    // its own rest orientation. It is fixed on the first posed frame and never recomputed, so
+    // the clip still animates - only the 90 degree rig offset is cancelled.
+    _anchorPelvis() {
+        const p = this.pairsBySrc.get('pelvis');
+        if (!p || !p.parent) return;
+        const worldRot = (e) => new pc.Quat().setFromMat4(e.getWorldTransform());
+        const parentW = worldRot(p.parent);
+        const nowW = parentW.clone().mul(p.getLocalRotation());
+        if (!this.pelvisRest) {
+            this.pelvisRest = nowW.clone();
+            return;
+        }
+        if (!this.pelvisFix) {
+            // D = rest * inverse(now): at this frame the body sits exactly as it rests
+            this.pelvisFix = this.pelvisRest.clone().mul(nowW.clone().invert());
+            const e = this.pelvisFix.getEulerAngles();
+            this.pelvisFixEuler = [+e.x.toFixed(1), +e.y.toFixed(1), +e.z.toFixed(1)];
+        }
+        const fixedWorld = this.pelvisFix.clone().mul(nowW);
+        p.setLocalRotation(parentW.clone().invert().mul(fixedWorld));
+    }
+
     _aimArms(srcBones) {
         const v3 = (x, y, z) => new pc.Vec3(x, y, z);
         const worldRot = (e) => new pc.Quat().setFromMat4(e.getWorldTransform());

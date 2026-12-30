@@ -14,15 +14,15 @@
 <body>
 <canvas id="c"></canvas>
 <div id="out">loading...</div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=409" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=410" } }</script>
 <script type="module">
 // RETARGET CHECK. Not a game page: it exists so the retarget can be proven by NUMBERS on the
 // served build, because the match cannot be rendered or even evaluated on a machine with one
 // core. It loads the soldier and the clip set, drives the clip rig, retargets onto the
 // soldier's ValveBiped skeleton, and prints where the bones actually ended up.
 import * as pc from 'playcanvas';
-import { ClipSet } from './animator.mjs?v=409';
-import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=409';
+import { ClipSet } from './animator.mjs?v=410';
+import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=410';
 
 const out = document.getElementById('out');
 const log = (s, cls) => { out.innerHTML += (cls ? '<span class="' + cls + '">' + s + '</span>' : s) + '\n'; try { console.log('RT ' + s); } catch (e) { } };
@@ -52,7 +52,7 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
 
 (async () => {
   try {
-    const bodyAsset = await loadModel('./assets/velikan.glb?v=409');
+    const bodyAsset = await loadModel('./assets/velikan.glb?v=410');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'Soldier';
     app.root.addChild(body);
@@ -61,7 +61,7 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
     // clip rig's, and rotating only one of them made a correct retarget look mirrored.
     // The camera is placed to see the soldier from the side instead.
 
-    const set = await ClipSet.load(app, './assets/anims-core.glb?v=409');
+    const set = await ClipSet.load(app, './assets/anims-core.glb?v=410');
     log('clips: ' + set.names.length);
 
     // the hidden clip rig: the source skeleton the tracks actually address
@@ -113,6 +113,9 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
         footL: fl ? rel(fl) : null, footR: fr ? rel(fr) : null,
         // the soldier's offsets in the clip rig's units, next to the clip rig's own
         aim: rt.lastAim || null,
+        pelvisFix: rt.pelvisFixEuler || null,
+        pelvisNow: (() => { const p = rt.pairsBySrc.get('pelvis'); if (!p) return null; const w = new pc.Quat().setFromMat4(p.getWorldTransform()); const e = w.getEulerAngles(); return [+e.x.toFixed(1), +e.y.toFixed(1), +e.z.toFixed(1)]; })(),
+        pelvisRest: (() => { if (!rt.pelvisRest) return null; const e = rt.pelvisRest.getEulerAngles(); return [+e.x.toFixed(1), +e.y.toFixed(1), +e.z.toFixed(1)]; })(),
         // WHICH ENTITY IS THE RETARGET ACTUALLY TURNING, next to the one being measured.
         // If these are two different hands, every aim measurement so far has been of a body
         // the retarget never touched, which is the only way the numbers could come out
