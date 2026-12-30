@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DUST - retarget check</title>
+<style>
+  html,body{margin:0;height:100%;background:#12161c;color:#e8eef5;font:12px ui-monospace,Menlo,monospace;}
+  #c{display:block;width:100%;height:70%;}
+  #out{position:fixed;left:8px;right:8px;bottom:8px;top:calc(70% + 4px);overflow:auto;white-space:pre-wrap;font-size:10.5px;line-height:1.35;}
+  .ok{color:#8fe38f;} .bad{color:#ff9a8a;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="out">loading...</div>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=390" } }</script>
+<script type="module">
+// RETARGET CHECK. Not a game page: it exists so the retarget can be proven by NUMBERS on the
+// served build, because the match cannot be rendered or even evaluated on a machine with one
+// core. It loads the soldier and the clip set, drives the clip rig, retargets onto the
+// soldier's ValveBiped skeleton, and prints where the bones actually ended up.
+import * as pc from 'playcanvas';
+import { ClipSet } from './animator.mjs?v=390';
+import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=390';
+
+const out = document.getElementById('out');
+const log = (s, cls) => { out.innerHTML += (cls ? '<span class="' + cls + '">' + s + '</span>' : s) + '\n'; };
+
+const app = new pc.Application(document.getElementById('c'), { graphicsDeviceOptions: { antialias: true, alpha: false } });
+app.setCanvasFillMode(pc.FILLMODE_NONE);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.scene.ambientLight = new pc.Color(0.35, 0.37, 0.4);
+
+const cam = new pc.Entity('cam');
+cam.addComponent('camera', { clearColor: new pc.Color(0.07, 0.08, 0.1), fov: 34 });
+cam.setPosition(2.6, 1.5, 2.4);
+cam.lookAt(0, 0.9, 0);
+app.root.addChild(cam);
+const key = new pc.Entity('key');
+key.addComponent('light', { type: 'directional', intensity: 1.7 });
+key.setEulerAngles(-35, 40, 0);
+app.root.addChild(key);
+
+const ground = new pc.Entity('g');
+const gm = new pc.StandardMaterial(); gm.diffuse = new pc.Color(0.2, 0.21, 0.23); gm.update();
+ground.addComponent('render', { type: 'plane', material: gm, receiveShadows: false });
+ground.setLocalScale(30, 1, 30);
+app.root.addChild(ground);
+
+const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url, 'container', (e, a) => (a && a.resource) ? res(a) : rej(e || new Error('load ' + url))));
+
+(async () => {
+  try {
+    const bodyAsset = await loadModel('./assets/velikan.glb?v=390');
+    const body = bodyAsset.resource.instantiateRenderEntity();
+    body.name = 'Soldier';
+    app.root.addChild(body);
+    // the soldier faces the camera; the rig ships Z-up, so stand it up the way the game does
+    body.setLocalEulerAngles(-90, 180, 0);
+
+    const set = await ClipSet.load(app, './assets/anims-core.glb?v=390');
+    log('clips: ' + set.names.length);
+
+    // the hidden clip rig: the source skeleton the tracks actually address
+    const srcRoot = set.newBody();
+    srcRoot.name = 'ClipRig';
+    app.root.addChild(srcRoot);
+
+    const rt = new Retargeter(set, srcRoot, body);
+    const cov = rt.coverage;
+    log('bone map: ' + cov.mapped + ' mapped, ' + cov.missing.length + ' missing' + (cov.missing.length ? ' -> ' + cov.missing.join(', ') : ''), cov.missing.length ? 'bad' : 'ok');
+
+    const probe = () => {
+      const names = indexByName(body);
+      const find = (token) => {
+        const k = Object.keys(names).find((n) => new RegExp('ValveBiped\\.' + token + '(_\\d+)?$').test(n));
+        return k ? names[k] : null;
+      };
+      const pelvis = find('Bip01_Pelvis'), hl = find('Bip01_L_Hand'), hr = find('Bip01_R_Hand');
+      const fl = find('Bip01_L_Foot'), fr = find('Bip01_R_Foot');
+      if (!pelvis) return { error: 'no pelvis' };
+      const P = pelvis.getPosition();
+      const rel = (e) => { const p = e.getPosition(); return { x: +(p.x - P.x).toFixed(3), y: +(p.y - P.y).toFixed(3), z: +(p.z - P.z).toFixed(3) }; };
+      return {
+        pelvis: { x: +P.x.toFixed(3), y: +P.y.toFixed(3), z: +P.z.toFixed(3) },
+        handL: hl ? rel(hl) : null, handR: hr ? rel(hr) : null,
+        footL: fl ? rel(fl) : null, footR: fr ? rel(fr) : null
+      };
+    };
+
+    const states = ['Idle_Loop', 'Jog_Fwd_Loop', 'Slide_Loop'];
+    const results = {};
+    let i = 0;
+    const step = () => {
+      if (i >= states.length) {
+        window.__retarget = { coverage: cov, results };
+        log('--- PROBE ---');
+        log(JSON.stringify(results, null, 1));
+        return;
+      }
+      const name = states[i++];
+      rt.play(name);
+      // let the evaluator and the copy pass run for a second of real frames
+      let n = 0;
+      const tick = () => {
+        rt.update(1 / 60);
+        if (++n < 40) requestAnimationFrame(tick);
+        else { results[name] = probe(); log(name + ': ' + JSON.stringify(results[name])); step(); }
+      };
+      tick();
+    };
+    step();
+  } catch (e) {
+    log('FAILED: ' + (e && e.message ? e.message : e), 'bad');
+    window.__retarget = { error: String((e && e.message) || e) };
+  }
+})();
+app.start();
+</script>
+</body>
+</html>
