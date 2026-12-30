@@ -10,7 +10,7 @@
          font: 11px/1.25 ui-monospace, Menlo, monospace; color: #cfe3ff; background: rgba(6,10,16,.72);
          padding: 4px 6px; border-radius: 4px; white-space: pre-wrap; }
 </style>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=423" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=427" } }</script>
 </head>
 <body>
 <canvas id="c"></canvas>
@@ -55,7 +55,7 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
 // animation, so the container is addressed by position and the manifest supplies the order.
 // 0 HumanM@Idle01, 10 HumanM@Run01_Forward, 26 HumanM@Walk01_Forward,
 // 36 HumanM@AssaultRifle_Aim01, 42 HumanM@AssaultRifle_Aim01_Shoot01
-const IDX = { idle: 0, run: 10, walk: 26, aim: 36, shoot: 42 };
+const IDX = { idle: 36, run: 10, walk: 26, aim: 36, shoot: 42 };   // 36 = AssaultRifle_Aim01: the rifle carry
 
 (async () => {
   try {
@@ -119,7 +119,42 @@ const IDX = { idle: 0, run: 10, walk: 26, aim: 36, shoot: 42 };
     let si = 0;
     const step = () => {
       if (si >= shots.length) {
-        window.__kev = { clips: clips.length, prop: !!prop, rifleInfo, results };
+        // THE FIXED ROTATION FOR THE RIFLE ON THE PROP BONE. Measured, not guessed: take the
+        // rifle's long axis in world under the carry pose, take the body's own forward, and
+        // solve the one rotation that takes the first onto the second - then express it in the
+        // prop bone's frame, which is where the constant has to live.
+        let fixEuler = null, axes = null;
+        try {
+          const q = new pc.Quat().setFromMat4(rifle.getWorldTransform());
+          const ax = (v) => { const o = new pc.Vec3(); q.transformVector(new pc.Vec3(v[0], v[1], v[2]), o); return o; };
+          const longPos = ax([0, 0, 1]), longNeg = ax([0, 0, -1]);
+          // the body's forward: the hips-to-chest axis is up, so forward is the chest's own -Z
+          const hips = names['B-hips'], chest = names['B-chest'];
+          const up = new pc.Vec3(); up.sub2(chest.getPosition(), hips.getPosition()); up.normalize();
+          // forward = up x right, with right taken from the shoulder line
+          const sl = new pc.Vec3(); sl.sub2(names['B-shoulder.L'].getPosition(), names['B-shoulder.R'].getPosition()); sl.normalize();
+          const fwd = new pc.Vec3(); fwd.cross(sl, up); fwd.normalize();
+          const long = longPos.dot(fwd) >= longNeg.dot(fwd) ? longPos : longNeg;
+          axes = { long: { x: +long.x.toFixed(3), y: +long.y.toFixed(3), z: +long.z.toFixed(3) }, fwd: { x: +fwd.x.toFixed(3), y: +fwd.y.toFixed(3), z: +fwd.z.toFixed(3) }, dotBefore: +long.dot(fwd).toFixed(3) };
+          const want = fwd.clone();
+          want.y = 0; want.normalize();                       // level: no pitch on the barrel
+          const dot = Math.max(-1, Math.min(1, long.dot(want)));
+          const axis = new pc.Vec3().cross(long, want);
+          if (axis.lengthSq() > 1e-9) {
+            axis.normalize();
+            const swing = new pc.Quat().setFromAxisAngle(axis, Math.acos(dot) * 180 / Math.PI);
+            const propW = new pc.Quat().setFromMat4(prop.getWorldTransform());
+            const localFix = propW.clone().invert().mul(swing).mul(propW);
+            const e = localFix.getEulerAngles();
+            fixEuler = [+e.x.toFixed(1), +e.y.toFixed(1), +e.z.toFixed(1)];
+            // apply it and re-measure, so the number in the report is the result, not the plan
+            rifle.setLocalRotation(localFix);
+            const q2 = new pc.Quat().setFromMat4(rifle.getWorldTransform());
+            const l2 = new pc.Vec3(); q2.transformVector(long === longPos ? new pc.Vec3(0, 0, 1) : new pc.Vec3(0, 0, -1), l2);
+            axes.dotAfter = +l2.dot(want).toFixed(3);
+          }
+        } catch (e) { log('fix solve failed: ' + e.message, true); }
+        window.__kev = { clips: clips.length, prop: !!prop, rifleInfo, results, fixEuler, axes };
         log('--- PROBE ---');
         log(JSON.stringify(results));
         return;
