@@ -64,3 +64,11 @@ round. Not yet in the build.
 - Downloaded: 30 December 2026, from cdn.jsdelivr.net/npm/lucide-static@0.460.0/icons/.
 - Not used: any Call of Duty artwork. The look is a modern mobile shooter, the
   artwork is ours to ship.
+
+## PeerJS 1.5.4 (MIT)
+`assets/peerjs.min.js` - the client library for the six-digit room path in ONLINE. MIT licence,
+no account and no card needed: it is what lets two phones find each other by a room number
+instead of copying a 2.6 kB invite link between them. Source: https://peerjs.com
+(unpkg build of the `peerjs` npm package, version 1.5.4). The public broker it connects to is
+`0.peerjs.com`, a free shared service we do not own - which is why the old link/code exchange
+stays available behind "trouble connecting".
