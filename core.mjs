@@ -3139,6 +3139,7 @@ export class Game extends Script {
                 // would keep drawing through the world pass: hide it explicitly
                 if (this.wp && this.wp.vm) this.wp.vm.enabled = false;
                 if (this.character) this.character.enabled = true;
+                this._setOwnBodyVisible(true);
             } else {
                 this.camRig.setLocalPosition(0, 0, 0);
                 this.camRig.setLocalEulerAngles(0, 0, 0);
@@ -3146,9 +3147,27 @@ export class Game extends Script {
                 if (this.vmCamera) this.vmCamera.enabled = true;
                 if (this.wp && this.wp.vm) this.wp.vm.enabled = true;
                 if (this.character) this.character.enabled = false;
+                this._setOwnBodyVisible(false);
             }
         };
         this.toggleView = () => this.setView(this.viewMode === 'first' ? 'third' : 'first');
+        // HIS OWN LIMBS WERE IN THE LENS. First person disabled the PROCEDURAL body
+        // (`character.enabled = false`) but the rigged soldier is a separate child of the player,
+        // so its arms kept drawing - the two pale arcs that have been in every first-person frame.
+        // This stops the MESH INSTANCES from rendering instead of disabling the entity, so the
+        // bones keep animating (the friend sees a real body online, the contact shadow still
+        // draws) while nothing of it is in front of his own camera.
+        this._setOwnBodyVisible = (on) => {
+            const roots = [this._riggedBody, this.character];
+            for (const r of roots) {
+                if (!r) continue;
+                const walk = (e) => {
+                    if (e.render && e.render.meshInstances) for (const mi of e.render.meshInstances) mi.visible = on;
+                    e.children.forEach(walk);
+                };
+                try { walk(r); } catch (e) { }
+            }
+        };
 
         // ?camfreeze=1 SWAPS IN A SECOND CAMERA instead of fighting the one the game
         // drives. The debug camera is a world-space entity with its own camera
