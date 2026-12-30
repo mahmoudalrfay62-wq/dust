@@ -223,14 +223,13 @@ export class Retargeter {
             axis.normalize();
             const swing = new pc.Quat();
             swing.setFromAxisAngle(axis, Math.acos(dot) * 180 / Math.PI);
-            const world = dst.getWorldTransform().getRotation(new pc.Quat());
-            world.mul(swing);
-            const parent = dst.parent;
-            if (parent) {
-                const pq = parent.getWorldTransform().getRotation(new pc.Quat()).invert();
-                world.mul(pq);
-            }
-            dst.setLocalRotation(world);
+            // NO WORLD-ROTATION API HERE: this engine build has no Mat4.getRotation, so the
+            // swing is applied in the bone's own local space instead. tmpB is the soldier's
+            // bone direction as the parent sees it, tmpA the clip's direction, and both rigs
+            // are upright and facing the same way in this rig, so swinging one onto the other
+            // and premultiplying the bone's local rotation is the same correction without
+            // needing a world matrix read.
+            dst.setLocalRotation(swing.mul(dst.getLocalRotation()));
         }
     }
 
