@@ -5554,6 +5554,23 @@ export class Game extends Script {
         if (pp && pp.y < ground - 25 && !this._dead) this.die();
         // the facing he spawned with, remembered once so a respawn can restore it
         if (this._spawnYaw == null && this.mv) this._spawnYaw = this.mv.yaw;
+        // ?yaw / ?pitch, applied once on the first frame of the match. It was put in
+        // the respawn path, and the opening spawn never goes through that, so a flag
+        // passed on the URL was read by nothing and the camera stayed on its default
+        // heading - which is exactly the frame that could not be aimed. Applied here,
+        // once, it also becomes the facing a respawn returns him to.
+        if (this._matchStarted && this.mv && !this._dbgAim) {
+            this._dbgAim = true;
+            try {
+                const q = new URLSearchParams(location.search);
+                if (q.get('yaw') != null) this.mv.yaw = parseFloat(q.get('yaw')) * Math.PI / 180;
+                if (q.get('pitch') != null) this.mv.pitch = Math.max(-1.45, Math.min(1.45, parseFloat(q.get('pitch')) * Math.PI / 180));
+                if (q.get('yaw') != null || q.get('pitch') != null) {
+                    this._spawnYaw = this.mv.yaw;
+                    console.log('aim flag applied yaw', (this.mv.yaw * 180 / Math.PI).toFixed(1), 'pitch', (this.mv.pitch * 180 / Math.PI).toFixed(1));
+                }
+            } catch (e) { }
+        }
         // hit stop: a short near-freeze on every confirmed hit, then straight
         // back to normal time
         const now = performance.now();
