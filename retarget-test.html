@@ -14,15 +14,15 @@
 <body>
 <canvas id="c"></canvas>
 <div id="out">loading...</div>
-<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=414" } }</script>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs?v=415" } }</script>
 <script type="module">
 // RETARGET CHECK. Not a game page: it exists so the retarget can be proven by NUMBERS on the
 // served build, because the match cannot be rendered or even evaluated on a machine with one
 // core. It loads the soldier and the clip set, drives the clip rig, retargets onto the
 // soldier's ValveBiped skeleton, and prints where the bones actually ended up.
 import * as pc from 'playcanvas';
-import { ClipSet } from './animator.mjs?v=414';
-import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=414';
+import { ClipSet } from './animator.mjs?v=415';
+import { Retargeter, resolveMap, indexByName, BONE_MAP } from './retarget.mjs?v=415';
 
 const out = document.getElementById('out');
 const log = (s, cls) => { out.innerHTML += (cls ? '<span class="' + cls + '">' + s + '</span>' : s) + '\n'; try { console.log('RT ' + s); } catch (e) { } };
@@ -52,7 +52,7 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
 
 (async () => {
   try {
-    const bodyAsset = await loadModel('./assets/velikan.glb?v=414');
+    const bodyAsset = await loadModel('./assets/velikan.glb?v=415');
     const body = bodyAsset.resource.instantiateRenderEntity();
     body.name = 'Soldier';
     app.root.addChild(body);
@@ -61,7 +61,16 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
     // clip rig's, and rotating only one of them made a correct retarget look mirrored.
     // The camera is placed to see the soldier from the side instead.
 
-    const set = await ClipSet.load(app, './assets/anims-core.glb?v=414');
+    // THE CONTROL: an identical soldier that is never retargeted. The procedural body in the
+    // game leaves the spine and clavicles at their bind pose, so this is what the clip body has
+    // to match. Without it there is no way to tell a twist from a difference between the rigs.
+    const bodyAsset2 = await loadModel('./assets/velikan.glb?v=415');
+    const body2 = bodyAsset2.resource.instantiateRenderEntity();
+    body2.name = 'Control';
+    body2.setPosition(1.4, 0, 0);
+    app.root.addChild(body2);
+
+    const set = await ClipSet.load(app, './assets/anims-core.glb?v=415');
     log('clips: ' + set.names.length);
 
     // the hidden clip rig: the source skeleton the tracks actually address
@@ -145,6 +154,28 @@ const loadModel = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url,
                 vsRest = +(Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / Math.PI).toFixed(1);
             }
             return { dst: dv, src: sv, angle: deg, soldierRest: rt.restShoulders, vsOwnRest: vsRest };
+        })(),
+        control: (() => {
+            const names2 = indexByName(body2);
+            const k = (re) => Object.keys(names2).find((n) => re.test(n));
+            const l2 = names2[k(/Bip01_L_Clavicle/)], r2 = names2[k(/Bip01_R_Clavicle/)];
+            const p2 = names2[k(/Bip01_Pelvis/)];
+            if (!l2 || !r2 || !p2) return null;
+            const a = l2.getPosition(), b = r2.getPosition(), c = p2.getPosition();
+            const v = { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z };
+            const L = Math.hypot(v.x, v.y, v.z) || 1;
+            const pl = { x: a.x - c.x, y: a.y - c.y, z: a.z - c.z };
+            const Pl = Math.hypot(pl.x, pl.y, pl.z) || 1;
+            return { shoulders: { x: +(v.x / L).toFixed(3), y: +(v.y / L).toFixed(3), z: +(v.z / L).toFixed(3) },
+                     pelvisToClav: { x: +(pl.x / Pl).toFixed(3), y: +(pl.y / Pl).toFixed(3), z: +(pl.z / Pl).toFixed(3) } };
+        })(),
+        posedPelvisToClav: (() => {
+            const l = rt.pairsBySrc.get('clavicle_l'), p = rt.pairsBySrc.get('pelvis');
+            if (!l || !p) return null;
+            const a = l.getPosition(), c = p.getPosition();
+            const v = { x: a.x - c.x, y: a.y - c.y, z: a.z - c.z };
+            const L = Math.hypot(v.x, v.y, v.z) || 1;
+            return { x: +(v.x / L).toFixed(3), y: +(v.y / L).toFixed(3), z: +(v.z / L).toFixed(3) };
         })(),
         chain: (() => {
             const out = {};
