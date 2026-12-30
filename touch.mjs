@@ -317,6 +317,34 @@ export function initTouchControls(mv, wp, app) {
         // right, bottom-aligned with FIRE, to the right of the whole cluster. The one
         // against the edge points right; the one inside it points left. Nothing about
         // this touches the left thumb, so moving and turning stay separate gestures.
+        // THE MENU IS THE ONE THAT MOVES, NOT HIS CONTROLS. The cluster grows with the size
+        // slider and the menu button does not, so at slider 130 the AIM ring (98x98 at 552,98)
+        // overlapped MENU (69x27 at 586,96) by 1594 px^2 and the top of the aim ring opened the
+        // menu instead of aiming. Nothing here shrinks a control his thumb is on mid-fight: if
+        // any disc's box touches the menu button, the menu steps inboard of the minimap and up
+        // to the top edge, which clears the cluster at every slider setting measured (100 and
+        // 130). Checked on every layout pass, so no slider setting can push a control into it.
+        // NOTE: the menu button is display:none outside a match, so this only fires in play -
+        // it cannot be exercised from a menu-only harness.
+        (() => {
+            const menuBtn = document.getElementById('menu-toggle');
+            if (!menuBtn) return;
+            const discs = [fire, aim, jump, stanceBtn, slideBtn, reloadBtn, grenade];
+            const touches = () => {
+                const mr = menuBtn.getBoundingClientRect();
+                if (!mr.width) return false;
+                return discs.some((el) => {
+                    const r = el.getBoundingClientRect();
+                    return r.width > 0 && r.left < mr.right && r.right > mr.left && r.top < mr.bottom && r.bottom > mr.top;
+                });
+            };
+            if (touches()) {
+                menuBtn.style.top = '6px';
+                menuBtn.style.bottom = 'auto';
+                menuBtn.style.left = 'auto';
+                menuBtn.style.right = Math.round(w * 0.20) + 'px';
+            }
+        })();
         if (arrows) {
             const strip = (el, right, w, hh) => {
                 el.style.width = w + 'px';
