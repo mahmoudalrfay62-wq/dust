@@ -46,7 +46,7 @@ document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x161a20);
 const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.1, 100);
-const camTarget = new THREE.Vector3(0, 0.95, 0);
+const camTarget = new THREE.Vector3(0, 1.05, 0);
 
 // plain ground: a dark plane so the feet and the shadow read
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60),
@@ -87,7 +87,7 @@ function play(i) {
   [...bar.children].forEach((b, k) => b.classList.toggle('on', k === i));
 }
 
-new GLTFLoader().load('./assets/anims-core.glb?v=381', (gltf) => {
+new GLTFLoader().load('./assets/anims-core.glb?v=382', (gltf) => {
   const body = gltf.scene;
   body.traverse((o) => {
     if (o.isMesh) {
@@ -123,8 +123,10 @@ function tick() {
   if (mixer) mixer.update(dt);
   // a slow orbit: motion reads better from a moving camera, and it costs nothing
   orbit += dt * 0.35;
-  const r = 3.4;
-  camera.position.set(Math.sin(0.9 + orbit * 0.25) * r, 1.45, Math.cos(0.9 + orbit * 0.25) * r);
+  // far enough back that the whole body clears the button bar: he is judging a body's
+  // motion, so the body gets the screen
+  const r = 4.4;
+  camera.position.set(Math.sin(0.9 + orbit * 0.25) * r, 1.85, Math.cos(0.9 + orbit * 0.25) * r);
   camera.lookAt(camTarget);
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
