@@ -4754,6 +4754,52 @@ export class Game extends Script {
         }
     }
 
+    // A FIRE MATERIAL WITH A BROKEN EDGE. A flat-coloured sphere is a disc no matter how many
+    // of them you place; the outline only breaks up if the surface has soft, irregular alpha.
+    // This paints one: a hot core, a ragged ring of blobs round it, fading to nothing.
+    _fireMat() {
+        if (this._fireM) return this._fireM;
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = 256;
+        const g = cv.getContext('2d');
+        let seed = 991;
+        const rr = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+        for (let i = 0; i < 22; i++) {
+            const a = rr() * Math.PI * 2;
+            const rad = 60 + rr() * 62;
+            const cx = 128 + Math.cos(a) * rad * 0.55, cy = 128 + Math.sin(a) * rad * 0.55;
+            const r = 26 + rr() * 44;
+            const rg = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+            rg.addColorStop(0, 'rgba(255,' + Math.round(150 + rr() * 90) + ',' + Math.round(40 + rr() * 60) + ',' + (0.32 + rr() * 0.3) + ')');
+            rg.addColorStop(1, 'rgba(255,120,30,0)');
+            g.fillStyle = rg;
+            g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.fill();
+        }
+        const core = g.createRadialGradient(128, 128, 0, 128, 128, 96);
+        core.addColorStop(0, 'rgba(255,252,232,0.98)');
+        core.addColorStop(0.45, 'rgba(255,206,120,0.72)');
+        core.addColorStop(1, 'rgba(255,140,50,0)');
+        g.fillStyle = core;
+        g.beginPath(); g.arc(128, 128, 96, 0, Math.PI * 2); g.fill();
+        const tex = new Texture(this.app.graphicsDevice, {
+            width: 256, height: 256, format: PIXELFORMAT_RGBA8, mipmaps: true,
+            minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR, name: 'blastFire'
+        });
+        tex.setSource(cv);
+        const m = new StandardMaterial();
+        m.emissive = new Color(1, 1, 1);
+        m.emissiveMap = tex;
+        m.opacityMap = tex;
+        m.opacityMapChannel = 'a';
+        m.useLighting = false;
+        m.blendType = BLEND_ADDITIVE;
+        m.depthWrite = false;
+        m.cull = CULLFACE_NONE;
+        m.update();
+        this._fireM = m;
+        return m;
+    }
+
     _smokeMat() {
         if (!this._smokeM) {
             const m = new StandardMaterial();
@@ -4777,14 +4823,38 @@ export class Game extends Script {
         // flashes and collapses, an expanding smoke shell that rolls out and fades, a ring of
         // embers, a light flash, and a shove on the camera. Every piece is a primitive or a
         // particle this build already makes, so there is nothing to licence.
-        const fireMat = this._blastMat();
+        const fireMat = this._fireMat();
         // 1. the fire core: fast, bright, gone in a quarter of a second
-        const core = new Entity('BlastCore');
-        core.addComponent('render', { type: 'sphere', material: fireMat, castShadows: false });
-        core.setPosition(x, y, z);
-        core.setLocalScale(0.6, 0.6, 0.6);
-        try { core.render.meshInstances.forEach((mi) => { mi.drawOrder = 1; }); } catch (e) { }
-        this.world.addChild(core);
+        // FOUR LOBES, NOT ONE BALL. A single sphere is a perfect circle at its peak whatever
+        // the texture, which is what he saw. These are four fire lobes on different axes,
+        // growing at different rates and sitting off-centre from each other, so the outline is
+        // never round, plus a handful of dark fragments inside it for structure.
+        const lobes = [];
+        const LOBE_DIRS = [[1, 0.35, 0.2], [-0.7, 0.8, 0.4], [0.15, -0.55, 0.85], [-0.45, 0.1, -0.9]];
+        for (let i = 0; i < LOBE_DIRS.length; i++) {
+            const d = LOBE_DIRS[i];
+            const len = Math.hypot(d[0], d[1], d[2]) || 1;
+            const e = new Entity('BlastLobe' + i);
+            e.addComponent('render', { type: 'sphere', material: fireMat, castShadows: false });
+            e.setPosition(x + (d[0] / len) * 0.6, y + (d[1] / len) * 0.45, z + (d[2] / len) * 0.6);
+            e.setLocalScale(0.4, 0.4, 0.4);
+            try { e.render.meshInstances.forEach((mi) => { mi.drawOrder = 1; }); } catch (err) { }
+            this.world.addChild(e);
+            lobes.push({ e, dir: [d[0] / len, d[1] / len, d[2] / len], rate: 0.75 + i * 0.16, size: 0.55 + i * 0.10 });
+        }
+        // the dark fragments: sharp, small, inside the fire, so it is not one flat fill
+        const shardMat = this._smokeMat();
+        const shards = [];
+        for (let i = 0; i < 5; i++) {
+            const a = Math.random() * Math.PI * 2, el = (Math.random() - 0.5) * 1.2;
+            const e = new Entity('BlastShard' + i);
+            e.addComponent('render', { type: 'box', material: shardMat, castShadows: false, receiveShadows: false });
+            e.setPosition(x + Math.cos(a) * 0.7, y + el * 0.6, z + Math.sin(a) * 0.7);
+            e.setLocalScale(0.5, 0.35, 0.6);
+            e.setLocalEulerAngles(Math.random() * 90, Math.random() * 90, Math.random() * 90);
+            this.world.addChild(e);
+            shards.push({ e, dir: [Math.cos(a), el, Math.sin(a)], spin: 60 + Math.random() * 180 });
+        }
         // 2. the smoke shell: a dozen lumps that roll outward and fade
         const smokeMat = this._smokeMat();
         const puffs = [];
@@ -4821,16 +4891,27 @@ export class Game extends Script {
         const grow = () => {
             k += 0.055;
             if (k >= 1) {
-                core.destroy();
+                for (const l of lobes) l.e.destroy();
+                for (const sh of shards) sh.e.destroy();
                 for (const p of puffs) p.e.destroy();
                 if (flash) flash.destroy();
                 return;
             }
-            // the fire core: swells to the damage radius in the first third, then collapses
-            const kf = Math.min(1, k / 0.34);
-            const cs = 0.6 + kf * R * 1.5;
-            core.setLocalScale(cs, cs, cs);
-            core.enabled = k < 0.42;
+            // the lobes swell at their own rates and are gone by a fifth of the blast, so the
+            // smoke overtakes the fire early instead of both sitting there at once
+            const kf = Math.min(1, k / 0.20);
+            for (const l of lobes) {
+                const cs = 0.4 + kf * R * l.size * l.rate;
+                l.e.setLocalScale(cs, cs * (0.85 + l.rate * 0.2), cs);
+                l.e.setPosition(x + l.dir[0] * kf * 1.6, y + l.dir[1] * kf * 1.1, z + l.dir[2] * kf * 1.6);
+                l.e.enabled = k < 0.24;
+            }
+            for (const sh of shards) {
+                const p2 = sh.e.getPosition();
+                sh.e.setPosition(p2.x + sh.dir[0] * 0.06, p2.y + sh.dir[1] * 0.06, p2.z + sh.dir[2] * 0.06);
+                sh.e.setLocalEulerAngles(sh.spin * k, sh.spin * k * 0.6, 0);
+                sh.e.enabled = k < 0.34;
+            }
             // the smoke: out and up, growing, thinning as it goes
             for (const p of puffs) {
                 const t = k;
