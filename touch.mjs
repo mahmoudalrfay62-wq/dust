@@ -62,6 +62,14 @@ export function initTouchControls(mv, wp, app) {
     // presses eaten. If a layer is already there, hand it back instead of building another.
     const existing = document.getElementById('dust-touch');
     if (existing) return existing;
+    const pressStyle = document.createElement('style');
+    pressStyle.textContent = '#dust-touch [data-btn].dust-pressed{' +
+        'background:radial-gradient(circle at 50% 34%, rgba(255,255,255,.34), rgba(255,138,61,.30) 58%, rgba(20,12,6,.55)) !important;' +
+        'border-color:rgba(255,190,140,.85) !important;' +
+        'box-shadow:inset 0 0 0 2px rgba(255,190,140,.45), 0 0 18px rgba(255,138,61,.35) !important;' +
+        'transform:scale(.94); }';
+    document.head.appendChild(pressStyle);
+
     const root = document.createElement('div');
     root.id = 'dust-touch';
     root.style.cssText = [
@@ -141,16 +149,23 @@ export function initTouchControls(mv, wp, app) {
         el.id = 'btn-' + String(label).toLowerCase();
         el.setAttribute('aria-label', label);
         el.setAttribute('role', 'button');
+        // A PLATE, NOT A FLAT DISC. He said the buttons' shape needed to be better: they were
+        // a plain fill with a line glyph floating on it. This is a filled translucent plate
+        // with a lit top edge, a soft outer shadow and a crisp white glyph - the shape a
+        // modern mobile shooter uses - and the pressed state is a visible change rather than
+        // a slightly brighter fill.
         el.style.cssText = [
             'position:absolute', 'border-radius:50%',
             'display:flex', 'align-items:center', 'justify-content:center',
-            'color:rgba(255,255,255,.82)',
-            `background:rgba(10,14,20,${alpha})`,
-            'border:none', 'box-sizing:border-box',
+            'color:rgba(255,255,255,.95)',
+            'background:radial-gradient(circle at 50% 34%, rgba(255,255,255,.16), rgba(12,17,24,' + alpha + ') 58%, rgba(6,9,13,' + Math.min(0.62, alpha + 0.14) + '))',
+            'border:1.5px solid rgba(230,240,255,.30)', 'box-sizing:border-box',
+            'box-shadow:inset 0 1px 0 rgba(255,255,255,.22), inset 0 -6px 14px rgba(0,0,0,.30), 0 3px 12px rgba(0,0,0,.45)',
             'text-shadow:none', 'z-index:3', 'pointer-events:auto', 'touch-action:none',
+            'transition:transform .06s linear, box-shadow .06s linear, background-color .06s linear',
             '-webkit-tap-highlight-color:transparent'
         ].join(';');
-        el.innerHTML = '<svg viewBox="0 0 48 48" width="100%" height="100%" style="display:block;padding:22%;box-sizing:border-box;filter:drop-shadow(0 1px 2px rgba(0,0,0,.55))">' + (ICON[icon] || '') + '</svg>';
+        el.innerHTML = '<svg viewBox="0 0 48 48" width="100%" height="100%" style="display:block;padding:24%;box-sizing:border-box;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))">' + (ICON[icon] || '') + '</svg>';
         root.appendChild(el);
         return el;
     };
@@ -647,8 +662,8 @@ export function initTouchControls(mv, wp, app) {
         const down = (sx, sy, id) => {
             if (pid !== null) return;
             pid = id;
-            el.style.background = 'rgba(255,255,255,.22)';
-            el.style.transform = 'scale(.94)';
+            // the pressed state lives in a class so it cannot wipe the plate's gradient
+            el.classList.add('dust-pressed');
             onDown();
             if (tLook.id === null) beginLook(sx, sy, id);
         };
@@ -656,8 +671,7 @@ export function initTouchControls(mv, wp, app) {
             if (pid === null) return;
             const id = pid;
             pid = null;
-            el.style.background = '';
-            el.style.transform = '';
+            el.classList.remove('dust-pressed');
             if (onUp) onUp();
             if (tLook.id === id) tLook.id = null;
         };
