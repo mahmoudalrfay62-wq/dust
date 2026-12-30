@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v476';
+import { solveTwoBoneIK } from './arm-ik.mjs?v477';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -60,6 +60,17 @@ export function fitSlideLegs(pb, blend, forward) {
     const trail = new Vec3(hp.x + ux * 0.18, gy - 0.02, hp.z + uz * 0.18);
     solveTwoBoneIK(pb['B-thigh.L'], pb['B-shin.L'], L, lead, null, new Vec3(0, -1, 0));
     solveTwoBoneIK(pb['B-thigh.R'], pb['B-shin.R'], R, trail, null, new Vec3(0, -1, 0));
+}
+
+/**
+ * THE WEAPON'S FORWARD IN PRONE IS THE OTHER WAY. Measured on the served v476, prone forced: the
+ * rifle's own +Z axis (the barrel, dot +0.99 with his toes when he stands) reads dot -0.90 against
+ * the hips-to-head direction, i.e. the barrel points at his FEET. The prone clip lays him head-first
+ * along +Z while the player entity still faces -Z, so the carry basis has to be turned round for
+ * this stance. The page calls this too, so a still from the page stays evidence about the game.
+ */
+export function proneForward(f) {
+    return new Vec3(-(f ? f.x : 0), 0, -(f ? f.z : -1));
 }
 
 /**

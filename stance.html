@@ -30,8 +30,8 @@
 // A frame from here is evidence about the game because nothing here is re-derived: if the pose
 // looks wrong in this page it is wrong in the game.
 import * as pc from 'playcanvas';
-import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead } from './stance.mjs?v476';
-import { carryQuat } from './carry.mjs?v476';
+import { fitCrouchLegs, fitSlideLegs, fitProneLegs, liftProneHead, proneForward } from './stance.mjs?v477';
+import { carryQuat } from './carry.mjs?v477';
 
 const out = document.getElementById('out');
 const log = (s) => { out.textContent += '\n' + s; };
@@ -120,7 +120,7 @@ app.start();
     const tick = () => {
       ev.update(1 / 60);
       applyStance();
-      if (rifle) rifle.setRotation(carryQuat(fwd, 5));
+      if (rifle) rifle.setRotation(carryQuat(stance === 'prone' ? proneForward(fwd) : fwd, 5));
       if (++n < 60) return requestAnimationFrame(tick);
       const P = (k) => { const e = names[k]; if (!e) return null; const p = e.getWorldTransform().getTranslation(); return [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)]; };
       const hips = P('B-hips'), head = P('B-head'), knee = P('B-shin.L'), foot = P('B-foot.L'), toe = P('B-toe.L');
