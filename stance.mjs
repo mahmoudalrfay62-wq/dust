@@ -8,7 +8,7 @@
 // EVERY TARGET IS RELATIVE TO THE HIPS, never to the world. The map stands the player about 2.6 m
 // up, so a world height dragged the prone legs through the floor for three builds.
 import { Vec3, Quat } from 'playcanvas';
-import { solveTwoBoneIK } from './arm-ik.mjs?v488';
+import { solveTwoBoneIK } from './arm-ik.mjs?v489';
 
 /** standing hips to crouched hips, metres */
 export const CROUCH_DROP = 0.42;
@@ -57,7 +57,7 @@ export function fitSlideLegs(pb, blend, forward, opts) {
     // out in front on the deck, the trailing foot is tucked under and slightly behind the hips, and
     // the whole body is leaned back by leanBody() on the model root before this runs.
     const back = (opts && opts.back != null) ? opts.back : 0.22;
-    const deck = 0.02;                                    // the page's ground plane is y=0
+    const deck = (opts && opts.leadY != null) ? opts.leadY : 0.02;   // the page's ground plane is y=0
     hips.setPosition(hp.x - ux * back, hp.y - SLIDE_DROP * blend, hp.z - uz * back);
     const lead = new Vec3(hp.x + ux * 0.80, deck, hp.z + uz * 0.80);
     const trail = new Vec3(hp.x - ux * 0.12, deck, hp.z - uz * 0.12);
