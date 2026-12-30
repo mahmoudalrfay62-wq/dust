@@ -26,6 +26,7 @@ const DOWN_LIMIT = 30000;      // how long the room may be off the broker before
 const REBUILD_GAP = 2000;      // NEVER retry faster than this: the broker is a public server
 const MAX_TRIES = 6;           // after this the room says so plainly instead of hammering
 const BACKOFF_CAP = 30000;     // 2, 4, 8, 16, 30, 30 seconds
+const GRACE = 8000;            // a NEW peer is not judged dead until it has had time to open
 
 // WHICH EVENT ACTUALLY FIRES. Reading the state alone cannot tell you whether the broker sent
 // `disconnected`, `close` or an error type, and each needs a different answer. Every lifecycle
@@ -84,12 +85,13 @@ export class Rooms {
         });
     }
 
-    _reopen(force) {
-        if (this._reopening && !force) return;
+    _reopen() {
+        if (this._reopening) return;
         if (this.role !== 'host' || !this.room) return;
         const now = Date.now();
-        if (now - (this._lastRebuild || 0) < REBUILD_GAP && !force) return;
+        if (now - (this._lastRebuild || 0) < REBUILD_GAP) return;
         this._lastRebuild = now;
+        this._wantRebuild = false;
         if (!this._downSince) this._downSince = now;
         this._reopening = true;
         this._reopenTries = (this._reopenTries || 0) + 1;
@@ -98,20 +100,25 @@ export class Rooms {
         this._set('connecting', 'reconnecting to the room service (try ' + attempt + ')');
         const rebuild = () => {
             plog('destroy', { try: attempt, reason: 'rebuild', open: !!(this.peer && this.peer.open) });
+            // OUR OWN DESTROY MUST NOT LOOK LIKE A DEATH: the 'close' it emits is ignored, or the
+            // rebuild schedules another rebuild and the loop never ends.
+            this._selfDestroy = true;
             try { if (this.peer) this.peer.destroy(); } catch (e) { }
+            this._selfDestroy = false;
             try {
                 const Peer = this._lib();
                 this.peer = new Peer(ROOM_PREFIX + this.room, peerOpts());
                 this.peer.on('connection', (c) => this._attach(c));
                 this.peer.on('call', (c) => this._answerCall(c));
+                this._peerBorn = Date.now();
                 this.peer.on('open', () => plog('open', { try: attempt }));
-                this.peer.on('disconnected', () => { plog('disconnected', { try: attempt }); if (this.state !== 'connected') this._reopen(); });
-                this.peer.on('close', () => { plog('close', { try: attempt }); if (this.state !== 'connected') this._reopen(true); });
+                this.peer.on('disconnected', () => { plog('disconnected', { try: attempt }); this._wantRebuild = true; });
+                this.peer.on('close', () => { if (this._selfDestroy) return; plog('close', { try: attempt }); this._wantRebuild = true; });
                 this.peer.on('error', (e) => {
                     const t = (e && e.type) || 'error';
                     plog('error', { type: t, try: attempt });
                     if (t === 'unavailable-id') { this._set('failed', 'that room number is taken - make a new room'); return; }
-                    if (SOCKET_DEAD.indexOf(t) >= 0) { this._reopen(true); return; }
+                    if (SOCKET_DEAD.indexOf(t) >= 0) { this._wantRebuild = true; return; }
                     this._set('failed', t);
                 });
                 this._waitOpen(this.peer, OPEN_TIMEOUT).then(() => {
@@ -160,7 +167,7 @@ export class Rooms {
             // 'unavailable-id' means the room number is already taken: say so plainly
             const t = (e && e.type) || 'error';
             if (t === 'unavailable-id') { this._set('failed', 'that room number is taken - make a new room'); return; }
-            if (SOCKET_DEAD.indexOf(t) >= 0 && this.state !== 'connected') { this._reopen(true); return; }
+            if (SOCKET_DEAD.indexOf(t) >= 0) { plog('socket-dead', { type: t }); this._wantRebuild = true; return; }
             this._set('failed', t);
         });
         this.peer.on('connection', (conn) => this._attach(conn));
@@ -174,16 +181,15 @@ export class Rooms {
         // advertising it as joinable - so his friend tapped a room that could not answer. `reconnect()`
         // alone did not bring it back; this destroys the dead peer and registers the SAME six digits
         // again, and if that keeps failing the room goes down honestly instead of lying in the list.
-        this.peer.on('disconnected', () => {
-            if (this.state === 'connected') return;      // a live match does not need the broker
-            this._reopen();
-        });
-        this.peer.on('close', () => { plog('close', { host: true }); if (this.state !== 'connected') this._reopen(true); });
+        this.peer.on('disconnected', () => { plog('disconnected', { host: true }); this._wantRebuild = true; });
+        this.peer.on('close', () => { if (this._selfDestroy) return; plog('close', { host: true }); this._wantRebuild = true; });
         this.peer.on('open', () => plog('open', { host: true }));
         plog('host-peer', { room: this.room });
         await this._waitOpen(this.peer, OPEN_TIMEOUT);
         this._downSince = 0;
         this._lastRebuild = Date.now();
+        this._peerBorn = Date.now();
+        this._reopenTries = 0;
         this._armWatchdog();
         return this.room;
     }
@@ -205,29 +211,39 @@ export class Rooms {
 
     // WHAT IS HEALTHY HERE IS THE BROKER LINK, NOT THE MATCH. `state` only becomes 'connected'
     // when a guest joins, so a host sitting alone with a perfectly open room reads 'connecting'
-    // forever. The first version of this watchdog judged `state`, decided a healthy room was down
-    // after 30 s and tore it apart - which blanked his digits while he was reading them out, the
-    // exact complaint. It judges `peer.open` now: open means the room is real and the six digits
-    // work, whether or not anyone has joined yet.
+    // forever. Judging `state` killed healthy rooms; the tick judges `peer.open`.
+    //
+    // AND A REBUILD IS NOT A DEATH. A peer created 600 ms ago has not opened yet, and treating
+    // that as "dead" made the rebuild destroy its own new peer in a loop - 1.7 attempts a second.
+    // Nothing is judged until it has had GRACE to open, and a rebuild in flight is left alone.
     _tick() {
         if (this.role !== 'host' || !this.room) return;
         // THE CODE MUST NEVER LAPSE WHILE THE DOOR IS OPEN. The registry drops a room after 30 s
-        // of silence, so the beat is asserted on every tick, not merely started once: a peer
-        // teardown used to take it with it and the row expired 30 s later.
+        // of silence, so the beat is asserted on every tick, not merely started once.
         if (!Rooms._beatT || !Rooms._beatCode) { try { registerRoom(this.room, this.peerName, 1); } catch (e) { } }
         const now = Date.now();
         const p = this.peer;
+        // A PEER THAT DIES WITH NO EVENT LEAVES NO TRACE. Sample the socket and the peer's own
+        // flags every 10 s, so the last line before a silent death says which side went first.
+        if (now - (this._lastProbe || 0) > 10000) {
+            this._lastProbe = now;
+            plog('probe', { open: !!(p && p.open), destroyed: !!(p && p.destroyed), disc: !!(p && p.disconnected),
+                rs: (p && p.socket && p.socket.readyState) || 'none', try: this._reopenTries || 0 });
+        }
+        if (this._reopening) return;                              // a rebuild is in flight
+        if (now - (this._peerBorn || 0) < GRACE) return;          // too young to judge
         const healthy = !!(p && !p.destroyed && !p.disconnected && p.open);
         if (healthy) {
             this._downSince = 0;
             this._reopenTries = 0;
             this._nextTry = 0;
+            this._wantRebuild = false;
             if (this._announcedDown) { this._announcedDown = false; this._set('connecting', 'room ' + this.room + ' is open - send those six digits to your friend'); }
             return;
         }
         if (!this._downSince) this._downSince = now;
-        // ONE OWNER OF THE RETRY CADENCE: this tick. A failed rebuild does not schedule itself,
-        // so the page cannot end up at 1.5 attempts a second against a broker we do not own.
+        // ONE OWNER OF THE RETRY CADENCE: this tick, with the backoff table. Nothing else calls
+        // _reopen, so the page cannot reach 1.7 attempts a second against a public broker.
         const tries = this._reopenTries || 0;
         if (tries >= MAX_TRIES) {
             if (!this._announcedDown) {
@@ -239,12 +255,11 @@ export class Rooms {
         }
         const wait = Math.min(BACKOFF_CAP, REBUILD_GAP * Math.pow(2, tries));
         if (now >= (this._nextTry || 0) && now - (this._lastRebuild || 0) >= REBUILD_GAP) {
+            this._reopenTries = tries + 1;
             this._nextTry = now + wait;
-            this._reopen(true);
+            this._reopen();
         }
-        // NEVER GIVE UP, AND NEVER TAKE THE CODE AWAY. After a few failed rebuilds he is told the
-        // truth in words, and the digits stay exactly as they are: they are the number he has
-        // already read out, and a code that changes is a code his friend cannot use.
+        // tell him in words, but never take the code away
         if (now - this._downSince > DOWN_LIMIT && !this._announcedDown) {
             this._announcedDown = true;
             plog('still-trying');
@@ -253,7 +268,7 @@ export class Rooms {
         }
     }
 
-    // kept for the rebuild path: report, but never destroy the room or its code
+    // kept for compatibility: report, but never destroy the room or its code
     _down() {
         plog('down');
         this._announcedDown = true;
