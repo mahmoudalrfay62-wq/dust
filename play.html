@@ -44,7 +44,7 @@
   #rotate {
     position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px; text-align: center;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v571') center/cover no-repeat;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v572') center/cover no-repeat;
     color: #e7eef7; font: 600 13px ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
   }
   #rotate::before { content: ''; position: absolute; inset: 0; background: rgba(6,9,13,.74); }
@@ -65,7 +65,7 @@
     position: fixed; inset: 0; display: flex; align-items: stretch;
     /* 115, not 100: the pause card is 110 so that it clears the HUD, and at 100 the
        front end drew UNDER it. The main screen has to win over a pause card, always. */
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v571') center/cover no-repeat; color: #e7eef7;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v572') center/cover no-repeat; color: #e7eef7;
     /* ABOVE THE STAGE AND ITS TOUCH LAYER, ALWAYS. At 115 the menu sat below the touch
        layer's full-screen surface once the stage became a stacking context (a transform
        makes one), so every menu item except PLAY hit-tested to the surface and did nothing. */
@@ -97,7 +97,7 @@
     color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
     border: 1px solid rgba(200,216,232,.16);
     background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
-                url('./assets/ui/menu-metal.jpg?v571') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v572') center/cover no-repeat;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
     position: relative; overflow: hidden;
     -webkit-tap-highlight-color: transparent; user-select: none;
@@ -106,7 +106,7 @@
   #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
     color: #fff; border-color: rgba(255,138,61,.75);
     background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
-                url('./assets/ui/menu-metal.jpg?v571') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v572') center/cover no-repeat;
   }
   #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
   #boot .item.primary {
@@ -159,7 +159,7 @@
   #boot .item .val { float: right; color: #ffb37a; letter-spacing: .12em; }
   #boot .item .soon { float: right; font-size: 9px; letter-spacing: .16em; color: #7d8fa0; }
   #boot .item[aria-disabled="true"] { opacity: .55; cursor: default; }
-  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v571') center/cover no-repeat; }
+  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v572') center/cover no-repeat; }
   #boot .item[aria-disabled="true"]:hover::before { background: transparent; }
   @media (min-aspect-ratio: 1/1) and (max-height: 460px) {
     #boot .body { gap: 12px; }
@@ -375,17 +375,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v571"
+    "dust-touch": "./touch.mjs?v572"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v571';
-import { initOnline } from './online.mjs?v571';
+import { initSettings } from './settings.mjs?v572';
+import { initOnline } from './online.mjs?v572';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v571';
-import { PlayerMovement } from './player-movement.mjs?v571';
-import { Weapon } from './gun.mjs?v571';
+import { Game } from './core.mjs?v572';
+import { PlayerMovement } from './player-movement.mjs?v572';
+import { Weapon } from './gun.mjs?v572';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -438,7 +438,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 571;
+const BUILD = 572;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -943,7 +943,14 @@ window.DUST_PROBE = () => {
     // twice, so the probe reports which body each bot got, its mesh count and the clip it is on.
     botsSwat: (g._bots || []).filter((b) => b && b.swat).length,
     botClips: (g._bots || []).map((b) => b && b.clip).slice(0, 4),
-    botMeshes: (g._bots || []).map((b) => { let n = 0; try { b.body.forEach((e) => { if (e.render && e.render.meshInstances && e.render.meshInstances.length) n++; }); } catch (e) { } return n; }).slice(0, 4),
+    // A NODE COUNT AND AN INSTANCE COUNT ARE NOT THE SAME NUMBER, and calling one the other cost a
+    // night: the `Soldat` node holds five mesh instances, so "3" was three nodes, not three meshes.
+    botMeshNodes: (g._bots || []).map((b) => { let n = 0; try { b.body.forEach((e) => { if (e.render && e.render.meshInstances && e.render.meshInstances.length) n++; }); } catch (e) { } return n; }).slice(0, 4),
+    botMeshInstances: (g._bots || []).map((b) => { let n = 0; try { b.body.forEach((e) => { const r = e.render; if (r && r.meshInstances) n += r.meshInstances.length; }); } catch (e) { } return n; }).slice(0, 4),
+    // the node you care about, against the holder: world position and local scale, in one line
+    botNodes: (() => { try { const b = (g._bots || [])[0]; if (!b) return null; const hp = b.holder.getPosition(); const out = { holder: [+hp.x.toFixed(2), +hp.y.toFixed(2), +hp.z.toFixed(2)], body: [] };
+      b.body.forEach((e) => { const r = e.render; if (!r || !r.meshInstances || !r.meshInstances.length) return; const p = e.getPosition(); const sc = e.getLocalScale(); out.body.push({ n: e.name, inst: r.meshInstances.length, p: [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)], s: [+sc.x.toFixed(3), +sc.y.toFixed(3), +sc.z.toFixed(3)] }); });
+      return out; } catch (e) { return null; } })(),
     // A TEXTURE IS A FACT, NOT A LOOK: how many of each bot's mesh instances carry a diffuse map,
     // and what the map is called. Zero here means the body is flat colour whatever it looks like.
     botTex: (g._bots || []).map((b) => { let n = 0, tot = 0; try { b.body.forEach((e) => { const mi = e.render && e.render.meshInstances; if (!mi) return; for (const m of mi) { tot++; if (m.material && m.material.diffuseMap) n++; } }); } catch (e) { } return n + '/' + tot; }).slice(0, 4),
