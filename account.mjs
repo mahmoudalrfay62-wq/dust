@@ -230,7 +230,19 @@ export function initAccount(opts) {
         try {
             const r = await call('/api/friends', null, 'GET');
             if (r.body && r.body.ok) {
+                // A REQUEST THAT BECAME A FRIENDSHIP HAS TO SAY SO. The row already read FRIENDS with the
+                // friend's name and ONLINE beside it, but the line under the list kept saying "request sent
+                // ... they appear below until they accept". A row and a sentence contradicting each other is
+                // exactly the thing he complained about, and he will believe the sentence. So the moment a
+                // poll sees an outgoing request turn into a friend, that line becomes the friend's name.
+                const wasOut = ((data && data.outgoing) || []).map((p) => p.username);
+                const wasFriend = new Set(((data && data.friends) || []).map((p) => p.username));
                 data = r.body;
+                for (const p of (data.friends || [])) {
+                    if (wasOut.indexOf(p.username) >= 0 && !wasFriend.has(p.username)) {
+                        lastMsg = { text: (p.display || p.username) + ' is now your friend', kind: 'good' };
+                    }
+                }
                 if (r.body.me) { session.me = Object.assign({}, session.me, { username: r.body.me.username, display: r.body.me.display }); save(session); }
                 if (visible) paintFriends();
                 // a failed join clears once they are reachable again
