@@ -306,13 +306,23 @@ export default {
                 const other = await env.DB.prepare('SELECT id, username, display, seen, lobby FROM users WHERE username = ?').bind(handle(b.username)).first();
                 if (!other) return json({ ok: false, error: 'no player with that username' }, 404);
                 if (other.id === me.id) return json({ ok: false, error: 'that is you' }, 400);
-                const lobby = clean(b.lobby || me.lobby, 12);
-                if (!lobby) return json({ ok: false, error: 'open a lobby first' }, 409);
-                if (!me.lobby) await env.DB.prepare('UPDATE users SET lobby = ?, state = ? WHERE id = ?').bind(lobby, 'lobby', me.id).run();
+                // THE INVITATION DOES NOT NEED A TRANSPORT. The lobby code is allocated HERE, on the
+                // server, so a single tap on INVITE always has something to say even if the peer link
+                // has not been opened yet - the connection is the game's business, not the invitation's.
+                let lobby = clean(b.lobby || me.lobby, 12);
+                if (!lobby) {
+                    for (let i = 0; i < 6 && !lobby; i++) {
+                        const c = String(100000 + Math.floor(Math.random() * 900000));
+                        const clash = await env.DB.prepare('SELECT id FROM users WHERE lobby = ? AND seen > ?').bind(c, now - ONLINE_MS).first();
+                        if (!clash) lobby = c;
+                    }
+                }
+                if (!lobby) return json({ ok: false, error: 'could not open a lobby - try again' }, 409);
+                if (me.lobby !== lobby) await env.DB.prepare('UPDATE users SET lobby = ?, state = ? WHERE id = ?').bind(lobby, 'lobby', me.id).run();
                 if (!other.seen || now - other.seen > ONLINE_MS) return json({ ok: false, error: 'they are not online right now' }, 409);
                 await env.DB.prepare('INSERT INTO invites (from_id, to_id, lobby, created) VALUES (?,?,?,?) ON CONFLICT(from_id, to_id) DO UPDATE SET lobby = excluded.lobby, created = excluded.created')
                     .bind(me.id, other.id, lobby, now).run();
-                return json({ ok: true, invited: { username: other.username, display: other.display } });
+                return json({ ok: true, lobby, invited: { username: other.username, display: other.display } });
             }
 
             if (p === '/api/invite/accept' && request.method === 'POST') {
