@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v565';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v565';
+import { Net } from './net.mjs?v566';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v566';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -598,7 +598,15 @@ export function initOnline(game) {
             // await, so a friend who joined in the meantime had his "connected" replaced by "you
             // are online" - a healthy match reading like it never connected.
             if (rooms.state !== 'connected') {
-                setState('you are online as ' + name + ' - tap your friend in the list, or send ' + digits, 'ok');
+                // DO NOT NAME A CONTROL HE CANNOT SEE. In HOST view with nobody else online there is
+                // no friend row in the list, and "tap your friend in the list" pointed at nothing.
+                // The words follow the list: a row to tap, or the number to send.
+                const hasFriend = (() => {
+                    try { const b = $('on-list'); return !!(b && b.querySelector('[data-join]')); } catch (e) { return false; }
+                })();
+                setState('you are online as ' + name + ' - '
+                    + (hasFriend ? 'tap your friend in the list, or send ' + digits
+                                 : 'send ' + digits + ' and they will appear here'), 'ok');
             }
             paintReady();
         } catch (err) {
