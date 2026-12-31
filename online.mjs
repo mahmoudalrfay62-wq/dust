@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v638';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v638';
-import { initAccount } from './account.mjs?v638';
+import { Net } from './net.mjs?v639';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v639';
+import { initAccount } from './account.mjs?v639';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -18,10 +18,6 @@ const CSS = `
     flex-direction: column; overflow: hidden; }
   #dust-online .head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; flex: 0 0 auto; }
   #dust-online .head b { font-size: 13px; letter-spacing: .22em; color: #f2f7fc; }
-  #dust-online .tabs { display: flex; gap: 6px; margin-bottom: 8px; flex: 0 0 auto; }
-  #dust-online .tab { padding: 7px 16px; border: 1px solid rgba(200,216,232,.18); border-radius: 4px; cursor: pointer;
-    letter-spacing: .16em; color: #9fb6c9; background: rgba(255,255,255,.03); }
-  #dust-online .tab.on { color: #fff; border-color: #ff8a3d; background: rgba(255,138,61,.14); }
   /* THE PANEL MUST FIT OR SCROLL IN LANDSCAPE. He plays in landscape, and at 844x390 the content
      ran to y=446 with nothing reachable below the fold - MIC and the status line were simply gone.
      A hard max-height on the scrolling body means it scrolls inside the viewport whatever the
@@ -52,10 +48,8 @@ const CSS = `
      Nothing is removed here - the same controls, tighter. */
   @media (max-height: 640px) {
     #dust-online { padding: 5px 8px 0 !important; }
-    #dust-online .tab { padding: 5px 12px !important; }
     #dust-online .body { max-height: calc(100vh - 82px) !important; gap: 5px !important; }
     #dust-online .head { margin-bottom: 5px !important; }
-    #dust-online .tabs { margin-bottom: 5px !important; }
     #dust-online #on-list { max-height: 62px !important; }
     #dust-online #on-digits { font-size: 30px !important; }
     #dust-online .btn { padding: 6px 14px !important; }
@@ -77,18 +71,14 @@ export function initOnline(game) {
         <input id="on-name" maxlength="14" placeholder="your name" style="flex:1;font:700 14px system-ui,sans-serif;padding:6px 8px">
         <button class="btn" id="on-name-save" style="min-height:34px">SET</button>
       </div>
-      <div class="tabs">
-        <div class="tab on" id="on-host-tab">HOST</div>
-        <div class="tab" id="on-join-tab">JOIN</div>
-      </div>
       <div class="body" style="display:flex;flex-direction:column;gap:8px">
-        <!-- THE ACCOUNT AND FRIENDS LIST IS THE DOOR NOW. The six-digit code is still underneath it
-             as the transport fallback, but the first thing he sees is his own name and his friends
-             with ONLINE or OFFLINE beside them, because that is what he asked for and the codes
-             were the thing he could not tell had worked. -->
+        <!-- THE ACCOUNT AND FRIENDS LIST IS THE DOOR. Nothing above it, nothing beside it: his name,
+             his friends with ONLINE or OFFLINE, and the ADD box. The six-digit code is still here as
+             the transport fallback but it is ONE LINE that opens on a tap, because it was eating the
+             bottom two thirds of the panel in landscape and he asked for it to stop being the door. -->
         <div id="on-account"></div>
-        <div class="sect" style="font:700 9px ui-monospace,monospace;letter-spacing:.2em;color:#7f97ab;margin-top:6px">ROOM CODE (if a friend cannot be added)</div>
-        <!-- ONE SCREEN, THREE THINGS: make a room, join a room, start. Nothing else on the door. -->
+        <button class="btn" id="on-code-toggle" style="align-self:flex-start;min-height:30px;padding:5px 12px;font-size:9px;letter-spacing:.16em;color:#9fb6c9">OR USE A CODE</button>
+        <div id="on-code" style="display:none;flex-direction:column;gap:8px">
         <div id="on-list" style="display:flex;flex-direction:column;gap:4px;max-height:78px;overflow-y:auto"></div>
         <button class="btn primary" id="on-create" style="min-height:44px">CREATE ROOM</button>
         <div id="on-created" style="display:none;text-align:center">
@@ -101,6 +91,7 @@ export function initOnline(game) {
                  style="flex:1;font:700 26px/1.1 ui-monospace,monospace;letter-spacing:.18em;text-align:center;padding:6px 4px">
           <button class="btn" id="on-paste" style="min-width:74px">PASTE</button>
           <button class="btn primary" id="on-join-room" style="min-width:88px">JOIN</button>
+        </div>
         </div>
         <div id="on-ready" style="display:flex;flex-direction:column;gap:4px;margin-top:2px">
           <button class="btn primary" id="on-ready-btn" disabled style="min-height:52px;font-size:16px;letter-spacing:.18em">START</button>
@@ -137,6 +128,14 @@ export function initOnline(game) {
         const s = $('on-state');
         s.textContent = text;
         s.className = 'state' + (kind ? ' ' + kind : '');
+    };
+    // THE CODE IS A FALLBACK, NOT THE DOOR. One line under the friends list; tapping it opens the
+    // room-code block, tapping again folds it away. Signed out, it starts open, because then it is
+    // the only way in.
+    const setCodeOpen = (on) => {
+        const c = $('on-code'), t = $('on-code-toggle');
+        if (c) c.style.display = on ? 'flex' : 'none';
+        if (t) t.textContent = on ? 'HIDE CODE' : 'OR USE A CODE';
     };
     const onTransportState = (state, reason, peer) => {
         // the game needs the same event: it is what starts the state sync
@@ -247,13 +246,28 @@ export function initOnline(game) {
         el.addEventListener('click', (e) => { if (performance.now() - lastTouch < 500) return; e.stopPropagation(); fn(e); });
     };
     // BUILD THE ACCOUNT PANEL HERE, where `tap` exists and the room controls are in the DOM.
+    tap($('on-code-toggle'), () => {
+        const c = $('on-code');
+        setCodeOpen(!!(c && c.style.display === 'none'));
+    });
     try {
         account = initAccount({
             mount: $('on-account'),
             onSignedIn: (me) => {
                 try {
+                    const nm = String((me && (me.display || me.username)) || '').toUpperCase().slice(0, 14);
                     const p = document.getElementById('p-name');
-                    if (p && me && me.display) p.textContent = String(me.display).toUpperCase().slice(0, 14);
+                    if (p && nm) p.textContent = nm;
+                    // THE STATE LINE NAMES HIM TOO. Signing in while the room was already open used to
+                    // leave the device name on that line, so the panel said "player 832" for a player
+                    // whose account his friend could see. Re-register the room under the account name
+                    // and say it out loud.
+                    if (nm && rooms && rooms.room) {
+                        rooms._name = nm;
+                        if (rooms.role === 'host') { try { registerRoom(rooms.room, nm, 1, 'DUSTP·'); } catch (e) { } }
+                        if (rooms.state !== 'connected') setState('you are online as ' + nm, 'ok');
+                    }
+                    setCodeOpen(false);   // signed in: the code goes back to being a fallback
                 } catch (e) { }
             },
             // ONE TAP IN: the friend's lobby code goes into the room field and the existing join
@@ -266,6 +280,7 @@ export function initOnline(game) {
             }
         });
         window.DUST_ACCOUNT = account;
+        setCodeOpen(!(account && account.me && account.me()));
     } catch (e) { console.warn('account panel', e && e.message); }
 
     // CREATE ROOM: make the number, register it, show it big
