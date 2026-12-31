@@ -31,8 +31,11 @@ const CSS = `
   .acct .fr .st.wait { color: #ffcf8a; }
   /* TWO COLUMNS IN LANDSCAPE: the squad on the left, the friends on the right. He plays at
      844x390 and a single stacked column put the friends list below the fold. */
-  .acct { flex: 1 1 auto; min-height: 0; height: 100%; display: flex; flex-direction: column; gap: 6px; }
-  .acct .authwrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .acct { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+  .acct .authwrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-bottom: 2px; }
+  .acct .authwrap input { padding: 5px 9px; }
+  .acct .authwrap .row.submit { position: sticky; bottom: 0; background: #070a0f; padding: 4px 0 2px; }
+  .acct .authwrap .sect { margin-top: 0; }
   .acct .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px; }
   .acct .row.search { margin: 0; }
   .acct .fr.hit { border-color: rgba(255,138,61,.55); background: rgba(255,138,61,.10); }
@@ -140,7 +143,7 @@ export function initAccount(opts) {
           <div class="row"><input id="ac-pass" type="password" placeholder="password (6+)" autocomplete="new-password"></div>
           <div class="row"><input id="ac-email" type="email" placeholder="email" autocapitalize="off"></div>
           <div class="row"><input id="ac-birth" type="date" placeholder="birthday"></div>
-          <div class="row"><button class="btn go" id="ac-register">CREATE ACCOUNT</button><button class="btn" id="ac-login">I HAVE ONE</button></div>
+          <div class="row submit"><button class="btn go" id="ac-register">CREATE ACCOUNT</button><button class="btn" id="ac-login">I HAVE ONE</button></div>
           <div class="note" id="ac-note">one account per player - your name, birthday and email, nothing else</div>`;
         // the form is taller than a 390-tall panel, so it scrolls inside itself
         mount.innerHTML = '<div class="authwrap">' + html + '</div>';
@@ -211,7 +214,11 @@ export function initAccount(opts) {
         // SEARCH RESULTS SIT ON TOP OF THE LIST, marked, so the thing he looked for is where he looks.
         const seen = new Set();
         const rows = [];
-        for (const p of (found || [])) { rows.push({ p: p, hit: true }); seen.add(p.username); }
+        // HE MUST ALWAYS BE ABLE TO SEE HIS OWN NAME - it is the first row, whatever the search found
+        const meRow = list.filter((p) => p.you)[0] || { username: me.username, display: me.display || me.username, state: 'online', you: true };
+        rows.push({ p: meRow, hit: false });
+        seen.add(meRow.username);
+        for (const p of (found || [])) { if (!seen.has(p.username)) { rows.push({ p: p, hit: true }); seen.add(p.username); } }
         for (const p of list) { if (!seen.has(p.username)) rows.push({ p: p, hit: false }); }
         // the squad is still what gates START; it just has no panel of its own any more
         squadSize = list.filter((p) => p.friend && p.lobby && String(p.lobby) === String(myLobby)).length;
