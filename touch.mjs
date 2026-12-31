@@ -214,6 +214,16 @@ export function initTouchControls(mv, wp, app) {
     // ONE NEW CONTROL FOR TANKS, NOT A SECOND HUD (the button itself is made above, next to the
     // other discs, so its handler lives with them).
     const tankBtn = makeButton('TANK', 0.5, 'tank');
+    // MELEE: a knife disc beside the grenade. Same forwarding as every other disc, and the action
+    // counts itself in game._melee so a run can prove it fired.
+    const meleeBtn = makeButton('MELEE', 0.26, 'melee');
+    const meleeTap = (e) => {
+        if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
+        try { const g = window.DUST && window.DUST.game; if (g && g.meleeAttack) g.meleeAttack(); } catch (err) { }
+    };
+    meleeBtn.addEventListener('touchstart', meleeTap, { passive: false });
+    meleeBtn.addEventListener('click', meleeTap);
+
     // ONE MIC ON THE SCREEN HE IS ALREADY LOOKING AT. He mutes himself mid-match without pausing,
     // and the disc is repainted from the live mic state, never from the press: a control that
     // looks live while the call is gone is worse than no control.
@@ -361,6 +371,7 @@ export function initTouchControls(mv, wp, app) {
         place(grenade, nadeS, colC, bpad + reloadS + GAP);
         // the tank button sits above the grenade in the same column, still inside the chain
         place(tankBtn, nadeS, colC, bpad + reloadS + nadeS + GAP * 2);
+        place(meleeBtn, nadeS, colC, bpad + reloadS + nadeS + GAP * 3 + nadeS);
         // THE DISC APPEARS WHEN THERE IS A TANK WITHIN REACH. It used to be shown for the whole
         // of WAR mode, so it was either always there (doing nothing most of the time) or - if the
         // mode flag was not what we thought - never there at all, and he had no way in. It is
@@ -659,7 +670,7 @@ export function initTouchControls(mv, wp, app) {
         return sx >= r.left - p && sx <= r.right + p && sy >= r.top - p && sy <= r.bottom + p;
     };
     const overButton = (sx, sy) => {
-        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade, tankBtn, micBtn];
+        const list = [fire, aim, jump, stanceBtn, reloadBtn, view, turnL, turnR, grenade, tankBtn, micBtn, meleeBtn];
         if (padEl) list.push(padEl);
         if (typeof gear !== 'undefined' && gear) list.push(gear);
         for (let i = 0; i < list.length; i++) if (list[i] && discAt(list[i], sx, sy, 0)) return true;
