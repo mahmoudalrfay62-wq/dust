@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v648';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v648';
-import { initAccount } from './account.mjs?v648';
+import { Net } from './net.mjs?v649';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v649';
+import { initAccount } from './account.mjs?v649';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -112,10 +112,18 @@ export function initOnline(game) {
 
     const setState = (text, kind) => {
         const s = $('on-state');
-        s.textContent = text || '';
+        let t = text || '';
+        // ONE LINE ABOUT ONE THING. While somebody is in his squad the line under START is the truth
+        // ("your squad is in - press START"), so a second box saying "someone is joining" is a
+        // contradiction painted over it. Only a real "connected to <name>" may speak then.
+        try {
+            const squad = (window.DUST_ACCOUNT && window.DUST_ACCOUNT.squadSize && window.DUST_ACCOUNT.squadSize()) || 0;
+            if (squad > 0 && t && !/^connected/i.test(t)) t = '';
+        } catch (e) { }
+        s.textContent = t;
         s.className = 'state' + (kind ? ' ' + kind : '');
         // NO SECOND NAME LINE, AND NO EMPTY BOX. It only speaks for a real connection event now.
-        s.style.display = text ? '' : 'none';
+        s.style.display = t ? '' : 'none';
     };
     const onTransportState = (state, reason, peer) => {
         // the game needs the same event: it is what starts the state sync

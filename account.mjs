@@ -127,7 +127,7 @@ export function initAccount(opts) {
     };
 
     const paintAuth = () => {
-        mount.innerHTML = `
+        const html = `
           <div class="acct-head"><span class="who">NO ACCOUNT</span><span class="tag">sign up or sign in</span></div>
           <div class="sect">SIGN UP</div>
           <div class="row"><input id="ac-user" placeholder="username (a-z 0-9 _)" autocapitalize="off" autocomplete="username"></div>
@@ -225,7 +225,7 @@ export function initAccount(opts) {
                 ${act}
               </div>`;
         };
-        mount.innerHTML = `
+        const html = `
           <div class="acct-head">
             <span class="who">${esc(me.display || me.username || 'YOU')}</span>
             <span class="tag">@${esc(me.username || '')}</span>
@@ -260,6 +260,14 @@ export function initAccount(opts) {
               <div class="note" id="ac-msg">${esc(lastMsg.text || '')}</div>
             </div>
           </div>`;
+        const sig = [me.username, mine, squad.map((p) => p.username).join(','),
+            f.map((p) => p.username + stOf(p) + (p.lobby || '')).join(','),
+            inc.map((p) => p.username).join(','), out.map((p) => p.username).join(','),
+            invites.map((v) => v.username + v.lobby).join(','),
+            Object.keys(notes).map((k) => k + notes[k]).join(','), lastMsg.text || ''].join('|');
+        if (sig === lastSig && mount.querySelector('.cols')) return;   // nothing changed: do not touch the DOM
+        lastSig = sig;
+        mount.innerHTML = html;
         const q = (id) => mount.querySelector('#' + id);
     };
 
@@ -268,6 +276,9 @@ export function initAccount(opts) {
     // a plain click did nothing while a fast pointer sequence worked. The listener lives on the mount,
     // so it survives every repaint, and repaints are held off for a moment after a press starts.
     let holdPaint = 0;
+    let lastSig = '';
+    let invitedTo = null;
+    let lastAct = { key: '', at: 0 };
     const say = (t, k) => {
         lastMsg = { text: t || '', kind: k || '' };
         const n = mount.querySelector('#ac-msg');
@@ -277,6 +288,13 @@ export function initAccount(opts) {
         const el = (e.target && e.target.closest) ? e.target.closest(
             '[data-accept],[data-decline],[data-invite],[data-inv-accept],[data-inv-decline],[data-join],#ac-out,#ac-add-btn') : null;
         if (!el) return;
+        // ONE PRESS, ONE ACTION. pointerdown, touchend and click all land here; the first one wins
+        // and the rest of the sequence for the same button is ignored.
+        const key = (el.id || '') + '|' + (el.getAttribute('data-accept') || el.getAttribute('data-decline') ||
+            el.getAttribute('data-invite') || el.getAttribute('data-inv-accept') || el.getAttribute('data-inv-decline') ||
+            el.getAttribute('data-join') || '');
+        if (lastAct.key === key && performance.now() - lastAct.at < 800) return;
+        lastAct = { key: key, at: performance.now() };
         try { if (e.cancelable) e.preventDefault(); e.stopPropagation(); } catch (err) { }
         const val = (k) => el.getAttribute(k);
         try {
@@ -322,7 +340,7 @@ export function initAccount(opts) {
                 try { code = await ensureLobby(); } catch (err) { }
                 if (code) { lobby = code; try { await call('/api/heartbeat', { lobby: code, state: 'lobby' }); } catch (err) { } }
                 const r = await call('/api/invite', { username: u, lobby: code || lobby || null });
-                if (r.body && r.body.ok) say('invited ' + ((r.body.invited && r.body.invited.display) || u) + ' - they will see it', 'good');
+                if (r.body && r.body.ok) { invitedTo = { u: u, display: (r.body.invited && r.body.invited.display) || u }; say('invited ' + invitedTo.display + ' - they will see it', 'good'); }
                 else say((r.body && r.body.error) || 'could not invite them', 'bad');
                 await refresh();
                 return;
@@ -370,6 +388,7 @@ export function initAccount(opts) {
             }
         } catch (err) { say('something went wrong - try again', 'bad'); }
     };
+    mount.addEventListener('pointerdown', act, true);
     mount.addEventListener('click', act);
     mount.addEventListener('touchend', act, { passive: false });
     mount.addEventListener('pointerdown', () => { holdPaint = performance.now() + 700; }, true);
@@ -400,6 +419,12 @@ export function initAccount(opts) {
                     }
                 }
                 if (r.body.me) { session.me = Object.assign({}, session.me, { username: r.body.me.username, display: r.body.me.display }); save(session); }
+                if (invitedTo) {
+                    const inSquad = ((r.body.friends) || []).some((p) => p.username === invitedTo.u && p.lobby && String(p.lobby) === String(r.body.myLobby || ''));
+                    const isFriend = ((r.body.friends) || []).some((p) => p.username === invitedTo.u);
+                    if (inSquad) { lastMsg = { text: invitedTo.display + ' is in your squad', kind: 'good' }; invitedTo = null; }
+                    else if (!isFriend && !(r.body.outgoing || []).some((p) => p.username === invitedTo.u)) { invitedTo = null; lastMsg = { text: '', kind: '' }; }
+                }
                 if (visible) paintFriends();
                 // a failed join clears once they are reachable again
                 for (const k of Object.keys(notes)) if (notes[k] === 'COULD NOT CONNECT') delete notes[k];
