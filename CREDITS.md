@@ -78,3 +78,5 @@ stays available behind "trouble connecting".
 - Licence: **Public Domain (CC0)** - free for personal and commercial use, no attribution required; credited here anyway.
 - Used as the hull of the WAR-mode tanks, with its own `Tank_Turret` and `Tank_Gun` nodes so the turret turns and the barrel stays part of it. Two liveries (Egypt sand, Argentina light blue) by tinting the cloned materials at runtime.
 - Loaded only with `?tankart=1` until a frame of it in a match has been seen; the box tanks remain the default.
+
+- `assets/bot-soldier.glb` - "Soldier" by **KolosStudios**, from Poly Pizza: https://poly.pizza/m/XT8jgwSesV - **CC-BY 3.0**, credit required. Texture-mapped soldier with an M4 in hand. Used as the enemy body for the bots; the two team colourways are a diffuse tint on the model's own textured material (Egypt olive, Argentina pale blue-grey), not a repaint.
