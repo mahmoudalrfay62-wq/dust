@@ -66,12 +66,32 @@ async function auth(env, request) {
 }
 
 // the public face of a player: no email, ever
-const pub = (u, now) => ({
-    username: u.username,
-    display: u.display,
-    online: !!(u.seen && now - u.seen < ONLINE_MS),
-    lobby: (u.seen && now - u.seen < ONLINE_MS) ? (u.lobby || null) : null,
-});
+const pub = (u, now) => {
+    const on = !!(u.seen && now - u.seen < ONLINE_MS);
+    // FOUR WORDS, NEVER A GUESS: offline, online (sitting in the menu), lobby (has a lobby open),
+    // match (playing). One word on his friend's row is the whole point.
+    const state = !on ? 'offline' : (u.state === 'match' ? 'match' : ((u.lobby && u.lobby !== '') ? 'lobby' : 'online'));
+    return {
+        username: u.username,
+        display: u.display,
+        online: on,
+        lobby: on ? (u.lobby || null) : null,
+        state,
+    };
+};
+
+// LAZY SCHEMA. Two things arrived after the first deploy: a per-player state (online / lobby /
+// match) and invitations. Both are created here on first use, so the database needs nothing done to
+// it by hand and the repo stays the only source of truth.
+let schemaReady = false;
+async function ensure(env) {
+    if (schemaReady) return;
+    try { await env.DB.prepare('ALTER TABLE users ADD COLUMN state TEXT').run(); } catch (e) { }
+    try {
+        await env.DB.prepare('CREATE TABLE IF NOT EXISTS invites (from_id TEXT, to_id TEXT, lobby TEXT, created INTEGER, PRIMARY KEY (from_id, to_id))').run();
+    } catch (e) { }
+    schemaReady = true;
+}
 
 async function readBody(request) {
     try { return await request.json(); } catch (e) { return {}; }
@@ -146,10 +166,12 @@ export default {
             if (p === '/api/heartbeat' && request.method === 'POST') {
                 const me = await auth(env, request);
                 if (!me) return json({ ok: false, error: 'not signed in' }, 401);
+                await ensure(env);
                 const b = await readBody(request);
                 const lobby = b.lobby === undefined ? me.lobby : (b.lobby ? clean(b.lobby, 12) : null);
-                await env.DB.prepare('UPDATE users SET seen = ?, lobby = ? WHERE id = ?').bind(now, lobby, me.id).run();
-                return json({ ok: true, onlineMs: ONLINE_MS, lobby });
+                const state = ['menu', 'lobby', 'match'].indexOf(b.state) >= 0 ? b.state : (lobby ? 'lobby' : 'menu');
+                await env.DB.prepare('UPDATE users SET seen = ?, lobby = ?, state = ? WHERE id = ?').bind(now, lobby, state, me.id).run();
+                return json({ ok: true, onlineMs: ONLINE_MS, lobby, state });
             }
 
             // ---------------------------------------------------------------- friends
@@ -168,8 +190,21 @@ export default {
                     else if (r.b === me.id) incoming.push(item);     // they asked me
                     else outgoing.push(item);                        // I asked them
                 }
-                friends.sort((x, y) => (y.online ? 1 : 0) - (x.online ? 1 : 0) || x.display.localeCompare(y.display));
-                return json({ ok: true, me: { username: me.username, display: me.display }, friends, incoming, outgoing, onlineMs: ONLINE_MS });
+                // ONLINE FRIENDS FIRST, then the rest by name, so the list does not jump around when
+                // someone drops: an offline friend keeps his row, he just moves down.
+                const rank = (p) => (p.state === 'lobby' ? 0 : p.state === 'online' ? 1 : p.state === 'match' ? 2 : 3);
+                friends.sort((x, y) => rank(x) - rank(y) || String(x.display).localeCompare(String(y.display)));
+                await ensure(env);
+                const inv = await env.DB.prepare(
+                    'SELECT i.lobby, u.username, u.display FROM invites i JOIN users u ON u.id = i.from_id WHERE i.to_id = ?'
+                ).bind(me.id).all();
+                return json({
+                    ok: true,
+                    me: { username: me.username, display: me.display },
+                    friends, incoming, outgoing, onlineMs: ONLINE_MS,
+                    myLobby: me.lobby || null,
+                    invites: (inv.results || []).map((r) => ({ username: r.username, display: r.display, lobby: r.lobby })),
+                });
             }
 
             if (p === '/api/friends/request' && request.method === 'POST') {
@@ -216,6 +251,51 @@ export default {
                 await env.DB.prepare('DELETE FROM friends WHERE (a = ? AND b = ?) OR (a = ? AND b = ?)')
                     .bind(me.id, other.id, other.id, me.id).run();
                 return json({ ok: true, removed: other.username });
+            }
+
+            // ---------------------------------------------------------------- invitations
+            // AN INVITATION HE HAS TO ANSWER. PUBG does not move a friend into your squad silently:
+            // it tells him, and he accepts or declines. That is the thing the old system got wrong.
+            if (p === '/api/invite' && request.method === 'POST') {
+                const me = await auth(env, request);
+                if (!me) return json({ ok: false, error: 'not signed in' }, 401);
+                await ensure(env);
+                const b = await readBody(request);
+                const other = await env.DB.prepare('SELECT id, username, display, seen, lobby FROM users WHERE username = ?').bind(handle(b.username)).first();
+                if (!other) return json({ ok: false, error: 'no player with that username' }, 404);
+                if (other.id === me.id) return json({ ok: false, error: 'that is you' }, 400);
+                if (!me.lobby) return json({ ok: false, error: 'open a lobby first' }, 409);
+                if (!other.seen || now - other.seen > ONLINE_MS) return json({ ok: false, error: 'they are not online right now' }, 409);
+                await env.DB.prepare('INSERT INTO invites (from_id, to_id, lobby, created) VALUES (?,?,?,?) ON CONFLICT(from_id, to_id) DO UPDATE SET lobby = excluded.lobby, created = excluded.created')
+                    .bind(me.id, other.id, me.lobby, now).run();
+                return json({ ok: true, invited: { username: other.username, display: other.display } });
+            }
+
+            if (p === '/api/invite/accept' && request.method === 'POST') {
+                const me = await auth(env, request);
+                if (!me) return json({ ok: false, error: 'not signed in' }, 401);
+                await ensure(env);
+                const b = await readBody(request);
+                const other = await env.DB.prepare('SELECT id, username, display FROM users WHERE username = ?').bind(handle(b.username)).first();
+                if (!other) return json({ ok: false, error: 'no player with that username' }, 404);
+                const inv = await env.DB.prepare('SELECT lobby FROM invites WHERE from_id = ? AND to_id = ?').bind(other.id, me.id).first();
+                if (!inv || !inv.lobby) return json({ ok: false, error: 'that invitation is gone' }, 404);
+                await env.DB.prepare('DELETE FROM invites WHERE from_id = ? AND to_id = ?').bind(other.id, me.id).run();
+                // HE IS IN THE SQUAD FROM THIS MOMENT: his own row carries the host's lobby, so the
+                // host's squad panel shows both names before the peer link is even open.
+                await env.DB.prepare('UPDATE users SET lobby = ?, state = ? WHERE id = ?').bind(inv.lobby, 'lobby', me.id).run();
+                return json({ ok: true, join: { username: other.username, display: other.display, lobby: inv.lobby } });
+            }
+
+            if (p === '/api/invite/decline' && request.method === 'POST') {
+                const me = await auth(env, request);
+                if (!me) return json({ ok: false, error: 'not signed in' }, 401);
+                await ensure(env);
+                const b = await readBody(request);
+                const other = await env.DB.prepare('SELECT id, username FROM users WHERE username = ?').bind(handle(b.username)).first();
+                if (!other) return json({ ok: false, error: 'no player with that username' }, 404);
+                await env.DB.prepare('DELETE FROM invites WHERE from_id = ? AND to_id = ?').bind(other.id, me.id).run();
+                return json({ ok: true, declined: other.username });
             }
 
             // ---------------------------------------------------------------- lobby: one tap in
