@@ -142,12 +142,12 @@ app.assets.loadFromUrl('./tank.glb?v=553', 'container', (err, asset) => {
   const bb = bounds(tank);
   const biggest = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z);
   const kUrl = parseFloat((location.search.match(/[?&]s=([0-9.]+)/) || [])[1]);
-  const k = isFinite(kUrl) ? kUrl : 0.18;   // measured against the 1 m grid, not from the aabb
+  const k = isFinite(kUrl) ? kUrl : 0.028;  // 5.6 m hull over the model's 199.57 length
   const sc = tank.getLocalScale();
   tank.setLocalScale(sc.x * k, sc.y * k, sc.z * k);
-  // THE NOSE RUNS ALONG +X IN THE FILE. The game's forward is -Z, so the model is turned a
-  // quarter turn: +X maps to -Z with a +90° yaw.
-  if (!/[?&]norot=1/.test(location.search)) tank.setLocalEulerAngles(0, 90, 0);
+  // NO TURN: the model's long axis is Z and its nose is already the game's -Z. The 90° yaw that
+  // was here turned it sideways; the FRONT and TOP frames proved it.
+
   const bb2 = bounds(tank);
   info = { size: new pc.Vec3(bb2.max.x - bb2.min.x, bb2.max.y - bb2.min.y, bb2.max.z - bb2.min.z), min: bb2.min, max: bb2.max };
   line.textContent = 'loaded tank.glb — size ' + info.size.x.toFixed(2) + ' × ' + info.size.y.toFixed(2) + ' × ' + info.size.z.toFixed(2) + ' m';
