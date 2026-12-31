@@ -44,7 +44,7 @@
   #rotate {
     position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px; text-align: center;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v566') center/cover no-repeat;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v567') center/cover no-repeat;
     color: #e7eef7; font: 600 13px ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
   }
   #rotate::before { content: ''; position: absolute; inset: 0; background: rgba(6,9,13,.74); }
@@ -65,7 +65,7 @@
     position: fixed; inset: 0; display: flex; align-items: stretch;
     /* 115, not 100: the pause card is 110 so that it clears the HUD, and at 100 the
        front end drew UNDER it. The main screen has to win over a pause card, always. */
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v566') center/cover no-repeat; color: #e7eef7;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v567') center/cover no-repeat; color: #e7eef7;
     /* ABOVE THE STAGE AND ITS TOUCH LAYER, ALWAYS. At 115 the menu sat below the touch
        layer's full-screen surface once the stage became a stacking context (a transform
        makes one), so every menu item except PLAY hit-tested to the surface and did nothing. */
@@ -97,7 +97,7 @@
     color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
     border: 1px solid rgba(200,216,232,.16);
     background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
-                url('./assets/ui/menu-metal.jpg?v566') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v567') center/cover no-repeat;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
     position: relative; overflow: hidden;
     -webkit-tap-highlight-color: transparent; user-select: none;
@@ -106,7 +106,7 @@
   #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
     color: #fff; border-color: rgba(255,138,61,.75);
     background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
-                url('./assets/ui/menu-metal.jpg?v566') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v567') center/cover no-repeat;
   }
   #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
   #boot .item.primary {
@@ -159,7 +159,7 @@
   #boot .item .val { float: right; color: #ffb37a; letter-spacing: .12em; }
   #boot .item .soon { float: right; font-size: 9px; letter-spacing: .16em; color: #7d8fa0; }
   #boot .item[aria-disabled="true"] { opacity: .55; cursor: default; }
-  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v566') center/cover no-repeat; }
+  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v567') center/cover no-repeat; }
   #boot .item[aria-disabled="true"]:hover::before { background: transparent; }
   @media (min-aspect-ratio: 1/1) and (max-height: 460px) {
     #boot .body { gap: 12px; }
@@ -375,17 +375,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v566"
+    "dust-touch": "./touch.mjs?v567"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v566';
-import { initOnline } from './online.mjs?v566';
+import { initSettings } from './settings.mjs?v567';
+import { initOnline } from './online.mjs?v567';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v566';
-import { PlayerMovement } from './player-movement.mjs?v566';
-import { Weapon } from './gun.mjs?v566';
+import { Game } from './core.mjs?v567';
+import { PlayerMovement } from './player-movement.mjs?v567';
+import { Weapon } from './gun.mjs?v567';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -438,7 +438,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 566;
+const BUILD = 567;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -903,6 +903,13 @@ const paintProfile = () => {
 };
 window.DUST_PROFILE = { paint: paintProfile, read: readProfile };
 
+// AUDIT HOOKS, one call each. A 30 s script cannot watch a 5 s respawn, so the kill returns the
+// clock it started: call once, read respawnAt, call again later and see the bot back.
+const _G = () => (window.DUST && window.DUST.game) || null;
+window.DUST_KILL_NEAREST = () => { const g = _G(); return g ? g.dustKillNearest() : { killed: null, respawnAt: 0 }; };
+window.DUST_GRENADE = () => { const g = _G(); return g ? g.dustGrenadeAtFeet() : { ok: false }; };
+window.DUST_SHELL = () => { const g = _G(); return g ? g.dustShell() : { fired: false }; };
+
 // NUMBERS, NOT PIXELS. Every feature that cannot be photographed here reports what it did, so a
 // run can be checked by values instead of hunted for in a screenshot. Call it any time.
 window.DUST_PROBE = () => {
@@ -918,7 +925,9 @@ window.DUST_PROBE = () => {
     kills: g.kills, deaths: g.deaths, health: g.health,
     botsTotal: ts.length, botsAlive: ts.filter((t) => !t.dead).length,
     botHp: ts.slice(0, 6).map((t) => Math.round(t.hp)),
-    botsWaitingToRespawn: ts.filter((t) => t.respawnAt > now).length,
+    // THE RESPAWN CLOCK LIVES ON THE BOT RECORD, NOT ON THE TARGET. Reading t.respawnAt read
+    // undefined and reported 0 waiting forever, so this number could never have caught a respawn.
+    botsWaitingToRespawn: (g._bots || []).filter((b) => b && b.respawnAt > now).length,
     melee: g._melee || null,
     shellsInFlight: (g._shells || []).length, shellHits: g._shellHits || 0,
     blasts: g._blastCount || 0, botBlockedSteps: g._botBlockedSteps || 0,
@@ -926,7 +935,7 @@ window.DUST_PROBE = () => {
     slideT: g.mv ? +(+(g.mv.slideT || 0)).toFixed(2) : null,
     mounted: !!(g._tankMounted),
     tanks: (g._tanks || []).map((t) => ({ team: t.team, hp: Math.round(t.hp), model: !!t._dressed })),
-    map: g.mapName || null, variant: g.mapVariant,
+    map: g.mapName || null, variant: g.mapVariant, mapLabel: g.mapLabel || null,
     tankFace: g._tankFace || null
   };
 };
@@ -1002,16 +1011,41 @@ if (mOnline) {
 (() => {
   const el = document.getElementById('m-keys');
   if (!el) return;
-  const touch = ('ontouchstart' in window) || (navigator.maxTouchPoints || 0) > 0;
-  if (touch) {
-    el.innerHTML = '<b>LEFT STICK</b> move, push to the rim to sprint &nbsp; <b>RIGHT SIDE</b> drag to look<br>'
-      + '<b>STANCE</b> slide while sprinting, crouch and prone &nbsp; <b>FIRE</b> shoot &nbsp; <b>AIM</b> aim down sights';
-  } else {
-    el.innerHTML = '<b>WASD</b> move &nbsp; <b>SHIFT</b> sprint &nbsp; <b>C</b> slide &nbsp; <b>X</b> crouch / prone &nbsp; <b>SPACE</b> jump<br>'
-      + '<b>RMB</b> aim &nbsp; <b>LMB</b> fire &nbsp; <b>R</b> reload';
-  }
+  // THE SAME TEST THE GAME USES, and it is not the weak one this had. A phone that reports no
+  // touch points and no ontouchstart still reports a coarse pointer, and this line was the first
+  // thing on the screen telling him to press keys he does not have. ?touch=1 / ?touch=0 override.
+  const mm = (q) => { try { return window.matchMedia(q).matches; } catch (e) { return false; } };
+  const touchNow = () => {
+    if (location.search.indexOf('touch=0') >= 0) return false;
+    if (location.search.indexOf('touch=1') >= 0) return true;
+    return (navigator.maxTouchPoints || 0) > 0 || ('ontouchstart' in window)
+      || mm('(pointer: coarse)') || mm('(any-pointer: coarse)')
+      || /Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|Opera Mini/i.test(navigator.userAgent || '');
+  };
+  const paintKeys = () => {
+    el.innerHTML = touchNow()
+      ? '<b>LEFT STICK</b> move, push to the rim to sprint &nbsp; <b>RIGHT SIDE</b> drag to look<br>'
+        + '<b>STANCE</b> slide while sprinting, crouch and prone &nbsp; <b>FIRE</b> shoot &nbsp; <b>AIM</b> aim down sights'
+      : '<b>WASD</b> move &nbsp; <b>SHIFT</b> sprint &nbsp; <b>C</b> slide &nbsp; <b>X</b> crouch / prone &nbsp; <b>SPACE</b> jump<br>'
+        + '<b>RMB</b> aim &nbsp; <b>LMB</b> fire &nbsp; <b>R</b> reload';
+  };
+  paintKeys();
+  // a thumb on the glass is proof no media query can argue with
+  window.addEventListener('touchstart', () => { if (!touchNow()) { window.__dustTouchSeen = true; paintKeys(); } }, { once: true, passive: true });
 })();
-// THE MAP ROW. Tapping cycles the six arenas; the choice is saved and the page reloads into it,
+// THE URL SAYS THE MAP, AND THE URL IS READ. `?mv=6` (or `?map=dunes`) was written by the picker
+// and by every link I handed over, and nothing read it back: the arena came from localStorage, so
+// a link that asked for Dunes still loaded Yard. This runs before mapIndex() is first called, so
+// the menu row and the world agree with the URL that asked for them.
+(() => {
+  const q = new URLSearchParams(location.search);
+  const named = { yard: 0, open: 1, tight: 2, raised: 3, long: 4, pit: 5, dunes: 6 };
+  let v = null;
+  if (q.has('mv')) { const n = parseInt(q.get('mv'), 10); if (isFinite(n) && n >= 0 && n <= 6) v = n; }
+  if (v === null && q.has('map')) { const n = named[String(q.get('map')).toLowerCase()]; if (n !== undefined) v = n; }
+  if (v !== null) { try { localStorage.setItem('dust-map', String(v)); } catch (e) { } }
+})();
+// THE MAP ROW. Tapping cycles the seven arenas; the choice is saved and the page reloads into it,
 // because the arena is built while the page loads and there is no honest way to swap it under a
 // running world. One tap, one reload, and the row says which place he is going into.
 const MAPS = [
@@ -1307,6 +1341,34 @@ const loadTick = setInterval(() => {
     loadEl.textContent = 'LOADING ' + Math.min(99, Math.round((done / total) * 100)) + '%';
   } catch (err) { /* the loader must never break the page */ }
 }, 250);
+
+// ONE URL, ONE WAIT, ONE PICTURE. ?tankart=1 used to only reframe a match that was already
+// running, so a cold load sat on the main menu forever and nobody ever saw a tank. It now skips
+// the front end: the WAR card is selected in code, the match starts, the menu hides. ?panel=online
+// opens the ONLINE panel the same way, because the audit's page is a rotated stage it cannot click.
+(() => {
+  const q = new URLSearchParams(location.search);
+  const wantTank = q.get('tankart') === '1';
+  const wantPanel = (q.get('panel') || '').toLowerCase() === 'online';
+  if (!wantTank && !wantPanel) return;
+  let tries = 0;
+  const tick = setInterval(() => {
+    tries++;
+    const g = window.DUST && window.DUST.game;
+    const loading = document.body.classList.contains('loading');
+    if (!g || !g.mapReady || loading) { if (tries > 240) clearInterval(tick); return; }
+    clearInterval(tick);
+    if (wantTank) {
+      try { chosenMode = 'war'; } catch (e) { }
+      for (const o of document.querySelectorAll('#boot .mode')) o.classList.toggle('on', o.getAttribute('data-mode') === 'war');
+      try { openPause(false); } catch (e) { }
+      try { startMatch('war'); } catch (e) { console.warn('tankart start', e && e.message); }
+      try { hide(); } catch (e) { }
+      window.__dustAutoStarted = 'war';
+    }
+    if (wantPanel) { setTimeout(() => { try { if (window.DUST_ONLINE) window.DUST_ONLINE.open(); } catch (e) { } }, 600); }
+  }, 250);
+})();
 
 // the old card had a '#go' line; the menu's PLAY button replaced it, so this
 // label update is gone with it (it threw once the element was removed)
