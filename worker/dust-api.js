@@ -265,10 +265,12 @@ export default {
                 const other = await env.DB.prepare('SELECT id, username, display, seen, lobby FROM users WHERE username = ?').bind(handle(b.username)).first();
                 if (!other) return json({ ok: false, error: 'no player with that username' }, 404);
                 if (other.id === me.id) return json({ ok: false, error: 'that is you' }, 400);
-                if (!me.lobby) return json({ ok: false, error: 'open a lobby first' }, 409);
+                const lobby = clean(b.lobby || me.lobby, 12);
+                if (!lobby) return json({ ok: false, error: 'open a lobby first' }, 409);
+                if (!me.lobby) await env.DB.prepare('UPDATE users SET lobby = ?, state = ? WHERE id = ?').bind(lobby, 'lobby', me.id).run();
                 if (!other.seen || now - other.seen > ONLINE_MS) return json({ ok: false, error: 'they are not online right now' }, 409);
                 await env.DB.prepare('INSERT INTO invites (from_id, to_id, lobby, created) VALUES (?,?,?,?) ON CONFLICT(from_id, to_id) DO UPDATE SET lobby = excluded.lobby, created = excluded.created')
-                    .bind(me.id, other.id, me.lobby, now).run();
+                    .bind(me.id, other.id, lobby, now).run();
                 return json({ ok: true, invited: { username: other.username, display: other.display } });
             }
 
@@ -308,6 +310,10 @@ export default {
                 if (!who) return json({ ok: false, error: 'no player with that username' }, 404);
                 if (!who.seen || now - who.seen > ONLINE_MS) return json({ ok: false, error: 'they are not online right now' }, 409);
                 if (!who.lobby) return json({ ok: false, error: 'they are online but not in a lobby' }, 409);
+                // HE IS IN THAT LOBBY FROM THIS MOMENT. The squad panel is built from the friends list,
+                // so without this his name never reaches the host's slot 2 - which is exactly what
+                // happened when the client's own heartbeat lost the race with the peer connection.
+                await env.DB.prepare('UPDATE users SET lobby = ?, state = ? WHERE id = ?').bind(who.lobby, 'lobby', me.id).run();
                 return json({ ok: true, join: { username: who.username, display: who.display, lobby: who.lobby } });
             }
 
