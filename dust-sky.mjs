@@ -228,54 +228,67 @@ export function applySunsetSky(app) {
 // panorama (Poly Haven kloofendal_48d_partly_cloudy_puresky, CC0), turned into the scene
 // skybox and into the environment atlas so the light in the sky and the light on the metal
 // are the same light.
-export function applyPhotoSky(app, url = './assets/sky-4k.jpg') {
-    return new Promise((resolve, reject) => {
-        const img = new Image();
-        img.onload = () => {
+// THE SKY HE LOOKS AT AND THE LIGHT THAT LANDS ON THE FLOOR ARE TWO DIFFERENT JOBS.
+// This built both from one picture, so the sunset panorama's amber environment atlas was
+// what lit the ground: hue 43, saturation 36-52, the sand turning orange no matter what the
+// sun colour or the fog said. The floor is lit by the atlas, not by either of those, which
+// is why dialling the sun down changed nothing.
+// Now the skybox comes from the picture for the set, and the atlas can come from a SECOND
+// picture - the neutral daylight panorama - so a sunset sky lights the map like daylight and
+// the floor stays sand. Pass no lightUrl and nothing changes: same picture for both.
+const loadPhoto = (u) => new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = () => rej(new Error('photo sky failed to load: ' + u));
+    im.src = u;
+});
+
+export function applyPhotoSky(app, url = './assets/sky-4k.jpg', lightUrl = null) {
+    return loadPhoto(url).then((img) => {
+        // THE SKYBOX SOURCE IS HALF SIZE. A 4096x2048 source makes a 1024-per-face
+        // cubemap with full mips, and on a software renderer that is a stall per frame
+        // for a sky that is a smooth gradient to the eye. 2048x1024 is the same sky and
+        // a quarter of the texture memory on his phone.
+        const W2 = Math.min(2048, img.width), H2 = W2 / 2;
+        const cv0 = document.createElement('canvas');
+        cv0.width = W2; cv0.height = H2;
+        cv0.getContext('2d').drawImage(img, 0, 0, W2, H2);
+        const tex = new Texture(app.graphicsDevice, {
+            width: W2, height: H2, format: PIXELFORMAT_RGBA8,
+            mipmaps: true, minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR,
+            addressU: ADDRESS_REPEAT, addressV: ADDRESS_CLAMP_TO_EDGE, name: 'photoSky'
+        });
+        tex.setSource(cv0);
+        const skybox = EnvLighting.generateSkyboxCubemap(tex);
+        // THE ATLAS PICTURE. Same panorama unless a second one is named, and it is loaded
+        // and drawn only for the lighting source - the skybox above is already built.
+        const lightImg = (lightUrl && lightUrl !== url) ? loadPhoto(lightUrl) : Promise.resolve(img);
+        return lightImg.then((limg) => {
+            // THE ENVIRONMENT ATLAS IS BUILT FROM A QUARTER-SIZE COPY. Prefiltering a
+            // 4096x2048 panorama on the main thread is seconds of stall on a phone, and
+            // the atlas is 512 wide either way - the full-resolution image is only needed
+            // for the sky he actually looks at.
+            let src = tex;
             try {
-                // THE SKYBOX SOURCE IS HALF SIZE. A 4096x2048 source makes a 1024-per-face
-                // cubemap with full mips, and on a software renderer that is a stall per frame
-                // for a sky that is a smooth gradient to the eye. 2048x1024 is the same sky and
-                // a quarter of the texture memory on his phone.
-                const W2 = Math.min(2048, img.width), H2 = W2 / 2;
-                const cv0 = document.createElement('canvas');
-                cv0.width = W2; cv0.height = H2;
-                cv0.getContext('2d').drawImage(img, 0, 0, W2, H2);
-                const tex = new Texture(app.graphicsDevice, {
-                    width: W2, height: H2, format: PIXELFORMAT_RGBA8,
-                    mipmaps: true, minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR,
-                    addressU: ADDRESS_REPEAT, addressV: ADDRESS_CLAMP_TO_EDGE, name: 'photoSky'
+                const cv = document.createElement('canvas');
+                cv.width = Math.min(1024, limg.width); cv.height = cv.width / 2;
+                const c2 = cv.getContext('2d');
+                c2.drawImage(limg, 0, 0, cv.width, cv.height);
+                src = new Texture(app.graphicsDevice, {
+                    width: cv.width, height: cv.height, format: PIXELFORMAT_RGBA8,
+                    mipmaps: false, minFilter: FILTER_LINEAR, magFilter: FILTER_LINEAR,
+                    addressU: ADDRESS_REPEAT, addressV: ADDRESS_CLAMP_TO_EDGE, name: 'photoSkyLight'
                 });
-                tex.setSource(cv0);
-                const skybox = EnvLighting.generateSkyboxCubemap(tex);
-                // THE ENVIRONMENT ATLAS IS BUILT FROM A QUARTER-SIZE COPY. Prefiltering a
-                // 4096x2048 panorama on the main thread is seconds of stall on a phone, and
-                // the atlas is 512 wide either way - the full-resolution image is only needed
-                // for the sky he actually looks at.
-                let src = tex;
-                try {
-                    const cv = document.createElement('canvas');
-                    cv.width = Math.min(1024, img.width); cv.height = cv.width / 2;
-                    const c2 = cv.getContext('2d');
-                    c2.drawImage(cv0, 0, 0, cv.width, cv.height);
-                    src = new Texture(app.graphicsDevice, {
-                        width: cv.width, height: cv.height, format: PIXELFORMAT_RGBA8,
-                        mipmaps: false, minFilter: FILTER_LINEAR, magFilter: FILTER_LINEAR,
-                        addressU: ADDRESS_REPEAT, addressV: ADDRESS_CLAMP_TO_EDGE, name: 'photoSkyLight'
-                    });
-                    src.setSource(cv);
-                } catch (e) { src = tex; }
-                const lighting = EnvLighting.generateLightingSource(src);
-                const envAtlas = EnvLighting.generateAtlas(lighting);
-                lighting.destroy();
-                app.scene.skybox = skybox;
-                app.scene.envAtlas = envAtlas;
-                app.scene.skyboxIntensity = 1.0;
-                tuneScene(app);
-                resolve(envAtlas);
-            } catch (e) { reject(e); }
-        };
-        img.onerror = () => reject(new Error('photo sky failed to load: ' + url));
-        img.src = url;
+                src.setSource(cv);
+            } catch (e) { src = tex; }
+            const lighting = EnvLighting.generateLightingSource(src);
+            const envAtlas = EnvLighting.generateAtlas(lighting);
+            lighting.destroy();
+            app.scene.skybox = skybox;
+            app.scene.envAtlas = envAtlas;
+            app.scene.skyboxIntensity = 1.0;
+            tuneScene(app);
+            return envAtlas;
+        });
     });
 }
