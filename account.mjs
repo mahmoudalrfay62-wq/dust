@@ -1,0 +1,256 @@
+// ACCOUNTS, FRIENDS AND ONE-TAP JOIN for DUST.
+//
+// The server is the Cloudflare worker in worker/dust-api.js. This module is the only thing in the
+// game that talks to it, and it owns the whole account surface: sign up, sign in, the friends list,
+// adding someone by their handle, accepting them, and joining a friend's lobby.
+//
+// THE RULE THIS IS BUILT TO: he must never again be able to ask "did that work?". Every action
+// prints the other player's NAME and leaves it on the screen - the friend appears in the list with
+// ONLINE or OFFLINE beside them, and that row IS the confirmation. Nothing here fades away.
+
+const API = 'https://dust-api.mahmoudalrfay62.workers.dev';
+const TOKEN_KEY = 'dust-token';
+const HEARTBEAT_MS = 20000;
+const POLL_MS = 5000;
+
+const CSS = `
+  #dust-account { display: flex; flex-direction: column; gap: 8px; }
+  #dust-account .acct-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border-radius: 5px;
+    background: rgba(255,138,61,.10); border: 1px solid rgba(255,138,61,.35); }
+  #dust-account .acct-head .who { font: 800 15px ui-monospace, monospace; letter-spacing: .10em; color: #ffb37a; }
+  #dust-account .acct-head .tag { font: 600 10px ui-monospace, monospace; letter-spacing: .16em; color: #8fa6ba; }
+  #dust-account .acct-head .out { margin-left: auto; font: 700 10px ui-monospace, monospace; letter-spacing: .14em;
+    background: none; border: 1px solid rgba(200,216,232,.25); color: #9fb6c9; border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+  #dust-account .fr { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 4px;
+    background: rgba(255,255,255,.04); border: 1px solid rgba(200,216,232,.12); }
+  #dust-account .fr .nm { font: 700 13px ui-monospace, monospace; letter-spacing: .08em; color: #eaf3fa; flex: 1; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dust-account .fr .st { font: 700 9px ui-monospace, monospace; letter-spacing: .14em; }
+  #dust-account .fr .st.on { color: #7ee2a0; }
+  #dust-account .fr .st.off { color: #7f97ab; }
+  #dust-account .fr .st.wait { color: #ffcf8a; }
+  #dust-account .fr .st.bad { color: #ff9d86; }
+  #dust-account .btn { padding: 6px 12px; border-radius: 4px; font: 700 10px ui-monospace, monospace; letter-spacing: .14em;
+    border: 1px solid rgba(200,216,232,.2); background: rgba(255,255,255,.06); color: #e7eef7; cursor: pointer; }
+  #dust-account .btn.go { background: #ff8a3d; color: #16100b; border-color: #ff8a3d; }
+  #dust-account .row { display: flex; gap: 6px; align-items: center; }
+  #dust-account input { flex: 1; min-width: 0; background: rgba(255,255,255,.06); border: 1px solid rgba(200,216,232,.16);
+    border-radius: 4px; color: #eaf3fa; padding: 7px 9px; font: 12px ui-monospace, monospace; }
+  #dust-account .note { font: 600 10px ui-monospace, monospace; letter-spacing: .10em; color: #9fb6c9; }
+  #dust-account .note.good { color: #7ee2a0; }
+  #dust-account .note.bad { color: #ff9d86; }
+  #dust-account .sect { font: 700 9px ui-monospace, monospace; letter-spacing: .2em; color: #7f97ab; margin-top: 2px; }
+`;
+
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function load() {
+    try {
+        const raw = localStorage.getItem(TOKEN_KEY);
+        if (!raw) return null;
+        const j = JSON.parse(raw);
+        return (j && j.token) ? j : null;
+    } catch (e) { return null; }
+}
+function save(v) {
+    try { if (v) localStorage.setItem(TOKEN_KEY, JSON.stringify(v)); else localStorage.removeItem(TOKEN_KEY); } catch (e) { }
+}
+
+export function initAccount(opts) {
+    const mount = opts.mount;
+    const onJoinLobby = opts.onJoinLobby || (() => { });
+    const style = document.createElement('style');
+    style.textContent = CSS;
+    document.head.appendChild(style);
+
+    let session = load();          // {token, me:{username,display,birthday,email}}
+    let data = null;               // last /api/friends payload
+    let lobby = null;              // the room code this player is hosting or in
+    let busy = false;
+    let visible = false;
+    const notes = {};              // per-username note, e.g. "could not connect"
+
+    const call = async (path, body, method) => {
+        const headers = { 'content-type': 'application/json' };
+        if (session && session.token) headers.authorization = 'Bearer ' + session.token;
+        const r = await fetch(API + path, { method: method || (body ? 'POST' : 'GET'), headers, body: body ? JSON.stringify(body) : undefined });
+        let j = null;
+        try { j = await r.json(); } catch (e) { }
+        if (r.status === 401 && session) { session = null; save(null); paint(); }
+        return { status: r.status, body: j || {} };
+    };
+
+    // ------------------------------------------------------------------ rendering
+    const paint = () => {
+        if (!mount) return;
+        if (!session) { paintAuth(); return; }
+        paintFriends();
+    };
+
+    const paintAuth = () => {
+        mount.innerHTML = `
+          <div class="acct-head"><span class="who">NO ACCOUNT</span><span class="tag">sign up or sign in</span></div>
+          <div class="sect">SIGN UP</div>
+          <div class="row"><input id="ac-user" placeholder="username (a-z 0-9 _)" autocapitalize="off" autocomplete="username"></div>
+          <div class="row"><input id="ac-display" placeholder="your name, e.g. MAHMOUD" maxlength="20"></div>
+          <div class="row"><input id="ac-pass" type="password" placeholder="password (6+)" autocomplete="new-password"></div>
+          <div class="row"><input id="ac-email" type="email" placeholder="email" autocapitalize="off"></div>
+          <div class="row"><input id="ac-birth" type="date" placeholder="birthday"></div>
+          <div class="row"><button class="btn go" id="ac-register">CREATE ACCOUNT</button><button class="btn" id="ac-login">I HAVE ONE</button></div>
+          <div class="note" id="ac-note">one account per player - your name, birthday and email, nothing else</div>`;
+        bindAuth();
+    };
+
+    const bindAuth = () => {
+        const q = (id) => mount.querySelector('#' + id);
+        const note = (t, k) => { const n = q('ac-note'); if (n) { n.textContent = t; n.className = 'note' + (k ? ' ' + k : ''); } };
+        const val = (id) => { const e = q(id); return e ? String(e.value || '').trim() : ''; };
+        const doRegister = async () => {
+            const username = val('ac-user').toLowerCase(), password = q('ac-pass').value, display = val('ac-display');
+            const email = val('ac-email'), birthday = val('ac-birth');
+            if (!username || !password || !email || !birthday) { note('username, password, email and birthday are all needed', 'bad'); return; }
+            note('creating…');
+            const r = await call('/api/auth/register', { username, password, display: display || username, email, birthday });
+            if (r.body && r.body.ok) { session = { token: r.body.token, me: r.body.me }; save(session); note(''); paint(); opts.onSignedIn && opts.onSignedIn(session.me); }
+            else note((r.body && r.body.error) || 'could not create the account', 'bad');
+        };
+        const doLogin = async () => {
+            const username = val('ac-user').toLowerCase(), password = q('ac-pass').value;
+            if (!username || !password) { note('username and password', 'bad'); return; }
+            note('signing in…');
+            const r = await call('/api/auth/login', { username, password });
+            if (r.body && r.body.ok) { session = { token: r.body.token, me: r.body.me }; save(session); note(''); paint(); opts.onSignedIn && opts.onSignedIn(session.me); }
+            else note((r.body && r.body.error) || 'wrong username or password', 'bad');
+        };
+        const reg = q('ac-register'); if (reg) reg.onclick = doRegister;
+        const log = q('ac-login'); if (log) log.onclick = doLogin;
+    };
+
+    const row = (p, kind) => {
+        const st = kind === 'incoming' ? 'wait' : (p.online ? 'on' : 'off');
+        const stText = kind === 'incoming' ? 'WANTS TO ADD YOU' : (p.online ? 'ONLINE' : 'OFFLINE');
+        const note = notes[p.username];
+        const action = kind === 'incoming'
+            ? `<button class="btn go" data-accept="${esc(p.username)}">ACCEPT</button>`
+            : (kind === 'friends' && p.online && p.lobby ? `<button class="btn go" data-join="${esc(p.username)}">JOIN</button>` : '');
+        return `<div class="fr">
+            <span class="nm">${esc(p.display || p.username)}</span>
+            <span class="st ${st}">${note ? esc(note) : stText}</span>
+            ${action}
+          </div>`;
+    };
+
+    const paintFriends = () => {
+        const me = session.me || {};
+        const f = (data && data.friends) || [];
+        const inc = (data && data.incoming) || [];
+        const out = (data && data.outgoing) || [];
+        mount.innerHTML = `
+          <div class="acct-head">
+            <span class="who">${esc(me.display || me.username || 'YOU')}</span>
+            <span class="tag">@${esc(me.username || '')}</span>
+            <button class="out" id="ac-out">SIGN OUT</button>
+          </div>
+          ${inc.length ? '<div class="sect">FRIEND REQUESTS</div>' + inc.map((p) => row(p, 'incoming')).join('') : ''}
+          <div class="sect">FRIENDS${f.length ? '' : ' - none yet'}</div>
+          ${f.length ? f.map((p) => row(p, 'friends')).join('') : '<div class="note">add someone by their username below</div>'}
+          ${out.length ? '<div class="sect">WAITING FOR THEM TO ACCEPT</div>' + out.map((p) => row(p, 'outgoing')).join('') : ''}
+          <div class="row"><input id="ac-add" placeholder="add a friend by username" autocapitalize="off">
+            <button class="btn go" id="ac-add-btn">ADD</button></div>
+          <div class="note" id="ac-msg">${esc(lastMsg.text || '')}</div>`;
+        const q = (id) => mount.querySelector('#' + id);
+        const msg = (t, k) => { lastMsg = { text: t, kind: k }; const n = q('ac-msg'); if (n) { n.textContent = t; n.className = 'note' + (k ? ' ' + k : ''); } };
+        const outBtn = q('ac-out');
+        if (outBtn) outBtn.onclick = async () => { try { await call('/api/auth/logout', {}); } catch (e) { } session = null; save(null); data = null; paint(); opts.onSignedOut && opts.onSignedOut(); };
+        const add = q('ac-add-btn');
+        if (add) add.onclick = async () => {
+            const u = q('ac-add').value.trim().toLowerCase();
+            if (!u) { msg('type their username', 'bad'); return; }
+            const r = await call('/api/friends/request', { username: u });
+            if (r.body && r.body.ok) {
+                const who = (r.body.with && (r.body.with.display || r.body.with.username)) || u;
+                msg(r.body.state === 'friends' ? who + ' is now your friend' : 'request sent to ' + who + ' - they appear below until they accept', 'good');
+                q('ac-add').value = '';
+                await refresh();
+            } else msg((r.body && r.body.error) || 'could not send that', 'bad');
+        };
+        mount.querySelectorAll('[data-accept]').forEach((b) => {
+            b.onclick = async () => {
+                const u = b.getAttribute('data-accept');
+                const r = await call('/api/friends/accept', { username: u });
+                if (r.body && r.body.ok) msg(((r.body.with && r.body.with.display) || u) + ' is now your friend', 'good');
+                else msg((r.body && r.body.error) || 'could not accept', 'bad');
+                await refresh();
+            };
+        });
+        mount.querySelectorAll('[data-join]').forEach((b) => {
+            b.onclick = async () => {
+                const u = b.getAttribute('data-join');
+                const r = await call('/api/lobby/join', { username: u });
+                if (r.body && r.body.ok) {
+                    const j = r.body.join || {};
+                    notes[u] = 'CONNECTING';
+                    paintFriends();
+                    msg('joining ' + (j.display || u) + '…', 'good');
+                    try { onJoinLobby(j.lobby, u); } catch (e) { }
+                } else {
+                    notes[u] = 'COULD NOT CONNECT';
+                    msg((r.body && r.body.error) || 'could not join them', 'bad');
+                    paintFriends();
+                }
+            };
+        });
+    };
+
+    let lastMsg = { text: '', kind: '' };
+
+    // ------------------------------------------------------------------ server calls
+    const refresh = async () => {
+        if (!session || busy) return;
+        busy = true;
+        try {
+            const r = await call('/api/friends', null, 'GET');
+            if (r.body && r.body.ok) {
+                data = r.body;
+                if (r.body.me) { session.me = Object.assign({}, session.me, { username: r.body.me.username, display: r.body.me.display }); save(session); }
+                if (visible) paintFriends();
+                // a failed join clears once they are reachable again
+                for (const k of Object.keys(notes)) if (notes[k] === 'COULD NOT CONNECT') delete notes[k];
+            }
+        } catch (e) { }
+        busy = false;
+    };
+
+    const heartbeat = async () => {
+        if (!session) return;
+        try { await call('/api/heartbeat', { lobby: lobby || null }); } catch (e) { }
+    };
+
+    let pollT = 0, beatT = 0;
+    const startTimers = () => {
+        if (pollT) return;
+        pollT = setInterval(() => { if (visible && session) refresh(); }, POLL_MS);
+        beatT = setInterval(() => { if (session) heartbeat(); }, HEARTBEAT_MS);
+    };
+
+    paint();
+
+    // THE MENU SHOWS WHO HE IS SIGNED IN AS, from the account and not from a hardcoded string.
+    // The stats card already had the name MAHMOUD in it; that word is now his display name.
+    try {
+        if (session && session.me && session.me.display) {
+            const p = document.getElementById('p-name');
+            if (p) p.textContent = String(session.me.display).toUpperCase().slice(0, 14);
+        }
+    } catch (e) { }
+
+    return {
+        open() { visible = true; paint(); if (session) { refresh(); heartbeat(); } startTimers(); },
+        close() { visible = false; },
+        me() { return session ? session.me : null; },
+        // online.mjs tells us the room this player is in, so friends can join them
+        setLobby(code) { lobby = code || null; if (session) heartbeat(); },
+        refresh,
+        signedIn() { return !!session; }
+    };
+}

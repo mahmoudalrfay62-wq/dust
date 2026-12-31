@@ -1,5 +1,6 @@
-import { Net } from './net.mjs?v636';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v636';
+import { Net } from './net.mjs?v637';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v637';
+import { initAccount } from './account.mjs?v637';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -81,6 +82,12 @@ export function initOnline(game) {
         <div class="tab" id="on-join-tab">JOIN</div>
       </div>
       <div class="body" style="display:flex;flex-direction:column;gap:8px">
+        <!-- THE ACCOUNT AND FRIENDS LIST IS THE DOOR NOW. The six-digit code is still underneath it
+             as the transport fallback, but the first thing he sees is his own name and his friends
+             with ONLINE or OFFLINE beside them, because that is what he asked for and the codes
+             were the thing he could not tell had worked. -->
+        <div id="on-account"></div>
+        <div class="sect" style="font:700 9px ui-monospace,monospace;letter-spacing:.2em;color:#7f97ab;margin-top:6px">ROOM CODE (if a friend cannot be added)</div>
         <!-- ONE SCREEN, THREE THINGS: make a room, join a room, start. Nothing else on the door. -->
         <div id="on-list" style="display:flex;flex-direction:column;gap:4px;max-height:78px;overflow-y:auto"></div>
         <button class="btn primary" id="on-create" style="min-height:44px">CREATE ROOM</button>
@@ -110,6 +117,10 @@ export function initOnline(game) {
     const $ = (id) => el.querySelector('#' + id);
     const net = new Net();
     const rooms = new Rooms();
+    // THE ACCOUNT PANEL. It owns sign-up, sign-in, the friends list and the one-tap join; when a
+    // friend's JOIN is tapped it hands the code to the room path below, so the transport that
+    // actually carries the match is unchanged.
+    let account = null;
     window.DUST_NET = net;
     window.DUST_ROOMS = rooms;
     // whatever transport is carrying the match has to be the one the game talks to
@@ -235,6 +246,28 @@ export function initOnline(game) {
         el.addEventListener('touchend', (e) => { e.stopPropagation(); e.preventDefault(); lastTouch = performance.now(); fn(e); }, { passive: false });
         el.addEventListener('click', (e) => { if (performance.now() - lastTouch < 500) return; e.stopPropagation(); fn(e); });
     };
+    // BUILD THE ACCOUNT PANEL HERE, where `tap` exists and the room controls are in the DOM.
+    try {
+        account = initAccount({
+            mount: $('on-account'),
+            onSignedIn: (me) => {
+                try {
+                    const p = document.getElementById('p-name');
+                    if (p && me && me.display) p.textContent = String(me.display).toUpperCase().slice(0, 14);
+                } catch (e) { }
+            },
+            // ONE TAP IN: the friend's lobby code goes into the room field and the existing join
+            // path runs unchanged. If it cannot connect, the row itself says so - not a status line
+            // somewhere else on the panel.
+            onJoinLobby: (code, username) => {
+                const f = $('on-room'); if (f) f.value = String(code || '');
+                const b = $('on-join-room'); if (b) { try { b.click(); } catch (e) { } }
+                setState('joining ' + (username || 'your friend') + '…', 'ok');
+            }
+        });
+        window.DUST_ACCOUNT = account;
+    } catch (e) { console.warn('account panel', e && e.message); }
+
     // CREATE ROOM: make the number, register it, show it big
     tap($('on-create'), async (e) => {
         ack(e.currentTarget, 'OPENING…', 'CREATE ROOM');
@@ -248,6 +281,8 @@ export function initOnline(game) {
         try {
             await rooms.hostRoom(digits, rooms._name);
             try { registerRoom(digits, rooms._name, 1); } catch (e) { }   // it shows up in everyone's list
+            // TELL THE SERVER HE IS IN A LOBBY, so a friend's JOIN has a code to hand him.
+            try { if (account) account.setLobby(digits); } catch (e) { }
             setState('room ' + digits + ' is open — send those six digits to your friend', 'ok');
             const w = $('on-wait'); if (w) w.style.display = '';
         } catch (err) {
@@ -269,7 +304,7 @@ export function initOnline(game) {
         ack(e.currentTarget, 'JOINING…', 'JOIN');
         useTransport(rooms);
         rooms._name = (($('on-join-name') && $('on-join-name').value) || 'player 2');
-        try { await rooms.joinRoom(v, rooms._name); }
+        try { await rooms.joinRoom(v, rooms._name); try { if (account) account.setLobby(v); } catch (e) { } }
         catch (err) { setState('no answer yet — ' + (err.message || 'the room may still be opening') + '. Press JOIN again.', 'bad'); }
     });
     tap($('on-ready-btn'), () => {
@@ -555,6 +590,7 @@ export function initOnline(game) {
     }, 4000);
     const close = () => {
         panelOpen = false; el.style.display = 'none';
+        try { if (account) account.close(); } catch (e) { }
         try { if (rooms.role === 'host' && rooms.state !== 'connected') dropRoom(rooms.room); } catch (e) { } if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
     tap($('on-close'), close);
     // the one in the head, which is the only one reachable without scrolling on a phone
@@ -647,6 +683,7 @@ export function initOnline(game) {
         if (game) game._menuOpen = true;
         if (game && game.setPaused) { try { game.setPaused(true); } catch (e) { } }
         try { startPresence(); } catch (e) { }
+        try { if (account) account.open(); } catch (e) { }
     };
     window.DUST_ONLINE = { open, close, net, rooms };
 
