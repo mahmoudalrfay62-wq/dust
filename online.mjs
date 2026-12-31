@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v664';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v664';
-import { initAccount } from './account.mjs?v664';
+import { Net } from './net.mjs?v665';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v665';
+import { initAccount } from './account.mjs?v665';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -43,7 +43,8 @@ const CSS = `
     background: rgba(255,255,255,.04); font-size: 12px; }
   #dust-online .state.ok { border-color: rgba(87,208,122,.55); color: #b8f0c8; }
   #dust-online .state.bad { border-color: rgba(255,120,90,.6); color: #ffc3b4; }
-  #dust-online .hint { color: #8fa6ba; font-size: 11px; margin-top: 4px; }
+  #dust-online .hint { color: #8fa6ba; font-size: 11px; margin-top: 4px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #dust-online .hint.ok { color: #b8f0c8; }
   #dust-online .hint.bad { color: #ffc3b4; }
   #dust-online .mic { margin-top: 12px; }
@@ -146,7 +147,7 @@ export function initOnline(game) {
         try {
             const w = (window.DUST_ACCOUNT && window.DUST_ACCOUNT.waitingFor && window.DUST_ACCOUNT.waitingFor()) || null;
             if (w && /reaching your friend|connecting to your friend/i.test(t)) {
-                t = 'invitation sent to ' + w + ' - waiting for them to accept';
+                t = 'waiting for ' + w + ' to accept the invitation';
             }
         } catch (e) { }
         s.textContent = t;
@@ -534,12 +535,16 @@ export function initOnline(game) {
     // THE LOBBY EXISTS THE MOMENT HE INVITES SOMEONE. It is generated here, registered under the
     // account and never shown: no digits on screen anywhere.
     // a function declaration, so the account panel can be handed it before this line runs
-    async function ensureLobby() {
+    // ONE LOBBY, ONE CODE. This used to mint its own six digits every time, so the room the host
+    // actually opened was not the lobby code the invitation carried - the guest joined a room nobody
+    // was hosting. When a code is handed in (the invitation's, from the server) that code is the room.
+    async function ensureLobby(code) {
         try {
-            if (rooms.room && rooms.role === 'host') return rooms.room;
+            if (rooms.room && rooms.role === 'host' && (!code || String(rooms.room) === String(code).replace(/\D/g, '').slice(0, 6))) return rooms.room;
             try { if (rooms.close) rooms.close(); } catch (e) { }
             try { if (net.close) net.close(); } catch (e) { }
-            const digits = Rooms.six();
+            const given = String(code || '').replace(/\D/g, '').slice(0, 6);
+            const digits = given.length === 6 ? given : Rooms.six();
             useTransport(rooms);
             rooms._name = playerName();
             await rooms.hostRoom(digits, playerName());

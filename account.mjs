@@ -31,6 +31,7 @@ const CSS = `
   .acct .fr .st.on { color: #7ee2a0; }
   .acct .fr .st.off { color: #7f97ab; }
   .acct .fr .st.wait { color: #ffcf8a; }
+  .acct .acct-head .st.wait { color: #ffcf8a; }
   /* TWO COLUMNS IN LANDSCAPE: the squad on the left, the friends on the right. He plays at
      844x390 and a single stacked column put the friends list below the fold. */
   .acct { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -195,7 +196,7 @@ export function initAccount(opts) {
 
     // FOUR WORDS ON A ROW, ONE BUTTON BESIDE THEM. This is the PUBG shape he asked for twice:
     // ONLINE (sitting in the menu), IN LOBBY (has a lobby open), IN MATCH (playing), OFFLINE.
-    const WORD = { online: 'ONLINE', lobby: 'IN LOBBY', match: 'IN MATCH', offline: 'OFFLINE' };
+    const WORD = { online: 'ONLINE', lobby: 'IN LOBBY', match: 'IN MATCH', offline: 'OFFLINE', wait: 'WAITING' };
     const stOf = (p) => p.state || (p.online ? 'online' : 'offline');
 
     // ONE LIST. His words: take the ONLINE section and make it a list of whoever is on the server -
@@ -209,7 +210,11 @@ export function initAccount(opts) {
         const invites = (data && data.invites) || [];
         const out = (data && data.outgoing) || [];
         const myLobby = (data && data.myLobby) || lobby || null;
-        const mine = lobby ? 'lobby' : 'online';
+        // THE HEADER AND THE BOTTOM LINE MUST SAY THE SAME THING. The header flipped to IN LOBBY the
+        // instant the invitation went out, while the line underneath said it was still waiting to be
+        // accepted - two lines that read as a disagreement. Until somebody accepts, he is WAITING.
+        const squadNow = ((data && data.friends) || []).filter((f) => f.lobby && String(f.lobby) === String(myLobby || '')).length;
+        const mine = (invitedTo && !squadNow) ? 'wait' : (lobby ? 'lobby' : 'online');
         const list = (players || []).slice();
         // SEARCH RESULTS SIT ON TOP OF THE LIST, marked, so the thing he looked for is where he looks.
         const seen = new Set();
@@ -445,7 +450,10 @@ export function initAccount(opts) {
                     invitedTo = { u: u, display: (r.body.invited && r.body.invited.display) || u };
                     sentTo[u] = invitedTo.display;
                     say('invited ' + invitedTo.display + ' - they will see it', 'good');
-                    setTimeout(() => { try { ensureLobby(); } catch (err) { } }, 30);
+                    // THE CODE GOES WITH THE CALL. Opening a room with a fresh code here is what put the
+                    // host and the guest in two different rooms: the invitation said one number and the
+                    // transport hosted another.
+                    setTimeout(() => { try { ensureLobby(lobby); } catch (err) { } }, 30);
                 } else say((r.body && r.body.error) || 'could not invite them', 'bad');
                 lastSig = ''; await refresh(); paintFriends();
                 return;
