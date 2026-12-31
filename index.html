@@ -1,5 +1,32 @@
-<!doctype html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
 <title>DUST</title>
-<meta http-equiv="refresh" content="0; url=./play.html">
-<p style="font-family:system-ui;background:#0b0f13;color:#e7eef7;margin:0;height:100vh;display:flex;align-items:center;justify-content:center">Loading DUST...</p>
+<style>html,body{margin:0;height:100%;background:#0b0e12;color:#9fb4c7;
+  font:600 13px/1.6 ui-monospace,monospace;display:flex;align-items:center;justify-content:center;text-align:center}</style>
+</head>
+<body>
+<p id="s">loading DUST…</p>
+<script>
+// THE SHELL. No modules, no imports, no version of its own - nothing here can go stale, so a cached
+// copy still does the right thing. Its whole job: read the live build number and hand the browser a
+// url that has never been cached for it.
+(function () {
+  var go = function (v) { location.replace('./play.html?v=' + (v || Date.now())); };
+  var msg = document.getElementById('s');
+  var done = false;
+  var finish = function (v) { if (done) return; done = true; go(v); };
+  setTimeout(function () { if (!done) { msg.textContent = 'still loading… opening the game'; finish(0); } }, 3500);
+  try {
+    fetch('./version.json?t=' + Date.now() + '-' + Math.random(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { finish(parseInt(d && (d.version !== undefined ? d.version : d.v), 10) || 0); })
+      .catch(function () { finish(0); });
+  } catch (e) { finish(0); }
+})();
+</script>
+</body>
+</html>

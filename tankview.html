@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DUST · tank model viewer</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html,body { margin:0; height:100%; background:#0b0e12; color:#dfe9f3; font:12px/1.5 ui-monospace,monospace; }
+  #c { position:fixed; inset:0; }
+  #hud { position:fixed; left:8px; top:8px; z-index:5; background:rgba(8,11,16,.82); border:1px solid rgba(200,216,232,.18);
+         border-radius:6px; padding:8px 10px; max-width:340px; }
+  #hud b { color:#ffb066; letter-spacing:.14em; }
+  #hud p { margin:4px 0 0; color:#9fb4c7; }
+  #axes { position:fixed; right:8px; top:8px; z-index:5; background:rgba(8,11,16,.82); border:1px solid rgba(200,216,232,.18);
+          border-radius:6px; padding:8px 10px; }
+  #axes .r { color:#ff7a5c; } #axes .g { color:#7ee08a; } #axes .b { color:#7fb4ff; }
+  button { font:700 11px ui-monospace,monospace; letter-spacing:.12em; background:#1a2230; color:#dfe9f3;
+           border:1px solid rgba(200,216,232,.25); border-radius:4px; padding:6px 10px; margin:6px 4px 0 0; cursor:pointer; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">
+  <b>TANK MODEL VIEWER</b>
+  <p id="line">loading tank.glb…</p>
+  <p id="facing">—</p>
+  <div>
+    <button id="front">FRONT (-Z)</button>
+    <button id="side">SIDE (+X)</button>
+    <button id="top">TOP</button>
+    <button id="spin">SPIN: ON</button>
+  </div>
+</div>
+<div id="axes">
+  <div class="r">+X right</div>
+  <div class="g">+Y up</div>
+  <div class="b">-Z forward (the game's nose)</div>
+</div>
+<script type="importmap">
+{ "imports": { "playcanvas": "./pc.mjs" } }
+</script>
+<script type="module">
+import * as pc from 'playcanvas';
+
+const canvas = document.getElementById('c');
+const app = new pc.Application(canvas, { graphicsDeviceOptions: { antialias: true } });
+app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+window.addEventListener('resize', () => app.resizeCanvas());
+app.start();
+
+// lights so a flat model still reads
+const sun = new pc.Entity('sun');
+sun.addComponent('light', { type: 'directional', color: new pc.Color(1, 0.96, 0.9), intensity: 1.15, castShadows: false });
+sun.setEulerAngles(35, 40, 0);
+app.root.addChild(sun);
+const fill = new pc.Entity('fill');
+fill.addComponent('light', { type: 'directional', color: new pc.Color(0.6, 0.72, 0.9), intensity: 0.5 });
+fill.setEulerAngles(-30, -140, 0);
+app.root.addChild(fill);
+
+// a ground grid with a clear marker for the game's forward (-Z), so "which way is the nose" is
+// answered by the picture rather than by a description
+const ground = new pc.Entity('ground');
+ground.addComponent('render', { type: 'box', material: (() => {
+  const m = new pc.StandardMaterial(); m.diffuse = new pc.Color(0.13, 0.15, 0.18); m.update(); return m;
+})() });
+ground.setLocalScale(30, 0.1, 30);
+ground.setPosition(0, -0.05, 0);
+app.root.addChild(ground);
+for (let i = -6; i <= 6; i++) {
+  for (const horiz of [true, false]) {
+    const l = new pc.Entity('grid');
+    const m = new pc.StandardMaterial();
+    const fwd = (!horiz && i < 0);
+    m.emissive = fwd ? new pc.Color(0.15, 0.5, 1.0) : new pc.Color(0.10, 0.12, 0.15);
+    m.diffuse = new pc.Color(0, 0, 0); m.update();
+    l.addComponent('render', { type: 'box', material: m });
+    if (horiz) l.setLocalScale(12, 0.02, 0.04); else l.setLocalScale(0.04, 0.02, 12);
+    l.setPosition(horiz ? 0 : i, 0.01, horiz ? i : 0);
+    app.root.addChild(l);
+  }
+}
+// a bright arrow on the ground pointing down -Z: the direction the game calls forward
+const arrowMat = new pc.StandardMaterial();
+arrowMat.emissive = new pc.Color(1.0, 0.55, 0.15); arrowMat.diffuse = new pc.Color(0, 0, 0); arrowMat.update();
+const arrow = new pc.Entity('arrow');
+arrow.addComponent('render', { type: 'cone', material: arrowMat });
+arrow.setLocalScale(0.7, 0.7, 1.4);
+arrow.setPosition(0, 0.12, -5.2);
+arrow.setEulerAngles(90, 0, 0);
+app.root.addChild(arrow);
+
+// the camera: a 3/4 view by default, with fixed buttons for the three useful angles
+const cam = new pc.Entity('cam');
+cam.addComponent('camera', { clearColor: new pc.Color(0.04, 0.05, 0.07), fov: 45 });
+app.root.addChild(cam);
+const look = (x, y, z, tx, ty, tz) => { cam.setPosition(x, y, z); cam.lookAt(new pc.Vec3(tx, ty, tz)); };
+let spin = true, mode = 'threeq', t0 = 0;
+const applyMode = () => {
+  if (mode === 'front') look(0, 2.2, 7.5, 0, 1.0, 0);
+  else if (mode === 'side') look(7.5, 2.2, 0, 0, 1.0, 0);
+  else if (mode === 'top') look(0.01, 14, 0.01, 0, 0, 0);
+};
+applyMode();
+document.getElementById('front').onclick = () => { mode = 'front'; spin = false; document.getElementById('spin').textContent = 'SPIN: OFF'; applyMode(); };
+document.getElementById('side').onclick = () => { mode = 'side'; spin = false; document.getElementById('spin').textContent = 'SPIN: OFF'; applyMode(); };
+document.getElementById('top').onclick = () => { mode = 'top'; spin = false; document.getElementById('spin').textContent = 'SPIN: OFF'; applyMode(); };
+document.getElementById('spin').onclick = (e) => { spin = !spin; e.currentTarget.textContent = spin ? 'SPIN: ON' : 'SPIN: OFF'; };
+
+// the model
+let tank = null, info = null;
+app.assets.loadFromUrl('./tank.glb?v=553', 'container', (err, asset) => {
+  const line = document.getElementById('line');
+  if (err || !asset || !asset.resource) { line.textContent = 'could not load tank.glb: ' + (err && err.message || 'unknown'); return; }
+  tank = asset.resource.instantiateRenderEntity();
+  app.root.addChild(tank);
+  const bounds = (root) => {
+    try { if (root.syncHierarchy) root.syncHierarchy(); } catch (e) { }
+    const mn = new pc.Vec3(1e9, 1e9, 1e9), mx = new pc.Vec3(-1e9, -1e9, -1e9);
+    const corners = (a) => { const c = a.center, h = a.halfExtents, o = [];
+      for (const sx of [-1,1]) for (const sy of [-1,1]) for (const sz of [-1,1]) o.push(new pc.Vec3(c.x+sx*h.x, c.y+sy*h.y, c.z+sz*h.z)); return o; };
+    for (const rc of root.findComponents('render')) {
+      for (const mi of rc.meshInstances || []) {
+        const a = mi.aabb; if (!a) continue;
+        const m = mi.node ? mi.node.getWorldTransform() : null; if (!m) continue;
+        for (const c of corners(a)) {
+          const w = m.transformPoint(c);
+          if (w.x < mn.x) mn.x = w.x; if (w.y < mn.y) mn.y = w.y; if (w.z < mn.z) mn.z = w.z;
+          if (w.x > mx.x) mx.x = w.x; if (w.y > mx.y) mx.y = w.y; if (w.z > mx.z) mx.z = w.z;
+        }
+      }
+    }
+    if (mn.x > mx.x) { mn.set(0, 0, 0); mx.set(0, 0, 0); }
+    return { min: mn, max: mx };
+  };
+  // THE MESH AABBs ARE EMPTY UNTIL A FRAME HAS BEEN DRAWN, so measure after one
+  setTimeout(() => {
+  // THE MODEL ARRIVES IN CENTIMETRES with node scales in the hundreds, so it is ~4000 units
+  // across. The scale is set from the measurement taken on the unscaled model, and can be
+  // overridden in the URL (?s=0.0014) while looking at it.
+  const bb = bounds(tank);
+  const biggest = Math.max(bb.max.x - bb.min.x, bb.max.y - bb.min.y, bb.max.z - bb.min.z);
+  const kUrl = parseFloat((location.search.match(/[?&]s=([0-9.]+)/) || [])[1]);
+  const k = isFinite(kUrl) ? kUrl : 0.18;   // measured against the 1 m grid, not from the aabb
+  const sc = tank.getLocalScale();
+  tank.setLocalScale(sc.x * k, sc.y * k, sc.z * k);
+  // THE NOSE RUNS ALONG +X IN THE FILE. The game's forward is -Z, so the model is turned a
+  // quarter turn: +X maps to -Z with a +90° yaw.
+  if (!/[?&]norot=1/.test(location.search)) tank.setLocalEulerAngles(0, 90, 0);
+  const bb2 = bounds(tank);
+  info = { size: new pc.Vec3(bb2.max.x - bb2.min.x, bb2.max.y - bb2.min.y, bb2.max.z - bb2.min.z), min: bb2.min, max: bb2.max };
+  line.textContent = 'loaded tank.glb — size ' + info.size.x.toFixed(2) + ' × ' + info.size.y.toFixed(2) + ' × ' + info.size.z.toFixed(2) + ' m';
+  // WHICH WAY DOES THE NOSE POINT? Measure where the gun is, not where a node is named.
+  let gunZ = null, turretZ = null;
+  const gun = tank.findByName('Tank_Gun'), turret = tank.findByName('Tank_Turret');
+  if (gun) { const p = gun.getPosition(); gunZ = p.z; }
+  if (turret) { const p = turret.getPosition(); turretZ = p.z; }
+  const f = document.getElementById('facing');
+  f.innerHTML = 'gun node z = ' + (gunZ === null ? 'not found' : gunZ.toFixed(2)) +
+    ' · turret z = ' + (turretZ === null ? 'not found' : turretZ.toFixed(2)) +
+    '<br>' + (gunZ === null ? '' : (gunZ < 0 ? 'NOSE POINTS -Z: matches the game, no rotation needed' : 'NOSE POINTS +Z: the model must be turned 180°'));
+  // WHICH SIDE IS THE GUN ON? Node positions are all zero (the geometry is baked into the mesh
+  // nodes), so measure each mesh's own world-space centre against the model's centre instead.
+  const whole = bounds(tank);
+  const wc = { x: (whole.min.x + whole.max.x) / 2, z: (whole.min.z + whole.max.z) / 2 };
+  const parts = [];
+  for (const rc of tank.findComponents('render')) {
+    for (const mi of rc.meshInstances || []) {
+      const a = mi.aabb; if (!a) continue;
+      const m = mi.node ? mi.node.getWorldTransform() : null; if (!m) continue;
+      let mnz = 1e9, mxz = -1e9, mnx = 1e9, mxx = -1e9;
+      const cs = []; { const c0 = a.center, h0 = a.halfExtents;
+        for (const sx of [-1,1]) for (const sy of [-1,1]) for (const sz of [-1,1]) cs.push(new pc.Vec3(c0.x+sx*h0.x, c0.y+sy*h0.y, c0.z+sz*h0.z)); }
+      for (const c of cs) { const w = m.transformPoint(c);
+        mnz = Math.min(mnz, w.z); mxz = Math.max(mxz, w.z); mnx = Math.min(mnx, w.x); mxx = Math.max(mxx, w.x); }
+      parts.push({ name: (mi.node && mi.node.name) || '?', cz: +((mnz + mxz) / 2).toFixed(2), zlen: +(mxz - mnz).toFixed(2), xlen: +(mxx - mnx).toFixed(2) });
+    }
+  }
+  const gunPart = parts.find((p2) => /gun/i.test(p2.name)) || parts.reduce((a, b2) => (b2.zlen > (a ? a.zlen : -1) ? b2 : a), null);
+  const noseZ = gunPart ? (gunPart.cz - wc.z) : null;
+  f.innerHTML = 'model ' + info.size.x.toFixed(2) + ' × ' + info.size.y.toFixed(2) + ' × ' + info.size.z.toFixed(2) + ' m' +
+    '<br>parts: ' + parts.map((p2) => p2.name + '(cz ' + p2.cz + ')').join(', ') +
+    '<br>' + (noseZ === null ? 'could not measure the gun' : (noseZ < 0
+      ? 'GUN IS ON -Z (' + noseZ.toFixed(2) + '): nose points the game\'s way, no rotation needed'
+      : 'GUN IS ON +Z (' + noseZ.toFixed(2) + '): turn the model 180° to face the game\'s forward'));
+  window.__tankView = { loaded: true, size: info.size, gunZ, turretZ, parts, noseZ, wc };
+  }, 400);
+});
+
+app.on('update', (dt) => {
+  if (spin && tank) { t0 += dt * 0.4; const r = 6.5; cam.setPosition(Math.sin(t0) * r, 2.6, Math.cos(t0) * r); cam.lookAt(new pc.Vec3(0, 1.0, 0)); }
+});
+window.__tankApp = app;
+</script>
+</body>
+</html>

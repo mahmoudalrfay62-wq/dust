@@ -27,6 +27,7 @@ const REBUILD_GAP = 2000;      // NEVER retry faster than this: the broker is a 
 const MAX_TRIES = 6;           // after this the room says so plainly instead of hammering
 const BACKOFF_CAP = 30000;     // 2, 4, 8, 16, 30, 30 seconds
 const GRACE = 8000;            // a NEW peer is not judged dead until it has had time to open
+const PRES_GRACE = 20000;      // a presence row survives a reconnect, then lapses
 
 // WHICH EVENT ACTUALLY FIRES. Reading the state alone cannot tell you whether the broker sent
 // `disconnected`, `close` or an error type, and each needs a different answer. Every lifecycle
@@ -465,7 +466,13 @@ export function registerRoom(code, name, players, tag) {
         // digits are a promise and the peer returns on the same id within about a second.
         if (tag === PRES_TAG) {
             const p = Rooms.peer;
-            if (!p || p.destroyed || p.disconnected || !p.open) return;
+            const open = !!(p && !p.destroyed && p.open);
+            if (open) Rooms._lastOpenAt = Date.now();
+            // FRESH, NOT MERELY OPEN THIS INSTANT. The socket dies every minute or two and comes
+            // back in about a second; gating on "open right now" made a friend invisible for that
+            // second, which reads as "nobody is online". A row keeps beating for PRES_GRACE after
+            // the peer was last open, and stops after that so an unreachable row still expires.
+            if (!open && Date.now() - (Rooms._lastOpenAt || 0) > PRES_GRACE) return;
         }
         const ok = await post('/api/rooms');
         if (ok === null) { /* a failed beat: register again rather than let the room lapse */ }

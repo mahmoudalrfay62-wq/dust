@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v552';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v552';
+import { Net } from './net.mjs?v554';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v554';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -320,7 +320,18 @@ export function initOnline(game) {
                 b.style.opacity = '.5';
                 const f = $('on-room'); if (f) f.value = code;
                 const jb = $('on-join-room');
+                // A FRIEND WHO IS MID-RECONNECT IS NOT A DEAD ROW. The socket comes back in about a
+                // second; one failed dial used to end it with "no answer". Retry quietly for a few
+                // seconds before saying anything.
                 try { if (jb) jb.click(); } catch (err) { }
+                [2500, 5000, 8000].forEach((ms) => setTimeout(() => {
+                    try {
+                        const r2 = window.DUST_ROOMS;
+                        if (!r2 || r2.state === 'connected') return;
+                        if (r2.conn && r2.conn.open) return;
+                        const jb2 = $('on-join-room'); if (jb2) jb2.click();
+                    } catch (e) { }
+                }, ms));
                 setTimeout(() => { b.disabled = false; b.style.opacity = ''; pollList(); }, 6000);
             };
             b.addEventListener('click', go);
