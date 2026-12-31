@@ -208,6 +208,47 @@ export default {
                 });
             }
 
+            // ---------------------------------------------------------------- who is on the server
+            // ONE LIST. He asked to see the name of anyone who is on the server, friend or not, so
+            // this returns every player seen inside the presence window with the one action that
+            // makes sense for them. No email, no birthday: the public face only.
+            if (p === '/api/players' && request.method === 'GET') {
+                const me = await auth(env, request);
+                if (!me) return json({ ok: false, error: 'sign in to see who is online' }, 401);
+                const rows = await env.DB.prepare(
+                    'SELECT id, username, display, seen, lobby, state FROM users WHERE seen > ? ORDER BY display LIMIT 60'
+                ).bind(now - ONLINE_MS).all();
+                const fr = await env.DB.prepare('SELECT a, b FROM friends WHERE state = ? AND (a = ? OR b = ?)')
+                    .bind('friends', me.id, me.id).all();
+                const isFriend = new Set((fr.results || []).map((r) => (r.a === me.id ? r.b : r.a)));
+                const players = (rows.results || []).map((u) => Object.assign(pub(u, now), {
+                    friend: isFriend.has(u.id),
+                    you: u.id === me.id,
+                }));
+                players.sort((x, y) => (x.you ? -1 : 0) - (y.you ? -1 : 0) ||
+                    (y.friend ? 1 : 0) - (x.friend ? 1 : 0) ||
+                    String(x.display).localeCompare(String(y.display)));
+                return json({ ok: true, players, onlineMs: ONLINE_MS, myLobby: me.lobby || null });
+            }
+
+            // SEARCH BY ID OR NAME, so he does not have to remember a handle exactly.
+            if (p === '/api/search' && request.method === 'GET') {
+                const me = await auth(env, request);
+                if (!me) return json({ ok: false, error: 'sign in first' }, 401);
+                const q = handle(new URL(request.url).searchParams.get('q') || '');
+                if (!q) return json({ ok: true, found: [] });
+                const rows = await env.DB.prepare(
+                    'SELECT id, username, display, seen, lobby, state FROM users WHERE username LIKE ? OR lower(display) LIKE ? LIMIT 12'
+                ).bind(q + '%', '%' + q + '%').all();
+                const fr = await env.DB.prepare('SELECT a, b FROM friends WHERE state = ? AND (a = ? OR b = ?)')
+                    .bind('friends', me.id, me.id).all();
+                const isFriend = new Set((fr.results || []).map((r) => (r.a === me.id ? r.b : r.a)));
+                const found = (rows.results || []).filter((u) => u.id !== me.id).map((u) => Object.assign(pub(u, now), {
+                    friend: isFriend.has(u.id),
+                }));
+                return json({ ok: true, found });
+            }
+
             if (p === '/api/friends/request' && request.method === 'POST') {
                 const me = await auth(env, request);
                 if (!me) return json({ ok: false, error: 'not signed in' }, 401);
