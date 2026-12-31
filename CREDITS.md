@@ -80,3 +80,18 @@ stays available behind "trouble connecting".
 - Loaded only with `?tankart=1` until a frame of it in a match has been seen; the box tanks remain the default.
 
 - `assets/bot-soldier.glb` - "Soldier" by **KolosStudios**, from Poly Pizza: https://poly.pizza/m/XT8jgwSesV - **CC-BY 3.0**, credit required. Texture-mapped soldier with an M4 in hand. Used as the enemy body for the bots; the two team colourways are a diffuse tint on the model's own textured material (Egypt olive, Argentina pale blue-grey), not a repaint.
+
+## Unrecorded assets, inventoried 2026-12-31
+
+These files are in the tree with no licence record. They were sourced before this file existed and the
+origin was not written down. Recorded here honestly rather than left blank, because an unrecorded asset
+in a game that may be published is a real risk.
+
+- `kev-soldier.glb` - the player's third-person body. Provenance unknown (sourced before CREDITS.md).
+  ONE mesh, ONE material "Default-Material", no texture image. **Action: replace or identify before any
+  public release.**
+- `kev-anims.glb`, `kev-prone.glb`, `kev-rifle.glb` - the clip sets and the rifle authored for the Kevin
+  rig. Provenance unknown; the prone set was retargeted offline onto Kevin's bone names.
+- `assets/anims-core.glb` - the procedural body's clip set. Provenance unknown.
+- `coverfire_map.glb`, `fennec.glb`, `velikan.glb` - map/vehicle models. Provenance unknown.
+- `assets/sky-4k.jpg`, `assets/sky-sunset-4k.jpg` - sky panoramas. Provenance unknown.
