@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v639';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v639';
-import { initAccount } from './account.mjs?v639';
+import { Net } from './net.mjs?v640';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v640';
+import { initAccount } from './account.mjs?v640';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -77,6 +77,7 @@ export function initOnline(game) {
              the transport fallback but it is ONE LINE that opens on a tap, because it was eating the
              bottom two thirds of the panel in landscape and he asked for it to stop being the door. -->
         <div id="on-account"></div>
+        <div class="state" id="on-state" style="margin-top:2px">not connected</div>
         <button class="btn" id="on-code-toggle" style="align-self:flex-start;min-height:30px;padding:5px 12px;font-size:9px;letter-spacing:.16em;color:#9fb6c9">OR USE A CODE</button>
         <div id="on-code" style="display:none;flex-direction:column;gap:8px">
         <div id="on-list" style="display:flex;flex-direction:column;gap:4px;max-height:78px;overflow-y:auto"></div>
@@ -94,11 +95,10 @@ export function initOnline(game) {
         </div>
         </div>
         <div id="on-ready" style="display:flex;flex-direction:column;gap:4px;margin-top:2px">
-          <button class="btn primary" id="on-ready-btn" disabled style="min-height:52px;font-size:16px;letter-spacing:.18em">START</button>
+          <button class="btn primary" id="on-ready-btn" disabled style="min-height:46px;font-size:16px;letter-spacing:.18em">START</button>
           <div class="hint" id="on-ready-line">you need a friend in the room first</div>
-          <button class="btn" id="on-mic-door" style="min-height:40px">MIC OFF</button>
+          <button class="btn" id="on-mic-door" style="min-height:34px">MIC OFF</button>
         </div>
-        <div class="state" id="on-state" style="margin-top:2px">not connected</div>
         <div class="state" id="on-link-info" style="display:none">-</div>
       </div>`;
 

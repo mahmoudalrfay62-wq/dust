@@ -125,7 +125,9 @@ export function initAccount(opts) {
             const email = val('ac-email'), birthday = val('ac-birth');
             if (!username || !password || !email || !birthday) { note('username, password, email and birthday are all needed', 'bad'); return; }
             note('creating…');
-            const r = await call('/api/auth/register', { username, password, display: display || username, email, birthday });
+            let r;
+            try { r = await call('/api/auth/register', { username, password, display: display || username, email, birthday }); }
+            catch (e) { note('could not reach the server - try again', 'bad'); return; }
             if (r.body && r.body.ok) { session = { token: r.body.token, me: r.body.me }; save(session); applyName(session.me.display); note(''); paint(); opts.onSignedIn && opts.onSignedIn(session.me); }
             else note((r.body && r.body.error) || 'could not create the account', 'bad');
         };
@@ -133,7 +135,9 @@ export function initAccount(opts) {
             const username = val('ac-user').toLowerCase(), password = q('ac-pass').value;
             if (!username || !password) { note('username and password', 'bad'); return; }
             note('signing in…');
-            const r = await call('/api/auth/login', { username, password });
+            let r;
+            try { r = await call('/api/auth/login', { username, password }); }
+            catch (e) { note('could not reach the server - try again', 'bad'); return; }
             if (r.body && r.body.ok) { session = { token: r.body.token, me: r.body.me }; save(session); applyName(session.me.display); note(''); paint(); opts.onSignedIn && opts.onSignedIn(session.me); }
             else note((r.body && r.body.error) || 'wrong username or password', 'bad');
         };
