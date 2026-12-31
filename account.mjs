@@ -215,15 +215,22 @@ export function initAccount(opts) {
         // HE MUST ALWAYS BE ABLE TO SEE HIS OWN NAME - it is the first row, whatever the search found
         const meRow = list.filter((p) => p.you)[0] || { username: me.username, display: me.display || me.username, state: 'online', you: true };
         rows.push({ p: meRow, hit: false });
-        seen.add(meRow.username);
-        for (const p of (found || [])) { if (!seen.has(p.username)) { rows.push({ p: p, hit: true }); seen.add(p.username); } }
-        for (const p of list) { if (!seen.has(p.username)) rows.push({ p: p, hit: false }); }
+        seen.add(meRow.username); seen.add(String(meRow.username || '').toLowerCase());
+        for (const p of (found || [])) { if (!seen.has(p.username) && !seen.has(String(p.username || '').toLowerCase())) { rows.push({ p: p, hit: true }); seen.add(p.username); seen.add(String(p.username || '').toLowerCase()); } }
+        for (const p of list) { if (!seen.has(p.username) && !seen.has(String(p.username || '').toLowerCase())) { rows.push({ p: p, hit: false }); seen.add(String(p.username || '').toLowerCase()); } }
         // HIS SAVED FRIENDS STAY IN THE LIST WHEN THEY ARE OFFLINE. The list is "who is on the server",
         // but a friend he added must not vanish and leave him searching for the same person again -
         // that is exactly what he asked the friends section for. Offline friends sit at the bottom,
         // marked FRIEND so he can tell a saved friend from a stranger.
+        // ONE ROW PER PERSON, matched on the account AND on the name he reads: a live row always wins,
+        // and the saved-friend row only fills in somebody who is not already on the list.
+        const seenNames = new Set(rows.map((r) => String((r.p.display || r.p.username) || '').toLowerCase()));
         for (const p of ((data && data.friends) || [])) {
-            if (!seen.has(p.username)) { rows.push({ p: Object.assign({}, p, { state: 'offline', friend: true }), hit: false }); seen.add(p.username); }
+            const key = String(p.username || '').toLowerCase();
+            const nm = String(p.display || p.username || '').toLowerCase();
+            if (!key || seen.has(key) || seen.has(p.username) || seenNames.has(nm)) continue;
+            seen.add(key); seenNames.add(nm);
+            rows.push({ p: Object.assign({}, p, { state: 'offline', friend: true }), hit: false });
         }
         // the squad is still what gates START; it just has no panel of its own any more
         squadSize = list.filter((p) => p.friend && p.lobby && String(p.lobby) === String(myLobby)).length;
@@ -282,6 +289,31 @@ export function initAccount(opts) {
         if (sig === lastSig && mount.querySelector('.list')) return;
         lastSig = sig;
         mount.innerHTML = html;
+        fitList();
+    };
+
+    // A ROW CUT IN HALF IS WORSE THAN A CLEAN EDGE. The list is sized to a whole number of rows so its
+    // bottom edge falls between two of them, and a line underneath says there is more.
+    const fitList = () => {
+        const box = mount.querySelector('.list');
+        if (!box) return;
+        const first = box.querySelector('.fr, .inv, .note');
+        if (!first) return;
+        const rowH = Math.ceil(first.getBoundingClientRect().height) + 4;
+        if (rowH < 20) return;
+        const avail = box.clientHeight;
+        const whole = Math.max(rowH, Math.floor(avail / rowH) * rowH);
+        box.style.maxHeight = whole + 'px';
+        const more = box.scrollHeight > box.clientHeight + 2;
+        let cue = mount.querySelector('#ac-more');
+        if (!cue) {
+            cue = document.createElement('div');
+            cue.id = 'ac-more';
+            cue.className = 'note';
+            box.parentElement.insertBefore(cue, box.nextSibling);
+        }
+        cue.textContent = more ? 'more players below - scroll the list' : '';
+        cue.style.display = more ? '' : 'none';
     };
 
     // ONE DELEGATED HANDLER ON THE MOUNT. The list repaints on its poll, so a button replaced
@@ -364,12 +396,17 @@ export function initAccount(opts) {
             if (val('data-invite')) {
                 const u = val('data-invite');
                 say('inviting ' + u + '…');
-                let code = null;
-                try { code = await ensureLobby(); } catch (err) { }
-                if (code) { lobby = code; try { await call('/api/heartbeat', { lobby: code, state: 'lobby' }); } catch (err) { } }
-                const r = await call('/api/invite', { username: u, lobby: code || lobby || null });
-                if (r.body && r.body.ok) { invitedTo = { u: u, display: (r.body.invited && r.body.invited.display) || u }; say('invited ' + invitedTo.display + ' - they will see it', 'good'); }
-                else say((r.body && r.body.error) || 'could not invite them', 'bad');
+                // THE INVITATION GOES OUT ON THE TAP. It used to wait for the peer transport to open a
+                // lobby first, and in a browser that cannot gather ICE candidates that wait never
+                // finished - so the button looked dead. The server allocates the lobby; the transport
+                // catches up in the background.
+                const r = await call('/api/invite', { username: u, lobby: lobby || null });
+                if (r.body && r.body.ok) {
+                    if (r.body.lobby) { lobby = r.body.lobby; try { if (account) account.setLobby(lobby); } catch (err) { } }
+                    invitedTo = { u: u, display: (r.body.invited && r.body.invited.display) || u };
+                    say('invited ' + invitedTo.display + ' - they will see it', 'good');
+                    setTimeout(() => { try { ensureLobby(); } catch (err) { } }, 30);
+                } else say((r.body && r.body.error) || 'could not invite them', 'bad');
                 await refresh();
                 return;
             }
