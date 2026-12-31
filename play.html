@@ -44,7 +44,7 @@
   #rotate {
     position: fixed; inset: 0; z-index: 150; display: none; flex-direction: column;
     align-items: center; justify-content: center; gap: 18px; text-align: center;
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v593') center/cover no-repeat;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v594') center/cover no-repeat;
     color: #e7eef7; font: 600 13px ui-monospace, monospace; letter-spacing: .14em; text-transform: uppercase;
   }
   #rotate::before { content: ''; position: absolute; inset: 0; background: rgba(6,9,13,.74); }
@@ -65,7 +65,7 @@
     position: fixed; inset: 0; display: flex; align-items: stretch;
     /* 115, not 100: the pause card is 110 so that it clears the HUD, and at 100 the
        front end drew UNDER it. The main screen has to win over a pause card, always. */
-    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v593') center/cover no-repeat; color: #e7eef7;
+    background: #0b0f13 url('./assets/ui/menu-bg.jpg?v594') center/cover no-repeat; color: #e7eef7;
     /* ABOVE THE STAGE AND ITS TOUCH LAYER, ALWAYS. At 115 the menu sat below the touch
        layer's full-screen surface once the stage became a stacking context (a transform
        makes one), so every menu item except PLAY hit-tested to the surface and did nothing. */
@@ -97,7 +97,7 @@
     color: #d5e1ec; padding: 12px 14px; border-radius: 8px;
     border: 1px solid rgba(200,216,232,.16);
     background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%),
-                url('./assets/ui/menu-metal.jpg?v593') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v594') center/cover no-repeat;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.42);
     position: relative; overflow: hidden;
     -webkit-tap-highlight-color: transparent; user-select: none;
@@ -106,7 +106,7 @@
   #boot .item:hover, #boot .item:focus-visible, #boot .item.sel {
     color: #fff; border-color: rgba(255,138,61,.75);
     background: linear-gradient(180deg, rgba(52,36,26,.92) 0%, rgba(26,16,11,.92) 100%),
-                url('./assets/ui/menu-metal.jpg?v593') center/cover no-repeat;
+                url('./assets/ui/menu-metal.jpg?v594') center/cover no-repeat;
   }
   #boot .item:hover::before, #boot .item:focus-visible::before, #boot .item.sel::before { background: #ff8a3d; }
   #boot .item.primary {
@@ -159,7 +159,7 @@
   #boot .item .val { float: right; color: #ffb37a; letter-spacing: .12em; }
   #boot .item .soon { float: right; font-size: 9px; letter-spacing: .16em; color: #7d8fa0; }
   #boot .item[aria-disabled="true"] { opacity: .55; cursor: default; }
-  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v593') center/cover no-repeat; }
+  #boot .item[aria-disabled="true"]:hover { color: #d5e1ec; border-color: rgba(200,216,232,.16); background: linear-gradient(180deg, rgba(30,40,52,.82) 0%, rgba(14,20,27,.86) 100%), url('./assets/ui/menu-metal.jpg?v594') center/cover no-repeat; }
   #boot .item[aria-disabled="true"]:hover::before { background: transparent; }
   @media (min-aspect-ratio: 1/1) and (max-height: 460px) {
     #boot .body { gap: 12px; }
@@ -375,17 +375,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v593"
+    "dust-touch": "./touch.mjs?v594"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v593';
-import { initOnline } from './online.mjs?v593';
+import { initSettings } from './settings.mjs?v594';
+import { initOnline } from './online.mjs?v594';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v593';
-import { PlayerMovement } from './player-movement.mjs?v593';
-import { Weapon } from './gun.mjs?v593';
+import { Game } from './core.mjs?v594';
+import { PlayerMovement } from './player-movement.mjs?v594';
+import { Weapon } from './gun.mjs?v594';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -438,7 +438,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 593;
+const BUILD = 594;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -952,7 +952,7 @@ window.DUST_PROBE = () => {
       meshes: t._meshCount === undefined ? null : t._meshCount,
       layers: t._layerFixed === undefined ? null : t._layerFixed, fit: t._fitScale === undefined ? null : t._fitScale,
       drawnH: t._drawnH === undefined ? null : t._drawnH, drawnL: t._drawnL === undefined ? null : t._drawnL,
-      red: !!t._red, inst: t._inst || null,
+      red: !!t._red, inst: t._inst || null, bbox: t._bbox || null,
       hull: (() => { try { return t._hullPos || null; } catch (e) { return null; } })(),
       boxes: [!!(t.hullMesh && t.hullMesh.enabled), !!(t._turretBox && t._turretBox.enabled), !!(t._barrelBox && t._barrelBox.enabled)] })),
     // THE BOT BODY, AS A NUMBER. A model swap that fails to draw is the fault this build has hit
@@ -1444,6 +1444,21 @@ const loadTick = setInterval(() => {
       try { openPause(false); } catch (e) { }
       try { startMatch('war'); } catch (e) { console.warn('tankart start', e && e.message); }
       try { hide(); } catch (e) { }
+      // THE FLAG MUST AIM, NOT JUST START. _faceTank runs at tank spawn, but the match's own spawn/look
+      // code overwrites the yaw a moment later, so the camera was at yaw 0 while tank[0] sat at -2.79 and
+      // the frame faced away. Re-aim once the match is live, and report both yaws.
+      setTimeout(() => {
+        try {
+          const g2 = window.DUST && window.DUST.game;
+          if (g2 && g2._faceTank) {
+            g2._faceTank();
+            const t0 = (g2._tanks || [])[0];
+            window.__dustAim = { camYaw: g2.mv ? +(g2.mv.yaw || 0).toFixed(2) : null,
+              tankYaw: t0 ? +(t0.entity.getEulerAngles().y || 0).toFixed(2) : null,
+              face: g2._tankFace || null };
+          }
+        } catch (e) { window.__dustAim = { err: String(e && e.message) }; }
+      }, 1800);
       window.__dustAutoStarted = 'war';
     }
     window.__dustAutoStart = 'started' + (wantTank ? '+war' : '') + (wantPanel ? '+panel' : '');
