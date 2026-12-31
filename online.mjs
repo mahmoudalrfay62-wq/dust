@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v643';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v643';
-import { initAccount } from './account.mjs?v643';
+import { Net } from './net.mjs?v644';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v644';
+import { initAccount } from './account.mjs?v644';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -50,8 +50,6 @@ const CSS = `
     #dust-online { padding: 5px 8px 0 !important; }
     #dust-online .body { max-height: calc(100vh - 82px) !important; gap: 5px !important; }
     #dust-online .head { margin-bottom: 5px !important; }
-    #dust-online #on-list { max-height: 62px !important; }
-    #dust-online #on-digits { font-size: 30px !important; }
     #dust-online .btn { padding: 6px 14px !important; }
     #dust-online .state { margin-top: 8px !important; padding: 7px 9px !important; }
     #dust-online label { margin: 5px 0 3px !important; }
@@ -78,24 +76,6 @@ export function initOnline(game) {
              bottom two thirds of the panel in landscape and he asked for it to stop being the door. -->
         <div id="on-account"></div>
         <div class="state" id="on-state" style="margin-top:2px">not connected</div>
-        <button class="btn" id="on-code-toggle" style="align-self:flex-start;min-height:30px;padding:5px 12px;font-size:9px;letter-spacing:.16em;color:#9fb6c9">OR USE A CODE</button>
-        <div id="on-code" style="display:none;flex-direction:column;gap:8px">
-        <div id="on-list" style="display:flex;flex-direction:column;gap:4px;max-height:78px;overflow-y:auto"></div>
-        <button class="btn primary" id="on-create" style="min-height:44px">CREATE ROOM</button>
-        <div id="on-created" style="display:none;text-align:center">
-          <div id="on-digits" style="font:700 40px/1.05 ui-monospace,monospace;letter-spacing:.14em;color:#ffb066">------</div>
-          <div class="hint" id="on-wait">tap the digits to copy them · SHARE sends them to your friend</div>
-          <div class="row" style="justify-content:center"><button class="btn" id="on-share" style="min-height:36px">SHARE</button></div>
-        </div>
-        <div style="display:flex;gap:8px;align-items:stretch">
-          <input id="on-room" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="123456"
-                 style="flex:1;font:700 26px/1.1 ui-monospace,monospace;letter-spacing:.18em;text-align:center;padding:6px 4px">
-          <button class="btn" id="on-paste" style="min-width:74px">PASTE</button>
-          <button class="btn primary" id="on-join-room" style="min-width:88px">JOIN</button>
-        </div>
-        </div>
-        <!-- START AND MIC SHARE ONE ROW. Stacked they pushed the START button itself 30 px below the
-             fold on a 844x390 landscape screen; side by side the whole door fits without scrolling. -->
         <div id="on-ready" style="display:flex;flex-direction:column;gap:4px;margin-top:2px">
           <div style="display:flex;gap:8px;align-items:stretch">
             <button class="btn primary" id="on-ready-btn" disabled style="flex:1;min-height:44px;font-size:16px;letter-spacing:.18em">START</button>
@@ -133,26 +113,14 @@ export function initOnline(game) {
         s.textContent = text;
         s.className = 'state' + (kind ? ' ' + kind : '');
     };
-    // THE CODE IS A FALLBACK, NOT THE DOOR. One line under the friends list; tapping it opens the
-    // room-code block, tapping again folds it away. Signed out, it starts open, because then it is
-    // the only way in.
-    const setCodeOpen = (on) => {
-        const c = $('on-code'), t = $('on-code-toggle');
-        if (c) c.style.display = on ? 'flex' : 'none';
-        if (t) t.textContent = on ? 'HIDE CODE' : 'OR USE A CODE';
-    };
     const onTransportState = (state, reason, peer) => {
         // the game needs the same event: it is what starts the state sync
         try { if (game && game.netEvent) game.netEvent(state, reason, peer); } catch (e) { }
         if (state === 'connected') { clearTimeout(connectTimer); setState('connected to ' + (peer || 'the other phone'), 'ok'); paintReady(); }
         else if (state === 'failed' || state === 'idle') {
             ready.peerAsked = false; ready.started = false; window.__dustStarting = false;
-            // A ROOM THAT DIES MUST SAY SO. It used to reset to "not connected" while he was still
-            // reading the digits out, which looks exactly like the game rejecting his friend.
-            const d = $('on-digits');
-            if (d && d.textContent.trim() !== '------' && state === 'idle') {
-                setState('the room closed — press CREATE ROOM to open it again', 'bad');
-            }
+            // A DEAD ROOM MUST SAY SO, in words that do not name a code he never saw.
+            if (state === 'idle' && rooms.room) setState('the connection dropped - open ONLINE again to reconnect', 'bad');
             paintReady();
         }
         // A HEALTHY ROOM MUST NOT WEAR A "connecting —" PREFIX. The open message was painted as
@@ -177,7 +145,7 @@ export function initOnline(game) {
     // one. Nothing here touches the code any more. The room keeps trying, and the panel says so
     // in words. Only CLOSE ends the room.
     rooms.onDown = () => {
-        setState('the room service is not answering - still trying. your code ' + (rooms.room || '') + ' stays the same', 'bad');
+        setState('the connection service is not answering - still trying', 'bad');
         paintReady();
     };
 
@@ -207,7 +175,7 @@ export function initOnline(game) {
             else if (connected) { line.textContent = 'you are both in - press START, it starts for both of you'; line.style.display = ''; }
             // HE HAS A ROOM AND NOBODY IN IT: say that, do not instruct him to make one.
             else if (hasRoom) { line.textContent = 'waiting for your friend - START works once they are in'; line.style.display = ''; }
-            else { line.textContent = 'make a room or join one, then press START'; line.style.display = ''; }
+            else { line.textContent = 'waiting for your friend - START works once they are in'; line.style.display = ''; }
         }
     };
     const startBoth = () => {
@@ -236,9 +204,11 @@ export function initOnline(game) {
         }
         return false;
     };
-    const showCreated = (on) => { const e = $('on-created'); if (e) e.style.display = on ? '' : 'none'; };
-    const showJoining = (on) => { const e = $('on-joining'); if (e) e.style.display = on ? '' : 'none'; };
-    const showOld = (on) => { const e = $('on-old'); if (e) e.style.display = 'none'; };   // one screen, no second set of steps
+    // THE CODE SCREEN IS GONE, so these are empty on purpose: the calls stay where the state
+    // machine already made them, and nothing paints a code, a room number or a digit anywhere.
+    const showCreated = () => { };
+    const showJoining = () => { };
+    const showOld = () => { };
     // A TAP IS NOT A CLICK ON HIS PHONE. Every control in this panel listened for click only,
     // and the audit found the mic button never changed its label on a real touch while a
     // synthetic click worked. One helper binds both, with the synthesised click that follows a
@@ -250,10 +220,6 @@ export function initOnline(game) {
         el.addEventListener('click', (e) => { if (performance.now() - lastTouch < 500) return; e.stopPropagation(); fn(e); });
     };
     // BUILD THE ACCOUNT PANEL HERE, where `tap` exists and the room controls are in the DOM.
-    tap($('on-code-toggle'), () => {
-        const c = $('on-code');
-        setCodeOpen(!!(c && c.style.display === 'none'));
-    });
     try {
         account = initAccount({
             mount: $('on-account'),
@@ -269,72 +235,38 @@ export function initOnline(game) {
                     if (nm && rooms && rooms.room) {
                         rooms._name = nm;
                         if (rooms.role === 'host') { try { registerRoom(rooms.room, nm, 1, 'DUSTP·'); } catch (e) { } }
+                        try { if (account) account.setLobby(rooms.room); } catch (e) { }
                         if (rooms.state !== 'connected') setState('you are online as ' + nm, 'ok');
                     }
-                    setCodeOpen(false);   // signed in: the code goes back to being a fallback
                 } catch (e) { }
             },
-            // ONE TAP IN: the friend's lobby code goes into the room field and the existing join
-            // path runs unchanged. If it cannot connect, the row itself says so - not a status line
+            // ONE TAP IN: the friend's lobby code comes from the server and goes straight to the
+            // peer transport. If it cannot connect, the row itself says so - not a status line
             // somewhere else on the panel.
             onJoinLobby: (code, username) => {
-                const f = $('on-room'); if (f) f.value = String(code || '');
-                const b = $('on-join-room'); if (b) { try { b.click(); } catch (e) { } }
                 setState('joining ' + (username || 'your friend') + '…', 'ok');
+                joinByCode(code);
             }
         });
         window.DUST_ACCOUNT = account;
-        setCodeOpen(!(account && account.me && account.me()));
     } catch (e) { console.warn('account panel', e && e.message); }
 
-    // CREATE ROOM: make the number, register it, show it big
-    tap($('on-create'), async (e) => {
-        ack(e.currentTarget, 'OPENING…', 'CREATE ROOM');
-        showJoining(false); showCreated(true); showOld(false);
-        try { if (rooms.close) rooms.close(); } catch (e) { }     // one panel, one room
-        try { if (net.close) net.close(); } catch (e) { }
-        const digits = Rooms.six();
-        const el = $('on-digits'); if (el) el.textContent = digits;
+    // ONE TAP IN. The friend's lobby code comes from the server and goes straight to the peer
+    // transport - he never sees it, types it, or hears about it.
+    const joinByCode = async (code) => {
+        const v = String(code || '').replace(/\D/g, '').slice(0, 6);
+        if (v.length !== 6) { setState('that friend is not in a lobby any more', 'bad'); return; }
         useTransport(rooms);
-        rooms._name = (($('on-host-name') && $('on-host-name').value) || 'player 1');
-        try {
-            await rooms.hostRoom(digits, rooms._name);
-            try { registerRoom(digits, rooms._name, 1); } catch (e) { }   // it shows up in everyone's list
-            // TELL THE SERVER HE IS IN A LOBBY, so a friend's JOIN has a code to hand him.
-            try { if (account) account.setLobby(digits); } catch (e) { }
-            setState('room ' + digits + ' is open — send those six digits to your friend', 'ok');
-            const w = $('on-wait'); if (w) w.style.display = '';
-        } catch (err) {
-            setState('the room service did not answer — ' + (err.message || 'try again') + '. Press CREATE ROOM again.', 'bad');
-            showOld(true);
-        }
-    });
-    tap($('on-copy-digits'), async (e) => {
-        const el = $('on-digits'); const v = el ? el.textContent.trim() : '';
-        if (!v || v === '------') { ack(e.currentTarget, 'NOTHING YET'); return; }
-        try { await navigator.clipboard.writeText(v); ack(e.currentTarget, 'COPIED', 'COPY THE DIGITS'); }
-        catch (err) { ack(e.currentTarget, 'SELECT THE DIGITS AND COPY', 'COPY THE DIGITS'); }
-    });
-    // JOIN ROOM: one field, one button
-    tap($('on-joinroom-tab'), () => { showCreated(false); showJoining(true); showOld(false); const f = $('on-room'); if (f) setTimeout(() => { try { f.focus(); } catch (e) { } }, 60); });
-    tap($('on-join-room'), async (e) => {
-        const f = $('on-room'); const v = f ? String(f.value || '').replace(/\D/g, '').slice(0, 6) : '';
-        if (v.length !== 6) { setState('the room number is six digits', 'bad'); return; }
-        ack(e.currentTarget, 'JOINING…', 'JOIN');
-        useTransport(rooms);
-        rooms._name = (($('on-join-name') && $('on-join-name').value) || 'player 2');
+        rooms._name = playerName();
         try { await rooms.joinRoom(v, rooms._name); try { if (account) account.setLobby(v); } catch (e) { } }
-        catch (err) { setState('no answer yet — ' + (err.message || 'the room may still be opening') + '. Press JOIN again.', 'bad'); }
-    });
+        catch (err) { setState('no answer yet - ' + (err.message || 'the room may still be opening'), 'bad'); }
+    };
     tap($('on-ready-btn'), () => {
         const t = window.DUST_NET;
         if (!t || t.state !== 'connected') {
             // HE MAY ALREADY HAVE A ROOM. Telling a host to "join a room first" is the panel
             // instructing him to do the thing he has done; say what is actually true.
-            const mine = (window.DUST_ROOMS && window.DUST_ROOMS.room) || '';
-            setState(mine
-                ? 'waiting for your friend to join room ' + mine + ' - START works once they are in'
-                : 'make a room, or join one, then press START', 'bad');
+            setState('waiting for your friend - START works once they are in', 'bad');
             return;
         }
         try { if (t.send) t.send({ t: 'start' }); } catch (e) { }
@@ -343,131 +275,10 @@ export function initOnline(game) {
     // THE LIVE ROOM LIST. Polls the registry every 3 s while the door is open and renders each
     // open DUST room as a row you can tap to join - no typing at all.
     let panelOpen = false;
-    let listBusy = false;
-    const paintList = (rooms) => {
-        const box = $('on-list'); if (!box) return;
-        if (rooms === null) { box.innerHTML = '<div class="hint">room list not available - type the digits below</div>'; return; }
-        // NEVER TELL A HOST HE HAS NO ROOM. While he is hosting, the list may be empty of OTHER
-        // rooms - that says nothing about his own, and "no open rooms yet" read to him as "you
-        // have nothing to give away" while he was trying to give a number away.
-        if (!rooms.length) {
-            const mine = (window.DUST_ROOMS && window.DUST_ROOMS.room) || '';
-            box.innerHTML = mine
-                ? '<div class="hint">your room ' + mine + ' is open - waiting for your friend</div>'
-                : '<div class="hint">no open rooms yet - make one below</div>';
-            return;
-        }
-        const mine = (window.DUST_ROOMS && window.DUST_ROOMS.room) || '';
-        // ONE ROW PER ROOM. The registry can hold the same room twice for a moment (a re-register
-        // racing a beat), and a friend listed twice is a coin toss. Identity is the DIGITS, never
-        // the name: two devices can share a default name, but never a room number.
-        const seen = new Set();
-        const others = rooms.filter((r) => {
-            const c = String(r.code);
-            if (!c || c === String(mine) || seen.has(c)) return false;
-            seen.add(c);
-            return true;
-        });
-        if (!others.length) {
-            box.innerHTML = '<div class="hint">' + (mine ? 'nobody else is online yet - your room ' + mine + ' is open' : 'nobody else is online yet') + '</div>';
-            return;
-        }
-        // THE DIGITS BELONG IN THE ROW. A name alone cannot identify a room, and two devices with
-        // the same default name made two different rooms look identical.
-        box.innerHTML = others.map((r) => '<button class="btn" data-join="' + r.code + '" style="display:flex;justify-content:space-between;gap:6px;min-height:40px">'
-            + '<span style="font:700 12px ui-monospace,monospace;letter-spacing:.08em;opacity:.85">' + r.code + '</span>'
-            + '<span style="font:700 14px system-ui,sans-serif;flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (r.name || 'player') + '</span>'
-            + '<span style="opacity:.8;font:700 10px ui-monospace,monospace">JOIN</span></button>').join('');
-        Array.from(box.querySelectorAll('[data-join]')).forEach((b) => {
-            const go = async (e) => {
-                if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
-                const code = b.getAttribute('data-join');
-                // A ROW CAN VANISH UNDER HIS THUMB: someone else joined it, or the host closed it.
-                // The list stays exactly as it is and the message says what happened - the screen
-                // must not reset under two people tapping at once.
-                b.disabled = true;
-                b.style.opacity = '.5';
-                const f = $('on-room'); if (f) f.value = code;
-                const jb = $('on-join-room');
-                // A FRIEND WHO IS MID-RECONNECT IS NOT A DEAD ROW. The socket comes back in about a
-                // second; one failed dial used to end it with "no answer". Retry quietly for a few
-                // seconds before saying anything.
-                try { if (jb) jb.click(); } catch (err) { }
-                [2500, 5000, 8000].forEach((ms) => setTimeout(() => {
-                    try {
-                        const r2 = window.DUST_ROOMS;
-                        if (!r2 || r2.state === 'connected') return;
-                        if (r2.conn && r2.conn.open) return;
-                        const jb2 = $('on-join-room'); if (jb2) jb2.click();
-                    } catch (e) { }
-                }, ms));
-                setTimeout(() => { b.disabled = false; b.style.opacity = ''; pollList(); }, 6000);
-            };
-            b.addEventListener('click', go);
-            b.addEventListener('touchend', go, { passive: false });
-        });
-    };
-    const pollList = async () => {
-        if (listBusy || !panelOpen) return;
-        listBusy = true;
-        try { paintList(await listPresence()); } catch (e) { paintList(null); }
-        listBusy = false;
-    };
-    setInterval(() => { if (panelOpen) pollList(); }, 3000);
+    // NOTHING LISTS ROOMS ANY MORE. The friends list is the only door; the room registry still
+    // exists underneath for the peer transport, it just has no screen of its own.
+    const pollList = async () => { };
     setInterval(() => { if (panelOpen) { try { paintReady(); } catch (e) { } } }, 1000);
-    pollList();
-
-    // ONE TAP TO COPY, ONE TAP TO PASTE, ONE TAP TO SEND. He copies the digits one-handed while
-    // talking to his friend, so the whole number is the target and the copy is never silent.
-    const copyChain = async (text) => {
-        // clipboard API -> hidden textarea + execCommand -> select it so a long-press copy works
-        try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return 'api'; } } catch (e) { }
-        try {
-            const ta = document.createElement('textarea');
-            ta.value = text; ta.setAttribute('readonly', '');
-            ta.style.cssText = 'position:fixed;left:-9999px;top:0';
-            document.body.appendChild(ta);
-            ta.select(); ta.setSelectionRange(0, text.length);
-            const ok = document.execCommand && document.execCommand('copy');
-            document.body.removeChild(ta);
-            if (ok) return 'exec';
-        } catch (e) { }
-        try {
-            const d = $('on-digits');
-            if (d) { const r = document.createRange(); r.selectNodeContents(d); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
-        } catch (e) { }
-        return 'selected';
-    };
-    const flash = (el) => { if (!el) return; el.style.transition = 'transform .12s ease'; el.style.transform = 'scale(1.08)'; setTimeout(() => { el.style.transform = ''; }, 160); };
-    tap($('on-digits'), async () => {
-        const d = $('on-digits'); const v = d ? d.textContent.trim() : '';
-        if (!v || v === '------') { setState('make a room first', 'bad'); return; }
-        const how = await copyChain(v);
-        flash(d);
-        try { if (navigator.vibrate) navigator.vibrate(30); } catch (e) { }
-        setState(how === 'selected' ? 'digits selected - copy them' : 'copied ' + v, 'ok');
-    });
-    tap($('on-paste'), async () => {
-        try {
-            const t = await navigator.clipboard.readText();
-            const f = $('on-room');
-            if (f && t) { f.value = String(t).replace(/\D/g, '').slice(0, 6); setState('pasted', 'ok'); return; }
-        } catch (e) { }
-        setState('long-press the box and paste', '');
-        const f = $('on-room'); if (f) { try { f.focus(); } catch (e) { } }
-    });
-    tap($('on-share'), async () => {
-        const d = $('on-digits'); const v = d ? d.textContent.trim() : '';
-        if (!v || v === '------') { setState('make a room first', 'bad'); return; }
-        const text = 'DUST room ' + v + ' — open ' + location.origin + location.pathname;
-        try {
-            if (navigator.share) { await navigator.share({ title: 'DUST', text }); return; }
-        } catch (e) { }
-        const how = await copyChain(v);
-        flash(d);
-        setState(how === 'selected' ? 'digits selected - copy them' : 'copied ' + v, 'ok');
-    });
-
     // ONE MIC, ONE LABEL, PERMISSION ON THE TAP. The prompt has to come from this press or the
     // browser denies it silently and the mic looks broken.
     const micDoor = $('on-mic-door');
@@ -480,7 +291,7 @@ export function initOnline(game) {
     };
     tap(micDoor, async () => {
         const r = window.DUST_ROOMS;
-        if (!r) { setState('join a room first', 'bad'); return; }
+        if (!r) { setState('connect to your friend first', 'bad'); return; }
         try {
             await r.mic(!r.micOn);
             paintMic();
@@ -595,9 +406,9 @@ export function initOnline(game) {
         setState('not connected', '');
     });
     // A ROOM MUST STAY OPEN WHILE THE SCREEN IS UP. It died on its own within a couple of minutes
-    // in the audit's run: panel shut, digits gone, state back to idle, no error. Whatever fires
+    // in the audit's run: panel shut, the room gone, state back to idle, no error. Whatever fires
     // that, the panel now holds its own state and repairs it: while the door is open it re-asserts
-    // itself, and if the broker dropped the room it re-registers the SAME six digits instead of
+    // itself, and if the broker dropped the room it re-registers under the SAME code instead of
     // silently going back to "not connected" while he is reading them out.
     setInterval(() => {
         if (!panelOpen) return;
@@ -617,7 +428,7 @@ export function initOnline(game) {
     // WHO'S ONLINE. He asked for this instead of codes: open the game, see your friend is online,
     // tap him, play. Opening the door puts him online under his name - one peer, one six-digit id,
     // registered with the presence tag and beaten every few seconds while the peer is genuinely
-    // open. The same digits stay on screen and still work as a code if anything goes wrong.
+    // open. The code is invisible now: it is generated here and only ever travels server-side.
     const NAME_KEY = 'dust-player-name';
     const playerName = () => {
         try {
@@ -638,38 +449,39 @@ export function initOnline(game) {
         presenceOn = true;
         const name = playerName();
         try {
-            if (rooms.role === 'host' && rooms.room) { registerRoom(rooms.room, name, 1, 'DUSTP·'); return; }
+            if (rooms.role === 'host' && rooms.room) {
+                registerRoom(rooms.room, name, 1, 'DUSTP·');
+                // TELL THE SERVER WHICH LOBBY HE IS IN. Without this a friend sees him ONLINE and no
+                // JOIN, which is the one thing the whole account path exists to produce.
+                try { if (account) account.setLobby(rooms.room); } catch (e) { }
+                return;
+            }
             try { if (rooms.close) rooms.close(); } catch (e) { }
             try { if (net.close) net.close(); } catch (e) { }
             const digits = Rooms.six();
-            const el2 = $('on-digits'); if (el2) el2.textContent = digits;
             useTransport(rooms);
             rooms._name = name;
             await rooms.hostRoom(digits, name);
             rooms._presTag = 'DUSTP·';          // so a reconnect re-registers under the same tag
             registerRoom(digits, name, 1, 'DUSTP·');
+            // THE FRIEND'S JOIN NEEDS A LOBBY CODE FROM THE HEARTBEAT, and this is where the host
+            // gets one. It never appears on screen.
+            try { if (account) account.setLobby(digits); } catch (e) { }
             showCreated(true); showJoining(false); showOld(false);
             // DO NOT PAINT OVER A CONNECTION THAT ALREADY LANDED. This message is written after an
             // await, so a friend who joined in the meantime had his "connected" replaced by "you
             // are online" - a healthy match reading like it never connected.
             if (rooms.state !== 'connected') {
-                // DO NOT NAME A CONTROL HE CANNOT SEE. In HOST view with nobody else online there is
-                // no friend row in the list, and "tap your friend in the list" pointed at nothing.
-                // The words follow the list: a row to tap, or the number to send.
-                const hasFriend = (() => {
-                    try { const b = $('on-list'); return !!(b && b.querySelector('[data-join]')); } catch (e) { return false; }
-                })();
-                // SAY THE ACCOUNT NAME, NOT "player 832". Once he is signed in, the name on this
-                // line is the name his friends see.
+                // SAY THE ACCOUNT NAME, NOT "player 832", AND NEVER A CODE. Once he is signed in the
+                // name on this line is the name his friends see, and the only thing left to do is
+                // tap a friend in the list.
                 const who = (() => { try { const a = window.DUST_ACCOUNT && window.DUST_ACCOUNT.me(); return (a && (a.display || a.username)) || name; } catch (e) { return name; } })();
-                setState('you are online as ' + who + ' - '
-                    + (hasFriend ? 'tap your friend in the list, or send ' + digits
-                                 : 'send ' + digits + ' and they will appear here'), 'ok');
+                setState('you are online as ' + who, 'ok');
             }
             paintReady();
         } catch (err) {
             presenceOn = false;
-            setState('could not go online - ' + (err.message || 'try CREATE ROOM below'), 'bad');
+            setState('could not go online - ' + (err.message || 'try again'), 'bad');
             showOld(true);
         }
     };

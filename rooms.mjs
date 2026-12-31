@@ -123,7 +123,7 @@ export class Rooms {
                 this.peer.on('error', (e) => {
                     const t = (e && e.type) || 'error';
                     plog('error', { type: t, try: attempt });
-                    if (t === 'unavailable-id') { this._set('failed', 'that room number is taken - make a new room'); return; }
+                    if (t === 'unavailable-id') { this._set('failed', 'could not open a connection - trying another way'); return; }
                     if (SOCKET_DEAD.indexOf(t) >= 0) { this._wantRebuild = true; return; }
                     this._set('failed', t);
                 });
@@ -133,7 +133,7 @@ export class Rooms {
                     this._downSince = 0;
                     this._reopenTries = 0;
                     try { registerRoom(this.room, this.peerName, 1); } catch (e) { }   // re-arm the beat
-                    this._set('ok', 'room ' + this.room + ' is open again');
+                    this._set('ok', 'waiting for your friend');
                 }).catch((e) => {
                     const why = String((e && e.message) || e || '');
                     plog('reopen-fail', { try: attempt, why });
@@ -186,13 +186,13 @@ export class Rooms {
         this.role = 'host';
         this.room = String(room);
         this.peerName = name || 'player 1';
-        this._set('connecting', 'opening room ' + this.room);
+        this._set('connecting', 'connecting');
         const Peer = this._lib();
         this.peer = new Peer(ROOM_PREFIX + this.room, peerOpts());
         this.peer.on('error', (e) => {
             // 'unavailable-id' means the room number is already taken: say so plainly
             const t = (e && e.type) || 'error';
-            if (t === 'unavailable-id') { this._set('failed', 'that room number is taken - make a new room'); return; }
+            if (t === 'unavailable-id') { this._set('failed', 'could not open a connection - trying another way'); return; }
             if (SOCKET_DEAD.indexOf(t) >= 0) { plog('socket-dead', { type: t }); this._wantRebuild = true; return; }
             this._set('failed', t);
         });
@@ -266,7 +266,7 @@ export class Rooms {
             this._nextTry = 0;
             this._wantRebuild = false;
             this._nudges = 0;
-            if (this._announcedDown) { this._announcedDown = false; this._set('ok', 'room ' + this.room + ' is open - send those six digits to your friend'); }
+            if (this._announcedDown) { this._announcedDown = false; this._set('ok', 'waiting for your friend'); }
             return;
         }
         if (!this._downSince) this._downSince = now;
@@ -277,7 +277,7 @@ export class Rooms {
             if (!this._announcedDown) {
                 this._announcedDown = true;
                 plog('gave-up', { tries });
-                this._set('connecting', 'could not open a room - press CREATE ROOM to try again');
+                this._set('connecting', 'could not open a connection - trying again');
             }
             return;
         }
@@ -293,7 +293,7 @@ export class Rooms {
             this._peerBorn = now;             // give it the grace period to come back
             this._nextTry = now + 4000;
             try { this._reregister(); } catch (e) { }
-            this._set('ok', 'room ' + this.room + ' is open - send those six digits to your friend');
+            this._set('ok', 'waiting for your friend');
             return;
         }
         const wait = Math.min(BACKOFF_CAP, REBUILD_GAP * Math.pow(2, tries));
@@ -307,7 +307,7 @@ export class Rooms {
             this._announcedDown = true;
             plog('still-trying');
             try { if (this.onDown) this.onDown(); } catch (e) { }
-            this._set('connecting', 'the room service is not answering - still trying. your code ' + this.room + ' stays the same');
+            this._set('connecting', 'the connection service is not answering - still trying');
         }
     }
 
@@ -316,7 +316,7 @@ export class Rooms {
         plog('down');
         this._announcedDown = true;
         try { if (this.onDown) this.onDown(); } catch (e) { }
-        this._set('connecting', 'the room service is not answering - still trying. your code ' + this.room + ' stays the same');
+        this._set('connecting', 'the connection service is not answering - still trying');
     }
 
     // guest: dial a room number
@@ -324,8 +324,8 @@ export class Rooms {
         this.role = 'guest';
         this.room = String(room).trim();
         this.peerName = name || 'player 2';
-        if (!/^\d{6}$/.test(this.room)) throw new Error('that is not six digits yet');
-        this._set('connecting', 'looking for room ' + this.room);
+        if (!/^\d{6}$/.test(this.room)) throw new Error('could not reach that friend yet');
+        this._set('connecting', 'connecting to your friend');
         const Peer = this._lib();
         this.peer = new Peer(null, peerOpts());
         this.peer.on('error', (e) => this._set('failed', (e && e.type) || 'error'));
