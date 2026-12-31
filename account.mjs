@@ -242,7 +242,11 @@ export function initAccount(opts) {
             let act = '';
             if (p.you) act = '<span class="st on">YOU</span>';
             else if (p.friend) {
-                if (st === 'lobby') act = `<button class="btn go" data-join="${esc(p.username)}">JOIN</button>`;
+                // AN INVITATION THAT IS ALREADY OUT IS NOT AN INVITATION HE CAN SEND AGAIN. The row said
+                // INVITE after the invitation had gone, so it was offering to do a thing it had already
+                // done and the button would have sent a second one. It says INVITED and it is not a button.
+                if (sentTo[p.username]) act = '<span class="st wait">INVITED</span>';
+                else if (st === 'lobby') act = `<button class="btn go" data-join="${esc(p.username)}">JOIN</button>`;
                 else if (st === 'online' || st === 'match') act = `<button class="btn" data-invite="${esc(p.username)}">INVITE</button>`;
                 else act = '<span class="st off">FRIEND</span>';
             } else {
@@ -282,10 +286,12 @@ export function initAccount(opts) {
                 <span class="st wait">WAITING</span>
               </div>`).join('')}
             ${rows.length > 1 ? rows.slice(1).map((r) => row(r.p, r.hit)).join('')
-                : '<div class="note">nobody else is on the server right now - search for a friend by name or ID above</div>'}
+                : (playersRead
+                    ? '<div class="note">nobody else is on the server right now - search for a friend by name or ID above</div>'
+                    : '<div class="note">looking for players…</div>')}
           </div>`;
         const sig = [me.username, mine, lastQuery,
-            rows.map((r) => r.p.username + stOf(r.p) + (r.p.lobby || '') + (r.hit ? 'h' : '')).join(','),
+            rows.map((r) => r.p.username + stOf(r.p) + (r.p.lobby || '') + (r.hit ? 'h' : '') + (sentTo[r.p.username] ? 'i' : '')).join(','),
             inc.map((p) => p.username).join(','), out.map((p) => p.username).join(','),
             invites.map((v) => v.username + v.lobby).join(','),
             Object.keys(notes).map((k) => k + notes[k]).join(','), lastMsg.text || ''].join('|');
@@ -304,6 +310,8 @@ export function initAccount(opts) {
     // fits whole - measured from the rows themselves, not from an assumed row height.
     let fitH = 0;
     let moreBelow = false;
+    const sentTo = {};      // who an invitation has already gone to
+    let playersRead = false; // has the first /api/players answer come back
     const fitList = () => {
         const box = mount.querySelector('.list');
         if (!box) return;
@@ -435,6 +443,7 @@ export function initAccount(opts) {
                 if (r.body && r.body.ok) {
                     if (r.body.lobby) { lobby = r.body.lobby; try { if (account) account.setLobby(lobby); } catch (err) { } }
                     invitedTo = { u: u, display: (r.body.invited && r.body.invited.display) || u };
+                    sentTo[u] = invitedTo.display;
                     say('invited ' + invitedTo.display + ' - they will see it', 'good');
                     setTimeout(() => { try { ensureLobby(); } catch (err) { } }, 30);
                 } else say((r.body && r.body.error) || 'could not invite them', 'bad');
@@ -504,7 +513,7 @@ export function initAccount(opts) {
         try {
             try {
                 const pl = await call('/api/players', null, 'GET');
-                if (pl.body && pl.body.ok) players = pl.body.players || [];
+                if (pl.body && pl.body.ok) { players = pl.body.players || []; playersRead = true; }
             } catch (e) { }
             const r = await call('/api/friends', null, 'GET');
             if (r.body && r.body.ok) {
@@ -525,7 +534,7 @@ export function initAccount(opts) {
                 if (invitedTo) {
                     const inSquad = ((r.body.friends) || []).some((p) => p.username === invitedTo.u && p.lobby && String(p.lobby) === String(r.body.myLobby || ''));
                     const isFriend = ((r.body.friends) || []).some((p) => p.username === invitedTo.u);
-                    if (inSquad) { lastMsg = { text: invitedTo.display + ' is in your squad', kind: 'good' }; invitedTo = null; }
+                    if (inSquad) { lastMsg = { text: invitedTo.display + ' is in your squad', kind: 'good' }; delete sentTo[invitedTo.u]; invitedTo = null; }
                     else if (!isFriend && !(r.body.outgoing || []).some((p) => p.username === invitedTo.u)) { invitedTo = null; lastMsg = { text: '', kind: '' }; }
                 }
                 if (visible) paintFriends();
@@ -576,6 +585,8 @@ export function initAccount(opts) {
         squadSize() { return squadSize; },
         // is there a row below the visible edge of the list
         moreBelow() { return moreBelow; },
+        // who an invitation has gone to and is still unanswered, if anyone
+        waitingFor() { return invitedTo ? (invitedTo.display || invitedTo.u) : null; },
         // playing puts IN MATCH beside his name for his friends
         setPlaying(v) { playing = !!v; if (session) heartbeat(); },
         refresh,

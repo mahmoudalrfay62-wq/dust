@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v663';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v663';
-import { initAccount } from './account.mjs?v663';
+import { Net } from './net.mjs?v664';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v664';
+import { initAccount } from './account.mjs?v664';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -139,6 +139,15 @@ export function initOnline(game) {
         try {
             const squad = (window.DUST_ACCOUNT && window.DUST_ACCOUNT.squadSize && window.DUST_ACCOUNT.squadSize()) || 0;
             if (squad > 0 && t && !/^connected/i.test(t)) t = '';
+        } catch (e) { }
+        // CONNECTING IS NOT TRUE YET. The room is prepared the moment the invitation is sent, and the
+        // transport announces "reaching your friend" then - but nobody is reaching anyone until the
+        // invitation is accepted. While it is unanswered the line says what is actually happening.
+        try {
+            const w = (window.DUST_ACCOUNT && window.DUST_ACCOUNT.waitingFor && window.DUST_ACCOUNT.waitingFor()) || null;
+            if (w && /reaching your friend|connecting to your friend/i.test(t)) {
+                t = 'invitation sent to ' + w + ' - waiting for them to accept';
+            }
         } catch (e) { }
         s.textContent = t;
         s.className = 'state' + (kind ? ' ' + kind : '');
