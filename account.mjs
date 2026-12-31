@@ -290,7 +290,8 @@ export function initAccount(opts) {
         lastSig = sig;
         mount.innerHTML = html;
         fitList();
-        try { requestAnimationFrame(fitList); } catch (e) { }
+        fitWatch();
+        try { requestAnimationFrame(() => { fitList(); fitWatch(); }); } catch (e) { }
     };
 
     // A ROW CUT IN HALF IS WORSE THAN A CLEAN EDGE. The list is sized to a whole number of rows so its
@@ -298,6 +299,7 @@ export function initAccount(opts) {
     // A ROW CUT IN HALF IS WORSE THAN A CLEAN EDGE. Rows are not all the same height (one with a
     // button is taller than his own row), so the box is cut at the bottom edge of the last row that
     // fits whole - measured from the rows themselves, not from an assumed row height.
+    let fitH = 0;
     const fitList = () => {
         const box = mount.querySelector('.list');
         if (!box) return;
@@ -312,6 +314,7 @@ export function initAccount(opts) {
             if (b <= avail + 1) cut = b; else break;
         }
         if (cut > 0) box.style.maxHeight = Math.round(cut) + 'px';
+        fitH = box.clientHeight;
         const more = box.scrollHeight > box.clientHeight + 2;
         let cue = mount.querySelector('#ac-more');
         if (!cue) {
@@ -322,6 +325,30 @@ export function initAccount(opts) {
         }
         cue.textContent = more ? 'more players below - scroll the list' : '';
         cue.style.display = more ? '' : 'none';
+    };
+
+    // THE CUT MUST BE RE-TAKEN WHEN THE SPACE CHANGES, NOT ONLY WHEN THE LIST IS PAINTED. The line under the
+    // list ("reaching your friend") appears after an action, a row grows when its action turns into a button,
+    // and a rotated phone changes the height - each of those shrinks the box after fitList has cut it, and the
+    // next row came back sliced with the cue sitting on the slice. So the list re-measures whenever the height
+    // it actually has stops matching the height it was cut for.
+    let fitRO = null;
+    const fitWatch = () => {
+        try {
+            if (!fitRO) {
+                fitRO = new ResizeObserver(() => {
+                    try {
+                        const b = mount.querySelector('.list');
+                        if (b && Math.abs(b.clientHeight - fitH) > 1) fitList();
+                    } catch (e) { }
+                });
+                window.addEventListener('resize', () => { try { fitList(); } catch (e) { } });
+            }
+            fitRO.disconnect();
+            fitRO.observe(mount);
+            const box = mount.querySelector('.list');
+            if (box) fitRO.observe(box);
+        } catch (e) { }
     };
 
     // ONE DELEGATED HANDLER ON THE MOUNT. The list repaints on its poll, so a button replaced
