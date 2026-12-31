@@ -384,17 +384,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v681"
+    "dust-touch": "./touch.mjs?v682"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v681';
-import { initOnline } from './online.mjs?v681';
+import { initSettings } from './settings.mjs?v682';
+import { initOnline } from './online.mjs?v682';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v681';
-import { PlayerMovement } from './player-movement.mjs?v681';
-import { Weapon } from './gun.mjs?v681';
+import { Game } from './core.mjs?v682';
+import { PlayerMovement } from './player-movement.mjs?v682';
+import { Weapon } from './gun.mjs?v682';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -447,7 +447,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 681;
+const BUILD = 682;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
