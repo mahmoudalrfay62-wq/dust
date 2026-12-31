@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v637';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v637';
-import { initAccount } from './account.mjs?v637';
+import { Net } from './net.mjs?v638';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v638';
+import { initAccount } from './account.mjs?v638';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -640,7 +640,10 @@ export function initOnline(game) {
                 const hasFriend = (() => {
                     try { const b = $('on-list'); return !!(b && b.querySelector('[data-join]')); } catch (e) { return false; }
                 })();
-                setState('you are online as ' + name + ' - '
+                // SAY THE ACCOUNT NAME, NOT "player 832". Once he is signed in, the name on this
+                // line is the name his friends see.
+                const who = (() => { try { const a = window.DUST_ACCOUNT && window.DUST_ACCOUNT.me(); return (a && (a.display || a.username)) || name; } catch (e) { return name; } })();
+                setState('you are online as ' + who + ' - '
                     + (hasFriend ? 'tap your friend in the list, or send ' + digits
                                  : 'send ' + digits + ' and they will appear here'), 'ok');
             }

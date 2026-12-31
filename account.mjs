@@ -56,6 +56,21 @@ function save(v) {
     try { if (v) localStorage.setItem(TOKEN_KEY, JSON.stringify(v)); else localStorage.removeItem(TOKEN_KEY); } catch (e) { }
 }
 
+// THE MENU READS THE PROFILE RECORD, not the account, so signing in has to write the name where
+// the menu looks. Setting the element alone was not enough: the menu repaints that card from
+// localStorage on its own schedule and put MAHMOUD straight back.
+function applyName(display) {
+    if (!display) return;
+    const up = String(display).toUpperCase().slice(0, 14);
+    try {
+        const raw = localStorage.getItem('dust-profile');
+        const prof = raw ? JSON.parse(raw) : {};
+        prof.name = up;
+        localStorage.setItem('dust-profile', JSON.stringify(prof));
+    } catch (e) { }
+    try { const p = document.getElementById('p-name'); if (p) p.textContent = up; } catch (e) { }
+}
+
 export function initAccount(opts) {
     const mount = opts.mount;
     const onJoinLobby = opts.onJoinLobby || (() => { });
@@ -111,7 +126,7 @@ export function initAccount(opts) {
             if (!username || !password || !email || !birthday) { note('username, password, email and birthday are all needed', 'bad'); return; }
             note('creating…');
             const r = await call('/api/auth/register', { username, password, display: display || username, email, birthday });
-            if (r.body && r.body.ok) { session = { token: r.body.token, me: r.body.me }; save(session); note(''); paint(); opts.onSignedIn && opts.onSignedIn(session.me); }
+            if (r.body && r.body.ok) { session = { token: r.body.token, me: r.body.me }; save(session); applyName(session.me.display); note(''); paint(); opts.onSignedIn && opts.onSignedIn(session.me); }
             else note((r.body && r.body.error) || 'could not create the account', 'bad');
         };
         const doLogin = async () => {
@@ -119,7 +134,7 @@ export function initAccount(opts) {
             if (!username || !password) { note('username and password', 'bad'); return; }
             note('signing in…');
             const r = await call('/api/auth/login', { username, password });
-            if (r.body && r.body.ok) { session = { token: r.body.token, me: r.body.me }; save(session); note(''); paint(); opts.onSignedIn && opts.onSignedIn(session.me); }
+            if (r.body && r.body.ok) { session = { token: r.body.token, me: r.body.me }; save(session); applyName(session.me.display); note(''); paint(); opts.onSignedIn && opts.onSignedIn(session.me); }
             else note((r.body && r.body.error) || 'wrong username or password', 'bad');
         };
         const reg = q('ac-register'); if (reg) reg.onclick = doRegister;
@@ -237,12 +252,7 @@ export function initAccount(opts) {
 
     // THE MENU SHOWS WHO HE IS SIGNED IN AS, from the account and not from a hardcoded string.
     // The stats card already had the name MAHMOUD in it; that word is now his display name.
-    try {
-        if (session && session.me && session.me.display) {
-            const p = document.getElementById('p-name');
-            if (p) p.textContent = String(session.me.display).toUpperCase().slice(0, 14);
-        }
-    } catch (e) { }
+    try { applyName(session && session.me && session.me.display); } catch (e) { }
 
     return {
         open() { visible = true; paint(); if (session) { refresh(); heartbeat(); } startTimers(); },
