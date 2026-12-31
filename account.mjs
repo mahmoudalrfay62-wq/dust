@@ -14,52 +14,53 @@ const HEARTBEAT_MS = 20000;
 const POLL_MS = 5000;
 
 const CSS = `
-  #dust-account { display: flex; flex-direction: column; gap: 8px; }
-  #dust-account .acct-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border-radius: 5px;
+  .acct { display: flex; flex-direction: column; gap: 8px; }
+  .acct .acct-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border-radius: 5px;
     background: rgba(255,138,61,.10); border: 1px solid rgba(255,138,61,.35); }
-  #dust-account .acct-head .who { font: 800 15px ui-monospace, monospace; letter-spacing: .10em; color: #ffb37a; }
-  #dust-account .acct-head .tag { font: 600 10px ui-monospace, monospace; letter-spacing: .16em; color: #8fa6ba; }
-  #dust-account .acct-head .out { margin-left: auto; font: 700 10px ui-monospace, monospace; letter-spacing: .14em;
+  .acct .acct-head .who { font: 800 15px ui-monospace, monospace; letter-spacing: .10em; color: #ffb37a; }
+  .acct .acct-head .tag { font: 600 10px ui-monospace, monospace; letter-spacing: .16em; color: #8fa6ba; }
+  .acct .acct-head .out { margin-left: auto; font: 700 10px ui-monospace, monospace; letter-spacing: .14em;
     background: none; border: 1px solid rgba(200,216,232,.25); color: #9fb6c9; border-radius: 4px; padding: 5px 10px; cursor: pointer; }
-  #dust-account .fr { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 4px;
+  .acct .fr { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 4px;
     background: rgba(255,255,255,.04); border: 1px solid rgba(200,216,232,.12); }
-  #dust-account .fr .nm { font: 700 13px ui-monospace, monospace; letter-spacing: .08em; color: #eaf3fa; flex: 1; min-width: 0;
+  .acct .fr .nm { font: 700 13px ui-monospace, monospace; letter-spacing: .08em; color: #eaf3fa; flex: 1; min-width: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #dust-account .fr .st { font: 700 9px ui-monospace, monospace; letter-spacing: .14em; }
-  #dust-account .fr .st.on { color: #7ee2a0; }
-  #dust-account .fr .st.off { color: #7f97ab; }
-  #dust-account .fr .st.wait { color: #ffcf8a; }
+  .acct .fr .st { font: 700 9px ui-monospace, monospace; letter-spacing: .14em; }
+  .acct .fr .st.on { color: #7ee2a0; }
+  .acct .fr .st.off { color: #7f97ab; }
+  .acct .fr .st.wait { color: #ffcf8a; }
   /* TWO COLUMNS IN LANDSCAPE: the squad on the left, the friends on the right. He plays at
      844x390 and a single stacked column put the friends list below the fold. */
-  #dust-account { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-  #dust-account .cols { display: flex; gap: 14px; align-items: stretch; flex: 1 1 auto; min-height: 0; }
-  #dust-account .col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
-  #dust-account .col.right { overflow-y: auto; overscroll-behavior: contain; }
-  #dust-account .slot { display: flex; gap: 10px; align-items: center; padding: 5px 8px; border-radius: 4px;
+  .acct { flex: 1 1 auto; min-height: 0; height: 100%; display: flex; flex-direction: column; gap: 6px; }
+  .acct .cols { display: flex; gap: 14px; align-items: stretch; flex: 1 1 auto; min-height: 0; }
+  .acct .col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; min-height: 0; }
+  .acct .col.left { flex: 0 0 45%; }
+  .acct .col.right { flex: 1 1 55%; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+  .acct .slot { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 5px 8px; border-radius: 4px;
     background: rgba(255,255,255,.03); border: 1px solid rgba(200,216,232,.10); }
-  #dust-account .slot.on { border-color: rgba(126,226,160,.35); background: rgba(126,226,160,.07); }
-  #dust-account .slot .n { font: 700 10px ui-monospace, monospace; color: #7f97ab; width: 16px; text-align: center; flex: 0 0 16px; }
-  #dust-account .slot .nm { flex: 1; min-width: 0; font: 700 12px ui-monospace, monospace; letter-spacing: .06em;
+  .acct .slot.on { border-color: rgba(126,226,160,.35); background: rgba(126,226,160,.07); }
+  .acct .slot .n { font: 700 10px ui-monospace, monospace; color: #7f97ab; width: 16px; text-align: center; flex: 0 0 16px; }
+  .acct .slot .nm { flex: 1; min-width: 0; font: 700 12px ui-monospace, monospace; letter-spacing: .06em;
     color: #eaf3fa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #dust-account .slot .nm.empty { color: #5d7186; }
-  #dust-account .slot .st { margin-left: auto; flex: 0 0 auto; padding-left: 8px; }
-  #dust-account .inv { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 4px;
+  .acct .slot .nm.empty { color: #5d7186; }
+  .acct .slot .st { flex: 0 0 auto; padding-left: 8px; text-align: right; }
+  .acct .inv { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 4px;
     background: rgba(255,138,61,.12); border: 1px solid rgba(255,138,61,.45); }
-  #dust-account .inv .nm { flex: 1; min-width: 0; font: 700 11px ui-monospace, monospace; color: #ffd7bb;
+  .acct .inv .nm { flex: 1; min-width: 0; font: 700 11px ui-monospace, monospace; color: #ffd7bb;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #dust-account .st.lob { color: #ffcf8a; }
-  #dust-account .st.mat { color: #8fc6ff; }
-  #dust-account .fr .st.bad { color: #ff9d86; }
-  #dust-account .btn { padding: 6px 12px; border-radius: 4px; font: 700 10px ui-monospace, monospace; letter-spacing: .14em;
+  .acct .st.lob { color: #ffcf8a; }
+  .acct .st.mat { color: #8fc6ff; }
+  .acct .fr .st.bad { color: #ff9d86; }
+  .acct .btn { padding: 6px 12px; border-radius: 4px; font: 700 10px ui-monospace, monospace; letter-spacing: .14em;
     border: 1px solid rgba(200,216,232,.2); background: rgba(255,255,255,.06); color: #e7eef7; cursor: pointer; }
-  #dust-account .btn.go { background: #ff8a3d; color: #16100b; border-color: #ff8a3d; }
-  #dust-account .row { display: flex; gap: 6px; align-items: center; }
-  #dust-account input { flex: 1; min-width: 0; background: rgba(255,255,255,.06); border: 1px solid rgba(200,216,232,.16);
+  .acct .btn.go { background: #ff8a3d; color: #16100b; border-color: #ff8a3d; }
+  .acct .row { display: flex; gap: 6px; align-items: center; }
+  .acct input { flex: 1; min-width: 0; background: rgba(255,255,255,.06); border: 1px solid rgba(200,216,232,.16);
     border-radius: 4px; color: #eaf3fa; padding: 7px 9px; font: 12px ui-monospace, monospace; }
-  #dust-account .note { font: 600 10px ui-monospace, monospace; letter-spacing: .10em; color: #9fb6c9; }
-  #dust-account .note.good { color: #7ee2a0; }
-  #dust-account .note.bad { color: #ff9d86; }
-  #dust-account .sect { font: 700 9px ui-monospace, monospace; letter-spacing: .2em; color: #7f97ab; margin-top: 2px; }
+  .acct .note { font: 600 10px ui-monospace, monospace; letter-spacing: .10em; color: #9fb6c9; }
+  .acct .note.good { color: #7ee2a0; }
+  .acct .note.bad { color: #ff9d86; }
+  .acct .sect { font: 700 9px ui-monospace, monospace; letter-spacing: .2em; color: #7f97ab; margin-top: 2px; }
 `;
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -98,6 +99,8 @@ export function initAccount(opts) {
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
+    // the stylesheet is written for .acct and this is the element it means
+    try { if (mount) mount.classList.add('acct'); } catch (e) { }
 
     let session = load();          // {token, me:{username,display,birthday,email}}
     let data = null;               // last /api/friends payload
@@ -186,6 +189,9 @@ export function initAccount(opts) {
     const stOf = (p) => p.state || (p.online ? 'online' : 'offline');
 
     const paintFriends = () => {
+        // A REPAINT IN THE MIDDLE OF A PRESS EATS THE CLICK: nothing is repainted for a moment after
+        // a press starts, so a plain click always lands on the button it started on.
+        if (performance.now() < holdPaint && mount.querySelector('.cols')) return;
         const me = session.me || {};
         const f = (data && data.friends) || [];
         const inc = (data && data.incoming) || [];
@@ -227,7 +233,7 @@ export function initAccount(opts) {
             <button class="out" id="ac-out">SIGN OUT</button>
           </div>
           <div class="cols">
-            <div class="col">
+            <div class="col left">
               <div class="sect">SQUAD</div>
               ${slotSelf()}
               ${slot(2, squad[0])}
@@ -237,11 +243,15 @@ export function initAccount(opts) {
             </div>
             <div class="col right">
               ${invites.length ? invites.map((v) => `<div class="inv">
-                  <span class="nm">${esc(v.display || v.username)} invited you</span>
+                  <span class="nm">${esc(v.display || v.username)} invited you to their lobby</span>
                   <button class="btn go" data-inv-accept="${esc(v.username)}">ACCEPT</button>
                   <button class="btn" data-inv-decline="${esc(v.username)}">DECLINE</button>
                 </div>`).join('') : ''}
-              ${inc.length ? inc.map((p) => row(p, 'incoming')).join('') : ''}
+              ${inc.length ? inc.map((p) => `<div class="fr req">
+                  <span class="nm">${esc(p.display || p.username)} wants to add you</span>
+                  <button class="btn go" data-accept="${esc(p.username)}">ACCEPT</button>
+                  <button class="btn" data-decline="${esc(p.username)}">DECLINE</button>
+                </div>`).join('') : ''}
               <div class="sect">FRIENDS${f.length ? '' : ' - none yet'}</div>
               ${f.length ? f.map((p) => row(p, 'friends')).join('') : '<div class="note">add someone by their username below</div>'}
               ${out.length ? out.map((p) => row(p, 'outgoing')).join('') : ''}
@@ -251,102 +261,119 @@ export function initAccount(opts) {
             </div>
           </div>`;
         const q = (id) => mount.querySelector('#' + id);
-        const msg = (t, k) => { lastMsg = { text: t, kind: k }; const n = q('ac-msg'); if (n) { n.textContent = t; n.className = 'note' + (k ? ' ' + k : ''); } };
-        const outBtn = q('ac-out');
-        if (outBtn) outBtn.onclick = async () => { try { await call('/api/auth/logout', {}); } catch (e) { } session = null; save(null); data = null; paint(); opts.onSignedOut && opts.onSignedOut(); };
-        const add = q('ac-add-btn');
-        if (add) add.onclick = async () => {
-            const u = q('ac-add').value.trim().toLowerCase();
-            if (!u) { msg('type their username', 'bad'); return; }
-            let r;
-            try { r = await call('/api/friends/request', { username: u }); }
-            catch (e) { msg('could not reach the server - try again', 'bad'); return; }
-            if (r.body && r.body.ok) {
-                const who = (r.body.with && (r.body.with.display || r.body.with.username)) || u;
-                msg(r.body.state === 'friends' ? who + ' is now your friend' : 'request sent to ' + who + ' - they appear below until they accept', 'good');
-                q('ac-add').value = '';
+    };
+
+    // ONE DELEGATED HANDLER ON THE MOUNT ITSELF. The panel repaints on every poll, and a button that
+    // is replaced between the press and the release never fires its own click - which is exactly why
+    // a plain click did nothing while a fast pointer sequence worked. The listener lives on the mount,
+    // so it survives every repaint, and repaints are held off for a moment after a press starts.
+    let holdPaint = 0;
+    const say = (t, k) => {
+        lastMsg = { text: t || '', kind: k || '' };
+        const n = mount.querySelector('#ac-msg');
+        if (n) { n.textContent = t || ''; n.className = 'note' + (k ? ' ' + k : ''); }
+    };
+    const act = async (e) => {
+        const el = (e.target && e.target.closest) ? e.target.closest(
+            '[data-accept],[data-decline],[data-invite],[data-inv-accept],[data-inv-decline],[data-join],#ac-out,#ac-add-btn') : null;
+        if (!el) return;
+        try { if (e.cancelable) e.preventDefault(); e.stopPropagation(); } catch (err) { }
+        const val = (k) => el.getAttribute(k);
+        try {
+            if (el.id === 'ac-out') {
+                try { await call('/api/auth/logout', {}); } catch (err) { }
+                session = null; save(null); data = null; paint(); opts.onSignedOut && opts.onSignedOut();
+                return;
+            }
+            if (el.id === 'ac-add-btn') {
+                const inp = mount.querySelector('#ac-add');
+                const u = ((inp && inp.value) || '').trim().toLowerCase();
+                if (!u) { say('type their username', 'bad'); return; }
+                let r;
+                try { r = await call('/api/friends/request', { username: u }); }
+                catch (err) { say('could not reach the server - try again', 'bad'); return; }
+                if (r.body && r.body.ok) {
+                    const who = (r.body.with && (r.body.with.display || r.body.with.username)) || u;
+                    say(r.body.state === 'friends' ? who + ' is now your friend' : 'request sent to ' + who + ' - they appear below until they accept', 'good');
+                    if (inp) inp.value = '';
+                } else say((r.body && r.body.error) || 'could not send that', 'bad');
                 await refresh();
-            } else msg((r.body && r.body.error) || 'could not send that', 'bad');
-        };
-        mount.querySelectorAll('[data-decline]').forEach((b) => {
-            b.onclick = async () => {
-                const u = b.getAttribute('data-decline');
-                await call('/api/friends/remove', { username: u });
-                msg('declined ' + u, '');
-                await refresh();
-            };
-        });
-        mount.querySelectorAll('[data-accept]').forEach((b) => {
-            b.onclick = async () => {
-                const u = b.getAttribute('data-accept');
+                return;
+            }
+            if (val('data-accept')) {
+                const u = val('data-accept');
                 const r = await call('/api/friends/accept', { username: u });
-                if (r.body && r.body.ok) msg(((r.body.with && r.body.with.display) || u) + ' is now your friend', 'good');
-                else msg((r.body && r.body.error) || 'could not accept', 'bad');
+                if (r.body && r.body.ok) say(((r.body.with && r.body.with.display) || u) + ' is now your friend', 'good');
+                else say((r.body && r.body.error) || 'could not accept', 'bad');
                 await refresh();
-            };
-        });
-        // INVITE: he opens a lobby, taps INVITE on a friend, and the friend gets a notice he has to
-        // answer. Nothing moves silently.
-        mount.querySelectorAll('[data-invite]').forEach((b) => {
-            b.onclick = async () => {
-                const u = b.getAttribute('data-invite');
-                // an invitation needs a lobby of his own, and it is opened right here, invisibly
-                msg('inviting ' + u + '…');
+                return;
+            }
+            if (val('data-decline')) {
+                const u = val('data-decline');
+                await call('/api/friends/remove', { username: u });
+                say('declined ' + u, '');
+                await refresh();
+                return;
+            }
+            if (val('data-invite')) {
+                const u = val('data-invite');
+                say('inviting ' + u + '…');
                 let code = null;
-                try { code = await ensureLobby(); } catch (e) { }
-                // ONE TRUTH: the lobby we just opened is the lobby named in the request, so the row
-                // cannot flip to IN LOBBY while the note underneath says "open a lobby first".
-                if (code) { lobby = code; try { await call('/api/heartbeat', { lobby: code, state: 'lobby' }); } catch (e) { } }
+                try { code = await ensureLobby(); } catch (err) { }
+                if (code) { lobby = code; try { await call('/api/heartbeat', { lobby: code, state: 'lobby' }); } catch (err) { } }
                 const r = await call('/api/invite', { username: u, lobby: code || lobby || null });
-                if (r.body && r.body.ok) msg('invited ' + ((r.body.invited && r.body.invited.display) || u) + ' - they will see it', 'good');
-                else msg((r.body && r.body.error) || 'could not invite them', 'bad');
+                if (r.body && r.body.ok) say('invited ' + ((r.body.invited && r.body.invited.display) || u) + ' - they will see it', 'good');
+                else say((r.body && r.body.error) || 'could not invite them', 'bad');
                 await refresh();
-            };
-        });
-        mount.querySelectorAll('[data-inv-accept]').forEach((b) => {
-            b.onclick = async () => {
-                const u = b.getAttribute('data-inv-accept');
+                return;
+            }
+            if (val('data-inv-accept')) {
+                const u = val('data-inv-accept');
                 const r = await call('/api/invite/accept', { username: u });
                 if (r.body && r.body.ok) {
                     const j = r.body.join || {};
                     notes[u] = 'CONNECTING';
                     lobby = j.lobby || lobby;
-                    msg('joining ' + (j.display || u) + '…', 'good');
+                    say('joining ' + (j.display || u) + '…', 'good');
                     paintFriends();
-                    try { onJoinLobby(j.lobby, u); } catch (e) { }
-                } else msg((r.body && r.body.error) || 'that invitation is gone', 'bad');
+                    try { onJoinLobby(j.lobby, u); } catch (err) { }
+                    setTimeout(() => { try { refresh(); } catch (err) { } }, 1200);
+                } else say((r.body && r.body.error) || 'that invitation is gone', 'bad');
                 await refresh();
-            };
-        });
-        mount.querySelectorAll('[data-inv-decline]').forEach((b) => {
-            b.onclick = async () => {
-                const u = b.getAttribute('data-inv-decline');
+                return;
+            }
+            if (val('data-inv-decline')) {
+                const u = val('data-inv-decline');
                 await call('/api/invite/decline', { username: u });
-                msg('declined ' + u, '');
+                say('declined ' + u, '');
                 await refresh();
-            };
-        });
-        mount.querySelectorAll('[data-join]').forEach((b) => {
-            b.onclick = async () => {
-                const u = b.getAttribute('data-join');
+                return;
+            }
+            if (val('data-join')) {
+                const u = val('data-join');
                 const r = await call('/api/lobby/join', { username: u });
                 if (r.body && r.body.ok) {
                     const j = r.body.join || {};
                     notes[u] = 'CONNECTING';
                     lobby = j.lobby || lobby;
                     paintFriends();
-                    msg('joining ' + (j.display || u) + '…', 'good');
-                    try { onJoinLobby(j.lobby, u); } catch (e) { }
-                    // RE-READ AT ONCE: the host's slot 2 fills from the server, not from the peer link
-                    setTimeout(() => { try { refresh(); } catch (e) { } }, 1200);
+                    say('joining ' + (j.display || u) + '…', 'good');
+                    try { onJoinLobby(j.lobby, u); } catch (err) { }
+                    setTimeout(() => { try { refresh(); } catch (err) { } }, 1200);
                 } else {
                     notes[u] = 'COULD NOT CONNECT';
-                    msg((r.body && r.body.error) || 'could not join them', 'bad');
+                    say((r.body && r.body.error) || 'could not join them', 'bad');
                     paintFriends();
                 }
-            };
-        });
+                await refresh();
+                return;
+            }
+        } catch (err) { say('something went wrong - try again', 'bad'); }
     };
+    mount.addEventListener('click', act);
+    mount.addEventListener('touchend', act, { passive: false });
+    mount.addEventListener('pointerdown', () => { holdPaint = performance.now() + 700; }, true);
+    mount.addEventListener('touchstart', () => { holdPaint = performance.now() + 700; }, { passive: true, capture: true });
 
     let lastMsg = { text: '', kind: '' };
     let squadSize = 0;

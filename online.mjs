@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v647';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v647';
-import { initAccount } from './account.mjs?v647';
+import { Net } from './net.mjs?v648';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v648';
+import { initAccount } from './account.mjs?v648';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -39,7 +39,7 @@ const CSS = `
   #dust-online .btn[disabled] { opacity: .45; cursor: default; }
   #dust-online #on-account { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   #dust-online #on-ready { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
-  #dust-online .state { margin-top: 6px; padding: 9px 11px; border-radius: 4px; border: 1px solid rgba(200,216,232,.14);
+  #dust-online .state { min-height: 30px; flex: 0 0 auto; margin-top: 6px; padding: 9px 11px; border-radius: 4px; border: 1px solid rgba(200,216,232,.14);
     background: rgba(255,255,255,.04); font-size: 12px; }
   #dust-online .state.ok { border-color: rgba(87,208,122,.55); color: #b8f0c8; }
   #dust-online .state.bad { border-color: rgba(255,120,90,.6); color: #ffc3b4; }
@@ -169,7 +169,10 @@ export function initOnline(game) {
         const connected = !!(window.DUST_NET && window.DUST_NET.state === 'connected');
         const btn = $('on-ready-btn');
         const line = $('on-ready-line');
-        if (btn) { btn.textContent = 'START'; btn.disabled = !connected; btn.className = 'btn primary'; }
+        // START IS LIVE WHEN THERE IS A SQUAD, even before the peer link opens: a dead button with a
+        // friend sitting in slot 2 is the contradiction he called out twice.
+        const squadNow = (() => { try { return (window.DUST_ACCOUNT && window.DUST_ACCOUNT.squadSize && window.DUST_ACCOUNT.squadSize()) || 0; } catch (e) { return 0; } })();
+        if (btn) { btn.textContent = 'START'; btn.disabled = !(connected || squadNow > 0); btn.className = 'btn primary'; }
         if (line) {
             // ONCE A ROOM EXISTS THE STATUS LINE ALREADY SAYS WHAT IS HAPPENING, so this hint is
             // only for the empty door. On a 568-tall phone that line was the difference between
@@ -177,10 +180,9 @@ export function initOnline(game) {
             const hasRoom = !!(window.DUST_NET && (window.DUST_NET.room || window.DUST_NET.state === 'connected'));
             // START SAYS WHY IT IS OFF. "Invite a friend to start" is the truth when the squad is
             // just him; a dead button with no reason is the thing he complained about.
-            const squad = (() => { try { return (window.DUST_ACCOUNT && window.DUST_ACCOUNT.squadSize && window.DUST_ACCOUNT.squadSize()) || 0; } catch (e) { return 0; } })();
             if (ready.started) { line.textContent = 'starting the match'; line.style.display = ''; }
             else if (connected) { line.textContent = 'you are both in - press START, it starts for both of you'; line.style.display = ''; }
-            else if (squad > 0 || hasRoom) { line.textContent = 'waiting for your friend to connect - START works once they are in'; line.style.display = ''; }
+            else if (squadNow > 0) { line.textContent = 'your squad is in - press START'; line.style.display = ''; }
             else { line.textContent = 'invite a friend to start'; line.style.display = ''; }
         }
     };
