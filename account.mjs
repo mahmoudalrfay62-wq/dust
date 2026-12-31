@@ -218,6 +218,13 @@ export function initAccount(opts) {
         seen.add(meRow.username);
         for (const p of (found || [])) { if (!seen.has(p.username)) { rows.push({ p: p, hit: true }); seen.add(p.username); } }
         for (const p of list) { if (!seen.has(p.username)) rows.push({ p: p, hit: false }); }
+        // HIS SAVED FRIENDS STAY IN THE LIST WHEN THEY ARE OFFLINE. The list is "who is on the server",
+        // but a friend he added must not vanish and leave him searching for the same person again -
+        // that is exactly what he asked the friends section for. Offline friends sit at the bottom,
+        // marked FRIEND so he can tell a saved friend from a stranger.
+        for (const p of ((data && data.friends) || [])) {
+            if (!seen.has(p.username)) { rows.push({ p: Object.assign({}, p, { state: 'offline', friend: true }), hit: false }); seen.add(p.username); }
+        }
         // the squad is still what gates START; it just has no panel of its own any more
         squadSize = list.filter((p) => p.friend && p.lobby && String(p.lobby) === String(myLobby)).length;
         const row = (p, hit) => {
