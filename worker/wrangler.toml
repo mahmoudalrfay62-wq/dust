@@ -1,0 +1,10 @@
+# DUST accounts worker. Deployed from this file by the Workers Build connected to this repo.
+# Nothing secret is in here: the D1 id is a database identifier, not a credential.
+name = "dust-api"
+main = "dust-api.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dust-accounts"
+database_id = "5c19713c-88fa-4db6-8ca5-7fce430f231d"
