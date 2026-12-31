@@ -112,7 +112,7 @@ export class Rooms {
                 this.peer.on('connection', (c) => this._attach(c));
                 this.peer.on('call', (c) => this._answerCall(c));
                 this._peerBorn = Date.now();
-                this.peer.on('open', () => { plog('open', { try: attempt }); try { this._placeCall(); } catch (e) { } });
+                this.peer.on('open', () => { plog('open', { try: attempt }); try { this._placeCall(); } catch (e) { } try { this._reregister(); } catch (e) { } });
                 this.peer.on('disconnected', () => { plog('disconnected', { try: attempt }); this._wantRebuild = true; });
                 this.peer.on('close', () => { if (this._selfDestroy) return; plog('close', { try: attempt }); this._wantRebuild = true; });
                 this.peer.on('error', (e) => {
@@ -192,7 +192,7 @@ export class Rooms {
         // advertising it as joinable - so his friend tapped a room that could not answer. `reconnect()`
         // alone did not bring it back; this destroys the dead peer and registers the SAME six digits
         // again, and if that keeps failing the room goes down honestly instead of lying in the list.
-        this.peer.on('open', () => { this._placeCall(); });
+        this.peer.on('open', () => { this._placeCall(); this._reregister(); });
         this.peer.on('disconnected', () => { plog('disconnected', { host: true }); this._wantRebuild = true; });
         this.peer.on('close', () => { if (this._selfDestroy) return; plog('close', { host: true }); this._wantRebuild = true; });
         this.peer.on('open', () => plog('open', { host: true }));
@@ -277,6 +277,7 @@ export class Rooms {
             try { p.reconnect(); } catch (e) { plog('reconnect-threw', { why: String((e && e.message) || e) }); }
             this._peerBorn = now;             // give it the grace period to come back
             this._nextTry = now + 4000;
+            try { this._reregister(); } catch (e) { }
             this._set('ok', 'room ' + this.room + ' is open - send those six digits to your friend');
             return;
         }
@@ -345,6 +346,15 @@ export class Rooms {
 
     // THE CALL IS PLACED HERE AND NOWHERE ELSE, so it can be placed again after anything that
     // drops it. A mic that looks live while the call is gone is worse than no mic at all.
+    // THE ROW MUST COME BACK WITH THE PEER. The beat stops while the peer is down (that is the
+    // honesty rule), so after a reconnect the room is alive but invisible until something
+    // registers it again - the rebuild path did, `reconnect-same` did not. That is why two doors
+    // sat holding rooms and the registry showed zero.
+    _reregister() {
+        if (this.role !== 'host' || !this.room) return;
+        try { registerRoom(this.room, this.peerName, 1, this._presTag || undefined); } catch (e) { }
+    }
+
     _placeCall() {
         if (!this.micOn || !this._localStream) return false;
         if (this._call && this._call.open) return true;

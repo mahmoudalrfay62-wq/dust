@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v554';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v554';
+import { Net } from './net.mjs?v556';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v556';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -575,6 +575,7 @@ export function initOnline(game) {
             useTransport(rooms);
             rooms._name = name;
             await rooms.hostRoom(digits, name);
+            rooms._presTag = 'DUSTP·';          // so a reconnect re-registers under the same tag
             registerRoom(digits, name, 1, 'DUSTP·');
             showCreated(true); showJoining(false); showOld(false);
             // DO NOT PAINT OVER A CONNECTION THAT ALREADY LANDED. This message is written after an
