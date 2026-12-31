@@ -8,7 +8,7 @@
 // Everything here is inert until someone calls spawn(): the module holds no state
 // of its own and imports nothing from core.mjs.
 
-import { Ragdoll } from './ragdoll-physics.mjs?v673';
+import { Ragdoll } from './ragdoll-physics.mjs?v674';
 
 const BONE = {
     hips: /Bip01_Pelvis_00$/,
