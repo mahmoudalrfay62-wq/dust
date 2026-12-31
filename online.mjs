@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v644';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v644';
-import { initAccount } from './account.mjs?v644';
+import { Net } from './net.mjs?v645';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v645';
+import { initAccount } from './account.mjs?v645';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -171,16 +171,20 @@ export function initOnline(game) {
             // only for the empty door. On a 568-tall phone that line was the difference between
             // START being on screen and being over the edge.
             const hasRoom = !!(window.DUST_NET && (window.DUST_NET.room || window.DUST_NET.state === 'connected'));
+            // START SAYS WHY IT IS OFF. "Invite a friend to start" is the truth when the squad is
+            // just him; a dead button with no reason is the thing he complained about.
+            const squad = (() => { try { return (window.DUST_ACCOUNT && window.DUST_ACCOUNT.squadSize && window.DUST_ACCOUNT.squadSize()) || 0; } catch (e) { return 0; } })();
             if (ready.started) { line.textContent = 'starting the match'; line.style.display = ''; }
             else if (connected) { line.textContent = 'you are both in - press START, it starts for both of you'; line.style.display = ''; }
-            // HE HAS A ROOM AND NOBODY IN IT: say that, do not instruct him to make one.
-            else if (hasRoom) { line.textContent = 'waiting for your friend - START works once they are in'; line.style.display = ''; }
-            else { line.textContent = 'waiting for your friend - START works once they are in'; line.style.display = ''; }
+            else if (squad > 0 || hasRoom) { line.textContent = 'waiting for your friend to connect - START works once they are in'; line.style.display = ''; }
+            else { line.textContent = 'invite a friend to start'; line.style.display = ''; }
         }
     };
     const startBoth = () => {
         if (window.__dustStarting) return;
         window.__dustStarting = true;
+        // his friends see IN MATCH beside his name from this moment
+        try { if (account) account.setPlaying(true); } catch (e) { }
         setState('starting the match', 'ok');
         setTimeout(() => {
             try { const b = document.getElementById('on-close-top'); if (b) b.click(); } catch (e) { }
@@ -420,7 +424,7 @@ export function initOnline(game) {
     }, 4000);
     const close = () => {
         panelOpen = false; el.style.display = 'none';
-        try { if (account) account.close(); } catch (e) { }
+        try { if (account) { account.setPlaying(false); account.close(); } } catch (e) { }
         try { if (rooms.role === 'host' && rooms.state !== 'connected') dropRoom(rooms.room); } catch (e) { } if (game) game._menuOpen = false; if (game && game.setPaused) { try { game.setPaused(false); } catch (e) { } } };
     tap($('on-close'), close);
     // the one in the head, which is the only one reachable without scrolling on a phone

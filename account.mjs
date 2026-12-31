@@ -29,6 +29,23 @@ const CSS = `
   #dust-account .fr .st.on { color: #7ee2a0; }
   #dust-account .fr .st.off { color: #7f97ab; }
   #dust-account .fr .st.wait { color: #ffcf8a; }
+  /* TWO COLUMNS IN LANDSCAPE: the squad on the left, the friends on the right. He plays at
+     844x390 and a single stacked column put the friends list below the fold. */
+  #dust-account .cols { display: flex; gap: 12px; align-items: flex-start; }
+  #dust-account .col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+  #dust-account .slot { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 4px;
+    background: rgba(255,255,255,.03); border: 1px solid rgba(200,216,232,.10); }
+  #dust-account .slot.on { border-color: rgba(126,226,160,.35); background: rgba(126,226,160,.07); }
+  #dust-account .slot .n { font: 700 10px ui-monospace, monospace; color: #7f97ab; width: 10px; }
+  #dust-account .slot .nm { flex: 1; min-width: 0; font: 700 12px ui-monospace, monospace; letter-spacing: .06em;
+    color: #eaf3fa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dust-account .slot .nm.empty { color: #5d7186; }
+  #dust-account .inv { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 4px;
+    background: rgba(255,138,61,.12); border: 1px solid rgba(255,138,61,.45); }
+  #dust-account .inv .nm { flex: 1; min-width: 0; font: 700 11px ui-monospace, monospace; color: #ffd7bb;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #dust-account .st.lob { color: #ffcf8a; }
+  #dust-account .st.mat { color: #8fc6ff; }
   #dust-account .fr .st.bad { color: #ff9d86; }
   #dust-account .btn { padding: 6px 12px; border-radius: 4px; font: 700 10px ui-monospace, monospace; letter-spacing: .14em;
     border: 1px solid rgba(200,216,232,.2); background: rgba(255,255,255,.06); color: #e7eef7; cursor: pointer; }
@@ -159,24 +176,74 @@ export function initAccount(opts) {
           </div>`;
     };
 
+    // FOUR WORDS ON A ROW, ONE BUTTON BESIDE THEM. This is the PUBG shape he asked for twice:
+    // ONLINE (sitting in the menu), IN LOBBY (has a lobby open), IN MATCH (playing), OFFLINE.
+    const WORD = { online: 'ONLINE', lobby: 'IN LOBBY', match: 'IN MATCH', offline: 'OFFLINE' };
+    const stOf = (p) => p.state || (p.online ? 'online' : 'offline');
+
     const paintFriends = () => {
         const me = session.me || {};
         const f = (data && data.friends) || [];
         const inc = (data && data.incoming) || [];
         const out = (data && data.outgoing) || [];
+        const invites = (data && data.invites) || [];
+        const myLobby = (data && data.myLobby) || lobby || null;
+        // THE SQUAD IS EVERYONE SHARING MY LOBBY, read from the same list the friends panel uses, so
+        // the two can never disagree about who is in it.
+        const squad = myLobby ? f.filter((p) => p.lobby && String(p.lobby) === String(myLobby)) : [];
+        squadSize = squad.length;
+        const mine = lobby ? 'lobby' : 'online';
+        const slot = (n, p) => p
+            ? `<div class="slot on"><span class="n">${n}</span><span class="nm">${esc(p.display || p.username)}</span><span class="st ${stOf(p) === 'match' ? 'mat' : 'on'}">${WORD[stOf(p)] || 'ONLINE'}</span></div>`
+            : `<div class="slot"><span class="n">${n}</span><span class="nm empty">${n === 1 ? 'YOU' : 'EMPTY'}</span></div>`;
+        const row = (p, kind) => {
+            const st = stOf(p);
+            const note = notes[p.username];
+            const act = kind === 'incoming'
+                ? `<button class="btn go" data-accept="${esc(p.username)}">ACCEPT</button>`
+                : kind === 'outgoing'
+                    ? '<span class="st wait">WAITING</span>'
+                    : (st === 'lobby'
+                        ? `<button class="btn go" data-join="${esc(p.username)}">JOIN</button>`
+                        : (st === 'online' || st === 'match'
+                            ? `<button class="btn" data-invite="${esc(p.username)}">INVITE</button>`
+                            : ''));
+            return `<div class="fr">
+                <span class="nm">${esc(p.display || p.username)}</span>
+                <span class="st ${st === 'offline' ? 'off' : st === 'match' ? 'mat' : st === 'lobby' ? 'lob' : 'on'}">${note ? esc(note) : (WORD[st] || 'OFFLINE')}</span>
+                ${act}
+              </div>`;
+        };
         mount.innerHTML = `
           <div class="acct-head">
             <span class="who">${esc(me.display || me.username || 'YOU')}</span>
             <span class="tag">@${esc(me.username || '')}</span>
+            <span class="st ${mine}">${WORD[mine]}</span>
             <button class="out" id="ac-out">SIGN OUT</button>
           </div>
-          ${inc.length ? '<div class="sect">FRIEND REQUESTS</div>' + inc.map((p) => row(p, 'incoming')).join('') : ''}
-          <div class="sect">FRIENDS${f.length ? '' : ' - none yet'}</div>
-          ${f.length ? f.map((p) => row(p, 'friends')).join('') : '<div class="note">add someone by their username below</div>'}
-          ${out.length ? '<div class="sect">WAITING FOR THEM TO ACCEPT</div>' + out.map((p) => row(p, 'outgoing')).join('') : ''}
-          <div class="row"><input id="ac-add" placeholder="add a friend by username" autocapitalize="off">
-            <button class="btn go" id="ac-add-btn">ADD</button></div>
-          <div class="note" id="ac-msg">${esc(lastMsg.text || '')}</div>`;
+          <div class="cols">
+            <div class="col">
+              <div class="sect">SQUAD</div>
+              ${slot(1, { display: (me.display || me.username || 'YOU') + ' (you)' })}
+              ${slot(2, squad[0])}
+              ${slot(3, squad[1])}
+              ${slot(4, squad[2])}
+            </div>
+            <div class="col">
+              ${invites.length ? invites.map((v) => `<div class="inv">
+                  <span class="nm">${esc(v.display || v.username)} invited you</span>
+                  <button class="btn go" data-inv-accept="${esc(v.username)}">ACCEPT</button>
+                  <button class="btn" data-inv-decline="${esc(v.username)}">DECLINE</button>
+                </div>`).join('') : ''}
+              ${inc.length ? inc.map((p) => row(p, 'incoming')).join('') : ''}
+              <div class="sect">FRIENDS${f.length ? '' : ' - none yet'}</div>
+              ${f.length ? f.map((p) => row(p, 'friends')).join('') : '<div class="note">add someone by their username below</div>'}
+              ${out.length ? out.map((p) => row(p, 'outgoing')).join('') : ''}
+              <div class="row"><input id="ac-add" placeholder="add a friend by username" autocapitalize="off">
+                <button class="btn go" id="ac-add-btn">ADD</button></div>
+              <div class="note" id="ac-msg">${esc(lastMsg.text || '')}</div>
+            </div>
+          </div>`;
         const q = (id) => mount.querySelector('#' + id);
         const msg = (t, k) => { lastMsg = { text: t, kind: k }; const n = q('ac-msg'); if (n) { n.textContent = t; n.className = 'note' + (k ? ' ' + k : ''); } };
         const outBtn = q('ac-out');
@@ -185,7 +252,9 @@ export function initAccount(opts) {
         if (add) add.onclick = async () => {
             const u = q('ac-add').value.trim().toLowerCase();
             if (!u) { msg('type their username', 'bad'); return; }
-            const r = await call('/api/friends/request', { username: u });
+            let r;
+            try { r = await call('/api/friends/request', { username: u }); }
+            catch (e) { msg('could not reach the server - try again', 'bad'); return; }
             if (r.body && r.body.ok) {
                 const who = (r.body.with && (r.body.with.display || r.body.with.username)) || u;
                 msg(r.body.state === 'friends' ? who + ' is now your friend' : 'request sent to ' + who + ' - they appear below until they accept', 'good');
@@ -199,6 +268,40 @@ export function initAccount(opts) {
                 const r = await call('/api/friends/accept', { username: u });
                 if (r.body && r.body.ok) msg(((r.body.with && r.body.with.display) || u) + ' is now your friend', 'good');
                 else msg((r.body && r.body.error) || 'could not accept', 'bad');
+                await refresh();
+            };
+        });
+        // INVITE: he opens a lobby, taps INVITE on a friend, and the friend gets a notice he has to
+        // answer. Nothing moves silently.
+        mount.querySelectorAll('[data-invite]').forEach((b) => {
+            b.onclick = async () => {
+                const u = b.getAttribute('data-invite');
+                const r = await call('/api/invite', { username: u });
+                if (r.body && r.body.ok) msg('invited ' + ((r.body.invited && r.body.invited.display) || u) + ' - they will see it', 'good');
+                else msg((r.body && r.body.error) || 'could not invite them', 'bad');
+                await refresh();
+            };
+        });
+        mount.querySelectorAll('[data-inv-accept]').forEach((b) => {
+            b.onclick = async () => {
+                const u = b.getAttribute('data-inv-accept');
+                const r = await call('/api/invite/accept', { username: u });
+                if (r.body && r.body.ok) {
+                    const j = r.body.join || {};
+                    notes[u] = 'CONNECTING';
+                    lobby = j.lobby || lobby;
+                    msg('joining ' + (j.display || u) + '…', 'good');
+                    paintFriends();
+                    try { onJoinLobby(j.lobby, u); } catch (e) { }
+                } else msg((r.body && r.body.error) || 'that invitation is gone', 'bad');
+                await refresh();
+            };
+        });
+        mount.querySelectorAll('[data-inv-decline]').forEach((b) => {
+            b.onclick = async () => {
+                const u = b.getAttribute('data-inv-decline');
+                await call('/api/invite/decline', { username: u });
+                msg('declined ' + u, '');
                 await refresh();
             };
         });
@@ -222,6 +325,8 @@ export function initAccount(opts) {
     };
 
     let lastMsg = { text: '', kind: '' };
+    let squadSize = 0;
+    let playing = false;
 
     // ------------------------------------------------------------------ server calls
     const refresh = async () => {
@@ -254,7 +359,7 @@ export function initAccount(opts) {
 
     const heartbeat = async () => {
         if (!session) return;
-        try { await call('/api/heartbeat', { lobby: lobby || null }); } catch (e) { }
+        try { await call('/api/heartbeat', { lobby: lobby || null, state: playing ? 'match' : (lobby ? 'lobby' : 'menu') }); } catch (e) { }
     };
 
     let pollT = 0, beatT = 0;
@@ -288,6 +393,10 @@ export function initAccount(opts) {
         me() { return session ? session.me : null; },
         // online.mjs tells us the room this player is in, so friends can join them
         setLobby(code) { lobby = code || null; if (session) heartbeat(); },
+        // how many friends share his lobby - the START button is gated on this
+        squadSize() { return squadSize; },
+        // playing puts IN MATCH beside his name for his friends
+        setPlaying(v) { playing = !!v; if (session) heartbeat(); },
         refresh,
         signedIn() { return !!session; }
     };
