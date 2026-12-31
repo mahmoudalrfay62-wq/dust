@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v651';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v651';
-import { initAccount } from './account.mjs?v651';
+import { Net } from './net.mjs?v652';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v652';
+import { initAccount } from './account.mjs?v652';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -174,6 +174,11 @@ export function initOnline(game) {
     // what he asked for. Before this the strip only appeared once connected, so on his phone he
     // saw no start button at all.
     const paintReady = () => {
+        // NOBODY STARTS A MATCH WITHOUT SIGNING IN: the START row is only there once he is signed in,
+        // so the sign-in form owns the whole panel until then.
+        const signed = (() => { try { return !!(window.DUST_ACCOUNT && window.DUST_ACCOUNT.signedIn && window.DUST_ACCOUNT.signedIn()); } catch (e) { return false; } })();
+        const rb = $('on-ready');
+        if (rb) rb.style.display = signed ? '' : 'none';
         const connected = !!(window.DUST_NET && window.DUST_NET.state === 'connected');
         const btn = $('on-ready-btn');
         const line = $('on-ready-line');

@@ -32,6 +32,7 @@ const CSS = `
   /* TWO COLUMNS IN LANDSCAPE: the squad on the left, the friends on the right. He plays at
      844x390 and a single stacked column put the friends list below the fold. */
   .acct { flex: 1 1 auto; min-height: 0; height: 100%; display: flex; flex-direction: column; gap: 6px; }
+  .acct .authwrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
   .acct .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px; }
   .acct .row.search { margin: 0; }
   .acct .fr.hit { border-color: rgba(255,138,61,.55); background: rgba(255,138,61,.10); }
@@ -141,7 +142,8 @@ export function initAccount(opts) {
           <div class="row"><input id="ac-birth" type="date" placeholder="birthday"></div>
           <div class="row"><button class="btn go" id="ac-register">CREATE ACCOUNT</button><button class="btn" id="ac-login">I HAVE ONE</button></div>
           <div class="note" id="ac-note">one account per player - your name, birthday and email, nothing else</div>`;
-        mount.innerHTML = html;
+        // the form is taller than a 390-tall panel, so it scrolls inside itself
+        mount.innerHTML = '<div class="authwrap">' + html + '</div>';
         bindAuth();
     };
 
