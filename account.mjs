@@ -324,6 +324,136 @@ export function initAccount(opts) {
         cue.style.display = more ? '' : 'none';
     };
 
+    // ONE DELEGATED HANDLER ON THE MOUNT. The list repaints on its poll, so a button replaced
+    // between the press and the release would never fire its own click; this listener lives on the
+    // container, a press starts the action immediately, and repaints are held off after a press.
+    let holdPaint = 0;
+    let lastSig = '';
+    let invitedTo = null;
+    let lastAct = { key: '', at: 0 };
+    const say = (t, k) => {
+        lastMsg = { text: t || '', kind: k || '' };
+        const n = mount.querySelector('#ac-msg');
+        if (n) { n.textContent = t || ''; n.className = 'note' + (k ? ' ' + k : ''); }
+        else paintFriends();
+    };
+    const act = async (e) => {
+        const el = (e.target && e.target.closest) ? e.target.closest(
+            '[data-accept],[data-decline],[data-invite],[data-inv-accept],[data-inv-decline],[data-join],[data-adduser],#ac-out,#ac-search') : null;
+        if (!el) return;
+        const key = (el.id || '') + '|' + (el.getAttribute('data-accept') || el.getAttribute('data-decline') ||
+            el.getAttribute('data-invite') || el.getAttribute('data-inv-accept') || el.getAttribute('data-inv-decline') ||
+            el.getAttribute('data-join') || el.getAttribute('data-adduser') || '');
+        if (lastAct.key === key && performance.now() - lastAct.at < 800) return;
+        lastAct = { key: key, at: performance.now() };
+        try { if (e.cancelable) e.preventDefault(); e.stopPropagation(); } catch (err) { }
+        const val = (k) => el.getAttribute(k);
+        try {
+            if (el.id === 'ac-out') {
+                try { await call('/api/auth/logout', {}); } catch (err) { }
+                session = null; save(null); data = null; players = []; found = []; lastSig = ''; paint();
+                opts.onSignedOut && opts.onSignedOut();
+                return;
+            }
+            if (el.id === 'ac-search') {
+                const inp = mount.querySelector('#ac-q');
+                lastQuery = ((inp && inp.value) || '').trim();
+                if (!lastQuery) { found = []; say(''); lastSig = ''; paintFriends(); return; }
+                const r = await call('/api/search?q=' + encodeURIComponent(lastQuery), null, 'GET');
+                found = (r.body && r.body.found) || [];
+                say(found.length ? '' : 'no player called ' + lastQuery, found.length ? '' : 'bad');
+                lastSig = '';
+                paintFriends();
+                return;
+            }
+            if (val('data-adduser')) {
+                const u = val('data-adduser');
+                const r = await call('/api/friends/request', { username: u });
+                if (r.body && r.body.ok) say(r.body.state === 'friends' ? 'you are friends now' : 'request sent to ' + u + ' - they appear in the list until they accept', 'good');
+                else say((r.body && r.body.error) || 'could not send that', 'bad');
+                lastSig = ''; await refresh(); paintFriends();
+                return;
+            }
+            if (val('data-accept')) {
+                const u = val('data-accept');
+                const r = await call('/api/friends/accept', { username: u });
+                if (r.body && r.body.ok) say(((r.body.with && r.body.with.display) || u) + ' is now your friend', 'good');
+                else say((r.body && r.body.error) || 'could not accept', 'bad');
+                lastSig = ''; await refresh(); paintFriends();
+                return;
+            }
+            if (val('data-decline')) {
+                const u = val('data-decline');
+                await call('/api/friends/remove', { username: u });
+                say('declined ' + u, '');
+                lastSig = ''; await refresh(); paintFriends();
+                return;
+            }
+            if (val('data-invite')) {
+                const u = val('data-invite');
+                say('inviting ' + u + '…');
+                // THE INVITATION GOES OUT ON THE TAP. It used to wait for the peer transport to open a
+                // lobby first, and in a browser that cannot gather ICE candidates that wait never
+                // finished - so the button looked dead. The server allocates the lobby.
+                const r = await call('/api/invite', { username: u, lobby: lobby || null });
+                if (r.body && r.body.ok) {
+                    if (r.body.lobby) { lobby = r.body.lobby; try { if (account) account.setLobby(lobby); } catch (err) { } }
+                    invitedTo = { u: u, display: (r.body.invited && r.body.invited.display) || u };
+                    say('invited ' + invitedTo.display + ' - they will see it', 'good');
+                    setTimeout(() => { try { ensureLobby(); } catch (err) { } }, 30);
+                } else say((r.body && r.body.error) || 'could not invite them', 'bad');
+                lastSig = ''; await refresh(); paintFriends();
+                return;
+            }
+            if (val('data-inv-accept')) {
+                const u = val('data-inv-accept');
+                const r = await call('/api/invite/accept', { username: u });
+                if (r.body && r.body.ok) {
+                    const j = r.body.join || {};
+                    notes[u] = 'CONNECTING';
+                    lobby = j.lobby || lobby;
+                    say('joining ' + (j.display || u) + '…', 'good');
+                    lastSig = ''; paintFriends();
+                    try { onJoinLobby(j.lobby, u); } catch (err) { }
+                    setTimeout(() => { try { refresh(); } catch (err) { } }, 1200);
+                } else say((r.body && r.body.error) || 'that invitation is gone', 'bad');
+                lastSig = ''; await refresh(); paintFriends();
+                return;
+            }
+            if (val('data-inv-decline')) {
+                const u = val('data-inv-decline');
+                await call('/api/invite/decline', { username: u });
+                say('declined ' + u, '');
+                lastSig = ''; await refresh(); paintFriends();
+                return;
+            }
+            if (val('data-join')) {
+                const u = val('data-join');
+                const r = await call('/api/lobby/join', { username: u });
+                if (r.body && r.body.ok) {
+                    const j = r.body.join || {};
+                    notes[u] = 'CONNECTING';
+                    lobby = j.lobby || lobby;
+                    lastSig = ''; paintFriends();
+                    say('joining ' + (j.display || u) + '…', 'good');
+                    try { onJoinLobby(j.lobby, u); } catch (err) { }
+                    setTimeout(() => { try { refresh(); } catch (err) { } }, 1200);
+                } else {
+                    notes[u] = 'COULD NOT CONNECT';
+                    say((r.body && r.body.error) || 'could not join them', 'bad');
+                    lastSig = ''; paintFriends();
+                }
+                await refresh();
+                return;
+            }
+        } catch (err) { say('something went wrong - try again', 'bad'); }
+    };
+    mount.addEventListener('pointerdown', act, true);
+    mount.addEventListener('click', act);
+    mount.addEventListener('touchend', act, { passive: false });
+    mount.addEventListener('pointerdown', () => { holdPaint = performance.now() + 700; }, true);
+    mount.addEventListener('touchstart', () => { holdPaint = performance.now() + 700; }, { passive: true, capture: true });
+
     let lastMsg = { text: '', kind: '' };
     let players = [];        // everyone on the server right now
     let found = [];          // the last search
