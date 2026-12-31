@@ -70,7 +70,8 @@ const pub = (u, now) => {
     const on = !!(u.seen && now - u.seen < ONLINE_MS);
     // FOUR WORDS, NEVER A GUESS: offline, online (sitting in the menu), lobby (has a lobby open),
     // match (playing). One word on his friend's row is the whole point.
-    const state = !on ? 'offline' : (u.state === 'match' ? 'match' : ((u.lobby && u.lobby !== '') ? 'lobby' : 'online'));
+    const raw = u.pstate !== undefined ? u.pstate : u.state;
+    const state = !on ? 'offline' : (raw === 'match' ? 'match' : ((u.lobby && u.lobby !== '') ? 'lobby' : 'online'));
     return {
         username: u.username,
         display: u.display,
@@ -179,7 +180,7 @@ export default {
                 const me = await auth(env, request);
                 if (!me) return json({ ok: false, error: 'not signed in' }, 401);
                 const rows = await env.DB.prepare(
-                    'SELECT f.state, f.a, f.b, u.username, u.display, u.seen, u.lobby ' +
+                    'SELECT f.state, f.a, f.b, u.username, u.display, u.seen, u.lobby, u.state AS pstate ' +
                     'FROM friends f JOIN users u ON u.id = CASE WHEN f.a = ? THEN f.b ELSE f.a END ' +
                     'WHERE f.a = ? OR f.b = ?'
                 ).bind(me.id, me.id, me.id).all();
