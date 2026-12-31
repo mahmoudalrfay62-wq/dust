@@ -1,1 +1,1 @@
-export const BUILD = 605;
+export const BUILD = 606;
