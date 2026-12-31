@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v661';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v661';
-import { initAccount } from './account.mjs?v661';
+import { Net } from './net.mjs?v662';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v662';
+import { initAccount } from './account.mjs?v662';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -23,7 +23,7 @@ const CSS = `
      A hard max-height on the scrolling body means it scrolls inside the viewport whatever the
      parent's transform is doing. */
   #dust-online .body { max-width: none; width: 100%; flex: 1 1 auto; min-height: 0; overflow: hidden;
-    max-height: calc(100vh - 92px); padding-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
+    max-height: calc(100vh - 92px); padding-bottom: 6px; display: flex; flex-direction: column; gap: 4px; }
   #dust-online .head .sub { font-size: 9px; letter-spacing: .18em; color: #7f97ab; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #dust-online .head .btn { margin-left: auto; flex: 0 0 auto; min-height: 40px; padding: 8px 20px; }
@@ -32,7 +32,7 @@ const CSS = `
     border: 1px solid rgba(200,216,232,.16); border-radius: 4px; color: #eaf3fa; padding: 8px 9px;
     font: 12px/1.4 ui-monospace, monospace; }
   #dust-online textarea { height: 58px; resize: none; word-break: break-all; }
-  #dust-online .row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+  #dust-online .row { display: flex; gap: 8px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
   #dust-online .btn { padding: 8px 18px; border-radius: 4px; font: 700 11px ui-monospace, monospace; letter-spacing: .16em;
     border: 1px solid rgba(200,216,232,.2); background: rgba(255,255,255,.06); color: #e7eef7; cursor: pointer; }
   #dust-online .btn.primary { background: #ff8a3d; color: #16100b; border-color: #ff8a3d; }
@@ -43,7 +43,7 @@ const CSS = `
     background: rgba(255,255,255,.04); font-size: 12px; }
   #dust-online .state.ok { border-color: rgba(87,208,122,.55); color: #b8f0c8; }
   #dust-online .state.bad { border-color: rgba(255,120,90,.6); color: #ffc3b4; }
-  #dust-online .hint { color: #8fa6ba; font-size: 11px; margin-top: 8px; }
+  #dust-online .hint { color: #8fa6ba; font-size: 11px; margin-top: 4px; }
   #dust-online .hint.ok { color: #b8f0c8; }
   #dust-online .hint.bad { color: #ffc3b4; }
   #dust-online .mic { margin-top: 12px; }
@@ -122,7 +122,10 @@ export function initOnline(game) {
     const paintBottom = () => {
         const line = $('on-ready-line');
         if (!line) return;
-        const t = statusText || hintText || '';
+        // ONE LINE, ONE THING, IN THIS ORDER: what just happened, then that there is more below the list,
+        // then what START is waiting for. Never two of them at once, and never in a row of its own.
+        const more = (() => { try { return !!(window.DUST_ACCOUNT && window.DUST_ACCOUNT.moreBelow && window.DUST_ACCOUNT.moreBelow()); } catch (e) { return false; } })();
+        const t = statusText || (more ? 'more players below - scroll the list' : hintText) || '';
         line.textContent = t;
         line.style.display = t ? '' : 'none';
         line.className = 'hint' + (statusText ? (statusKind === 'bad' ? ' bad' : statusKind === 'ok' ? ' ok' : '') : '');

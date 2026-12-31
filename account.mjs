@@ -303,6 +303,7 @@ export function initAccount(opts) {
     // button is taller than his own row), so the box is cut at the bottom edge of the last row that
     // fits whole - measured from the rows themselves, not from an assumed row height.
     let fitH = 0;
+    let moreBelow = false;
     const fitList = () => {
         const box = mount.querySelector('.list');
         if (!box) return;
@@ -318,16 +319,12 @@ export function initAccount(opts) {
         }
         if (cut > 0) box.style.maxHeight = Math.round(cut) + 'px';
         fitH = box.clientHeight;
-        const more = box.scrollHeight > box.clientHeight + 2;
-        let cue = mount.querySelector('#ac-more');
-        if (!cue) {
-            cue = document.createElement('div');
-            cue.id = 'ac-more';
-            cue.className = 'note';
-            box.parentElement.insertBefore(cue, box.nextSibling);
-        }
-        cue.textContent = more ? 'more players below - scroll the list' : '';
-        cue.style.display = more ? '' : 'none';
+        // THE CUE IS NOT A ROW OF ITS OWN. A line added under the list takes its height from the list the
+        // moment the list starts to overflow - the same fault as a status line in its own box. The list
+        // reports whether there is more, and the panel's single bottom line says it.
+        moreBelow = box.scrollHeight > box.clientHeight + 2;
+        const stale = mount.querySelector('#ac-more');
+        if (stale) stale.remove();
     };
 
     // THE CUT MUST BE RE-TAKEN WHEN THE SPACE CHANGES, NOT ONLY WHEN THE LIST IS PAINTED. The line under the
@@ -568,6 +565,8 @@ export function initAccount(opts) {
         setLobby(code) { lobby = code || null; if (session) heartbeat(); },
         // how many friends share his lobby - the START button is gated on this
         squadSize() { return squadSize; },
+        // is there a row below the visible edge of the list
+        moreBelow() { return moreBelow; },
         // playing puts IN MATCH beside his name for his friends
         setPlaying(v) { playing = !!v; if (session) heartbeat(); },
         refresh,
