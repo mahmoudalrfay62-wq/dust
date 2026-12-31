@@ -262,6 +262,18 @@ export function initAccount(opts) {
         if (pollT) return;
         pollT = setInterval(() => { if (visible && session) refresh(); }, POLL_MS);
         beatT = setInterval(() => { if (session) heartbeat(); }, HEARTBEAT_MS);
+        // HE IS ONLINE THE INSTANT HE LOOKS AT IT. A phone suspends the tab when he switches to WhatsApp to
+        // send his username, so waiting for the 20 s timer to come round left him showing OFFLINE on his
+        // friend's list and then flickering back - "my friend disappeared" on the first thing he does.
+        // Coming back to the page beats immediately, and the list is re-read at the same time.
+        const wake = () => {
+            if (!session) return;
+            if (document.visibilityState === 'hidden') return;
+            heartbeat();
+            if (visible) refresh();
+        };
+        document.addEventListener('visibilitychange', wake);
+        window.addEventListener('focus', wake);
     };
 
     paint();
