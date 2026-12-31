@@ -32,8 +32,8 @@ const CSS = `
   /* TWO COLUMNS IN LANDSCAPE: the squad on the left, the friends on the right. He plays at
      844x390 and a single stacked column put the friends list below the fold. */
   .acct { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-  .acct .authwrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-bottom: 2px; }
-  .acct .authwrap input { padding: 5px 9px; }
+  .acct .authwrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; padding-bottom: 2px; }
+  .acct .authwrap input { padding: 4px 9px; }
   .acct .authwrap .row.submit { position: sticky; bottom: 0; background: #070a0f; padding: 4px 0 2px; }
   .acct .authwrap .sect { margin-top: 0; }
   .acct .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px; }
@@ -136,8 +136,6 @@ export function initAccount(opts) {
     const paintAuth = () => {
         const html = `
           <div class="acct-head"><span class="who">SIGN IN TO PLAY ONLINE</span><span class="tag">an account is required</span></div>
-          <div class="note">the list of players and every online match need an account - name, birthday and email, nothing else</div>
-          <div class="sect">CREATE AN ACCOUNT</div>
           <div class="row"><input id="ac-user" placeholder="username (a-z 0-9 _)" autocapitalize="off" autocomplete="username"></div>
           <div class="row"><input id="ac-display" placeholder="your name, e.g. MAHMOUD" maxlength="20"></div>
           <div class="row"><input id="ac-pass" type="password" placeholder="password (6+)" autocomplete="new-password"></div>
