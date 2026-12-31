@@ -83,7 +83,13 @@ export function initTouchControls(mv, wp, app) {
     const root = document.createElement('div');
     root.id = 'dust-touch';
     root.style.cssText = [
-        'position:absolute', 'inset:0', 'z-index:60', 'touch-action:none', 'pointer-events:none',
+        // LIFTED OFF THE BOTTOM AND SIDE EDGES. On a phone in landscape the bottom edge is the home
+        // indicator and the gesture bar, and a thumb resting there swipes the app away mid-match or
+        // drags the stick under the bar - he would read that as the controls fighting him. The whole
+        // layer is inset by the safe-area insets plus a few percent of height, so the stick and the
+        // button cluster clear the bar on any device. Nothing else is moved or resized.
+        'position:absolute', 'inset:calc(env(safe-area-inset-top,0px) + 2vh) calc(env(safe-area-inset-right,0px) + 2vw) calc(env(safe-area-inset-bottom,0px) + 4vh) calc(env(safe-area-inset-left,0px) + 2vw)',
+        'z-index:60', 'touch-action:none', 'pointer-events:none',
         'font-family:ui-monospace,SFMono-Regular,Menlo,monospace',
         'user-select:none', '-webkit-user-select:none', '-webkit-tap-highlight-color:transparent'
     ].join(';');
