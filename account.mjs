@@ -23,7 +23,12 @@ const CSS = `
   .acct .acct-head .tag { font: 600 10px ui-monospace, monospace; letter-spacing: .16em; color: #8fa6ba; }
   .acct .acct-head .out { margin-left: auto; font: 700 10px ui-monospace, monospace; letter-spacing: .14em;
     background: none; border: 1px solid rgba(200,216,232,.25); color: #9fb6c9; border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+  /* ONE ROW HEIGHT, WHATEVER THE ROW IS OFFERING. A row with a button was 43 px and the same row once
+     the invitation had gone (a word instead of a button) was 31 px, so the box re-cut itself shorter
+     the moment he tapped something - 78 px became 66 px with nothing else changed. Every row is now the
+     same height, so the list cannot change size because an action turned into a word. */
   .acct .fr { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 4px;
+    box-sizing: border-box; min-height: 43px;
     background: rgba(255,255,255,.04); border: 1px solid rgba(200,216,232,.12); }
   .acct .fr .nm { font: 700 13px ui-monospace, monospace; letter-spacing: .08em; color: #eaf3fa; flex: 1; min-width: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
