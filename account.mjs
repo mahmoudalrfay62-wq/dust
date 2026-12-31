@@ -31,15 +31,18 @@ const CSS = `
   #dust-account .fr .st.wait { color: #ffcf8a; }
   /* TWO COLUMNS IN LANDSCAPE: the squad on the left, the friends on the right. He plays at
      844x390 and a single stacked column put the friends list below the fold. */
-  #dust-account .cols { display: flex; gap: 12px; align-items: flex-start; }
-  #dust-account .col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-  #dust-account .slot { display: flex; gap: 8px; align-items: center; padding: 5px 8px; border-radius: 4px;
+  #dust-account { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #dust-account .cols { display: flex; gap: 14px; align-items: stretch; flex: 1 1 auto; min-height: 0; }
+  #dust-account .col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+  #dust-account .col.right { overflow-y: auto; overscroll-behavior: contain; }
+  #dust-account .slot { display: flex; gap: 10px; align-items: center; padding: 5px 8px; border-radius: 4px;
     background: rgba(255,255,255,.03); border: 1px solid rgba(200,216,232,.10); }
   #dust-account .slot.on { border-color: rgba(126,226,160,.35); background: rgba(126,226,160,.07); }
-  #dust-account .slot .n { font: 700 10px ui-monospace, monospace; color: #7f97ab; width: 10px; }
+  #dust-account .slot .n { font: 700 10px ui-monospace, monospace; color: #7f97ab; width: 16px; text-align: center; flex: 0 0 16px; }
   #dust-account .slot .nm { flex: 1; min-width: 0; font: 700 12px ui-monospace, monospace; letter-spacing: .06em;
     color: #eaf3fa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #dust-account .slot .nm.empty { color: #5d7186; }
+  #dust-account .slot .st { margin-left: auto; flex: 0 0 auto; padding-left: 8px; }
   #dust-account .inv { display: flex; gap: 6px; align-items: center; padding: 6px 8px; border-radius: 4px;
     background: rgba(255,138,61,.12); border: 1px solid rgba(255,138,61,.45); }
   #dust-account .inv .nm { flex: 1; min-width: 0; font: 700 11px ui-monospace, monospace; color: #ffd7bb;
@@ -202,7 +205,7 @@ export function initAccount(opts) {
             const st = stOf(p);
             const note = notes[p.username];
             const act = kind === 'incoming'
-                ? `<button class="btn go" data-accept="${esc(p.username)}">ACCEPT</button>`
+                ? `<button class="btn go" data-accept="${esc(p.username)}">ACCEPT</button><button class="btn" data-decline="${esc(p.username)}">DECLINE</button>`
                 : kind === 'outgoing'
                     ? '<span class="st wait">WAITING</span>'
                     : (st === 'lobby'
@@ -230,8 +233,9 @@ export function initAccount(opts) {
               ${slot(2, squad[0])}
               ${slot(3, squad[1])}
               ${slot(4, squad[2])}
+              <div id="ac-start-slot"></div>
             </div>
-            <div class="col">
+            <div class="col right">
               ${invites.length ? invites.map((v) => `<div class="inv">
                   <span class="nm">${esc(v.display || v.username)} invited you</span>
                   <button class="btn go" data-inv-accept="${esc(v.username)}">ACCEPT</button>
@@ -264,6 +268,14 @@ export function initAccount(opts) {
                 await refresh();
             } else msg((r.body && r.body.error) || 'could not send that', 'bad');
         };
+        mount.querySelectorAll('[data-decline]').forEach((b) => {
+            b.onclick = async () => {
+                const u = b.getAttribute('data-decline');
+                await call('/api/friends/remove', { username: u });
+                msg('declined ' + u, '');
+                await refresh();
+            };
+        });
         mount.querySelectorAll('[data-accept]').forEach((b) => {
             b.onclick = async () => {
                 const u = b.getAttribute('data-accept');
@@ -280,8 +292,12 @@ export function initAccount(opts) {
                 const u = b.getAttribute('data-invite');
                 // an invitation needs a lobby of his own, and it is opened right here, invisibly
                 msg('inviting ' + u + '…');
-                try { await ensureLobby(); } catch (e) { }
-                const r = await call('/api/invite', { username: u });
+                let code = null;
+                try { code = await ensureLobby(); } catch (e) { }
+                // ONE TRUTH: the lobby we just opened is the lobby named in the request, so the row
+                // cannot flip to IN LOBBY while the note underneath says "open a lobby first".
+                if (code) { lobby = code; try { await call('/api/heartbeat', { lobby: code, state: 'lobby' }); } catch (e) { } }
+                const r = await call('/api/invite', { username: u, lobby: code || lobby || null });
                 if (r.body && r.body.ok) msg('invited ' + ((r.body.invited && r.body.invited.display) || u) + ' - they will see it', 'good');
                 else msg((r.body && r.body.error) || 'could not invite them', 'bad');
                 await refresh();
@@ -317,9 +333,12 @@ export function initAccount(opts) {
                 if (r.body && r.body.ok) {
                     const j = r.body.join || {};
                     notes[u] = 'CONNECTING';
+                    lobby = j.lobby || lobby;
                     paintFriends();
                     msg('joining ' + (j.display || u) + '…', 'good');
                     try { onJoinLobby(j.lobby, u); } catch (e) { }
+                    // RE-READ AT ONCE: the host's slot 2 fills from the server, not from the peer link
+                    setTimeout(() => { try { refresh(); } catch (e) { } }, 1200);
                 } else {
                     notes[u] = 'COULD NOT CONNECT';
                     msg((r.body && r.body.error) || 'could not join them', 'bad');

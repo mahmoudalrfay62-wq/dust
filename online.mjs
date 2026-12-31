@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v646';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v646';
-import { initAccount } from './account.mjs?v646';
+import { Net } from './net.mjs?v647';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v647';
+import { initAccount } from './account.mjs?v647';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -22,8 +22,8 @@ const CSS = `
      ran to y=446 with nothing reachable below the fold - MIC and the status line were simply gone.
      A hard max-height on the scrolling body means it scrolls inside the viewport whatever the
      parent's transform is doing. */
-  #dust-online .body { max-width: 640px; width: 100%; flex: 1 1 auto; min-height: 0; overflow-y: auto;
-    max-height: calc(100vh - 104px); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 14px; }
+  #dust-online .body { max-width: none; width: 100%; flex: 1 1 auto; min-height: 0; overflow: hidden;
+    max-height: calc(100vh - 92px); padding-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
   #dust-online .head .sub { font-size: 9px; letter-spacing: .18em; color: #7f97ab; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #dust-online .head .btn { margin-left: auto; flex: 0 0 auto; min-height: 40px; padding: 8px 20px; }
@@ -37,7 +37,9 @@ const CSS = `
     border: 1px solid rgba(200,216,232,.2); background: rgba(255,255,255,.06); color: #e7eef7; cursor: pointer; }
   #dust-online .btn.primary { background: #ff8a3d; color: #16100b; border-color: #ff8a3d; }
   #dust-online .btn[disabled] { opacity: .45; cursor: default; }
-  #dust-online .state { margin-top: 14px; padding: 9px 11px; border-radius: 4px; border: 1px solid rgba(200,216,232,.14);
+  #dust-online #on-account { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  #dust-online #on-ready { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+  #dust-online .state { margin-top: 6px; padding: 9px 11px; border-radius: 4px; border: 1px solid rgba(200,216,232,.14);
     background: rgba(255,255,255,.04); font-size: 12px; }
   #dust-online .state.ok { border-color: rgba(87,208,122,.55); color: #b8f0c8; }
   #dust-online .state.bad { border-color: rgba(255,120,90,.6); color: #ffc3b4; }
@@ -110,8 +112,10 @@ export function initOnline(game) {
 
     const setState = (text, kind) => {
         const s = $('on-state');
-        s.textContent = text;
+        s.textContent = text || '';
         s.className = 'state' + (kind ? ' ' + kind : '');
+        // NO SECOND NAME LINE, AND NO EMPTY BOX. It only speaks for a real connection event now.
+        s.style.display = text ? '' : 'none';
     };
     const onTransportState = (state, reason, peer) => {
         // the game needs the same event: it is what starts the state sync
@@ -219,9 +223,10 @@ export function initOnline(game) {
     // touch swallowed so one press is one action.
     const tap = (el, fn) => {
         if (!el) return;
-        let lastTouch = 0;
-        el.addEventListener('touchend', (e) => { e.stopPropagation(); e.preventDefault(); lastTouch = performance.now(); fn(e); }, { passive: false });
-        el.addEventListener('click', (e) => { if (performance.now() - lastTouch < 500) return; e.stopPropagation(); fn(e); });
+        // touchend preventDefault kills the synthetic click that would follow, so one handler each
+        // is enough - and a plain mouse click or a dispatched click now always fires.
+        el.addEventListener('touchend', (e) => { e.stopPropagation(); e.preventDefault(); fn(e); }, { passive: false });
+        el.addEventListener('click', (e) => { e.stopPropagation(); fn(e); });
     };
     // BUILD THE ACCOUNT PANEL HERE, where `tap` exists and the room controls are in the DOM.
     try {
@@ -240,7 +245,6 @@ export function initOnline(game) {
                         rooms._name = nm;
                         if (rooms.role === 'host') { try { registerRoom(rooms.room, nm, 1, 'DUSTP·'); } catch (e) { } }
                         try { if (account) account.setLobby(rooms.room); } catch (e) { }
-                        if (rooms.state !== 'connected') setState('you are online as ' + nm, 'ok');
                     }
                 } catch (e) { }
             },
@@ -255,6 +259,17 @@ export function initOnline(game) {
         });
         window.DUST_ACCOUNT = account;
     } catch (e) { console.warn('account panel', e && e.message); }
+    // START AND MIC SIT UNDER THE SQUAD, in the left column. The account panel repaints on every
+    // poll, so the block is re-placed whenever that column is rebuilt.
+    const readyBlock = $('on-ready');
+    const placeReady = () => {
+        if (!readyBlock) return;
+        const slot = el.querySelector('#ac-start-slot');
+        const host = slot || el.querySelector('.body');
+        if (host && readyBlock.parentElement !== host) host.appendChild(readyBlock);
+    };
+    try { new MutationObserver(placeReady).observe($('on-account'), { childList: true, subtree: true }); } catch (e) { }
+    placeReady();
 
     // ONE TAP IN. The friend's lobby code comes from the server and goes straight to the peer
     // transport - he never sees it, types it, or hears about it.
@@ -263,8 +278,11 @@ export function initOnline(game) {
         if (v.length !== 6) { setState('that friend is not in a lobby any more', 'bad'); return; }
         useTransport(rooms);
         rooms._name = playerName();
-        try { await rooms.joinRoom(v, rooms._name); try { if (account) account.setLobby(v); } catch (e) { } }
-        catch (err) { setState('no answer yet - ' + (err.message || 'the room may still be opening'), 'bad'); }
+        // THE SQUAD IS SERVER STATE, NOT A SIDE EFFECT OF THE PEER LINK. Tell the server first, so
+        // the host's slot 2 fills even if the transport never opens.
+        try { if (account) account.setLobby(v); } catch (e) { }
+        try { await rooms.joinRoom(v, rooms._name); }
+        catch (err) { setState('could not reach ' + 'your friend yet - try again', 'bad'); }
     };
     tap($('on-ready-btn'), () => {
         const t = window.DUST_NET;
@@ -458,8 +476,7 @@ export function initOnline(game) {
         const name = playerName();
         try {
             if (account) account.setLobby(null);
-            const who = (() => { try { const a = window.DUST_ACCOUNT && window.DUST_ACCOUNT.me(); return (a && (a.display || a.username)) || name; } catch (e) { return name; } })();
-            setState('you are online as ' + who, 'ok');
+            setState('', '');
             paintReady();
         } catch (err) {
             presenceOn = false;
@@ -503,7 +520,6 @@ export function initOnline(game) {
             localStorage.setItem(NAME_KEY, v);
             rooms._name = v;
             if (rooms.role === 'host' && rooms.room) registerRoom(rooms.room, v, 1, 'DUSTP·');
-            setState('you are online as ' + v, 'ok');
             nameRow.style.display = 'none';
             pollList();
         } catch (e) { }
