@@ -14,6 +14,8 @@ const HEARTBEAT_MS = 20000;
 const POLL_MS = 5000;
 
 const CSS = `
+    /* HIS OWN ROW IS PINNED, NOT A LIST ITEM. It must not scroll out of view or be cut by the box edge. */
+    .acct .me { flex: 0 0 auto; margin-bottom: 2px; border-bottom: 1px solid rgba(200,216,232,.10); padding-bottom: 2px; }
   .acct { display: flex; flex-direction: column; gap: 8px; }
   .acct .acct-head { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border-radius: 5px;
     background: rgba(255,138,61,.10); border: 1px solid rgba(255,138,61,.35); }
@@ -263,6 +265,7 @@ export function initAccount(opts) {
             <input id="ac-q" placeholder="search a friend by name or ID" autocapitalize="off" value="${esc(lastQuery)}">
             <button class="btn" id="ac-search">SEARCH</button>
           </div>
+          <div class="me">${row(meRow, false)}</div>
           <div class="list">
             ${invites.map((v) => `<div class="inv">
                 <span class="nm">${esc(v.display || v.username)} invited you to their lobby</span>
@@ -278,7 +281,7 @@ export function initAccount(opts) {
                 <span class="nm">${esc(p.display || p.username)}</span>
                 <span class="st wait">WAITING</span>
               </div>`).join('')}
-            ${rows.length ? rows.map((r) => row(r.p, r.hit)).join('')
+            ${rows.length > 1 ? rows.slice(1).map((r) => row(r.p, r.hit)).join('')
                 : '<div class="note">nobody else is on the server right now - search for a friend by name or ID above</div>'}
           </div>`;
         const sig = [me.username, mine, lastQuery,

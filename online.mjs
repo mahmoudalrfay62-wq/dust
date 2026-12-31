@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v660';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v660';
-import { initAccount } from './account.mjs?v660';
+import { Net } from './net.mjs?v661';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v661';
+import { initAccount } from './account.mjs?v661';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -44,6 +44,8 @@ const CSS = `
   #dust-online .state.ok { border-color: rgba(87,208,122,.55); color: #b8f0c8; }
   #dust-online .state.bad { border-color: rgba(255,120,90,.6); color: #ffc3b4; }
   #dust-online .hint { color: #8fa6ba; font-size: 11px; margin-top: 8px; }
+  #dust-online .hint.ok { color: #b8f0c8; }
+  #dust-online .hint.bad { color: #ffc3b4; }
   #dust-online .mic { margin-top: 12px; }
   /* A SHORT PHONE MUST SHOW THE LIST AND START WITHOUT SCROLLING. An iPhone SE in Safari is
      568 px tall with the browser's own chrome eating more; the door used to end at 562 of 576.
@@ -77,7 +79,7 @@ export function initOnline(game) {
              the transport fallback but it is ONE LINE that opens on a tap, because it was eating the
              bottom two thirds of the panel in landscape and he asked for it to stop being the door. -->
         <div id="on-account"></div>
-        <div class="state" id="on-state" style="margin-top:2px">not connected</div>
+        <div class="state" id="on-state" style="display:none">not connected</div>
         <div id="on-ready" style="display:flex;flex-direction:column;gap:4px;margin-top:2px">
           <div style="display:flex;gap:8px;align-items:stretch">
             <button class="btn primary" id="on-ready-btn" disabled style="flex:1;min-height:44px;font-size:16px;letter-spacing:.18em">START</button>
@@ -110,6 +112,21 @@ export function initOnline(game) {
         paintReady();
     };
 
+    // ONE LINE AT THE BOTTOM OF THE PANEL, ONE AT A TIME. The status box used to be its own row, so the
+    // moment it spoke ("reaching your friend") it stole that height from the list and the list re-cut
+    // itself under the row he was looking at. The status now shares the hint line instead: same line,
+    // same height, nothing taken from the list.
+    let statusText = '';
+    let statusKind = '';
+    let hintText = 'invite a friend to start';
+    const paintBottom = () => {
+        const line = $('on-ready-line');
+        if (!line) return;
+        const t = statusText || hintText || '';
+        line.textContent = t;
+        line.style.display = t ? '' : 'none';
+        line.className = 'hint' + (statusText ? (statusKind === 'bad' ? ' bad' : statusKind === 'ok' ? ' ok' : '') : '');
+    };
     const setState = (text, kind) => {
         const s = $('on-state');
         let t = text || '';
@@ -122,8 +139,11 @@ export function initOnline(game) {
         } catch (e) { }
         s.textContent = t;
         s.className = 'state' + (kind ? ' ' + kind : '');
-        // NO SECOND NAME LINE, AND NO EMPTY BOX. It only speaks for a real connection event now.
-        s.style.display = t ? '' : 'none';
+        // NO SECOND NAME LINE, AND NO EMPTY BOX. It only speaks for a real connection event now,
+        // and it speaks through the one bottom line, never in a row of its own.
+        s.style.display = 'none';
+        statusText = t; statusKind = kind || '';
+        paintBottom();
     };
     const onTransportState = (state, reason, peer) => {
         // the game needs the same event: it is what starts the state sync
@@ -193,10 +213,11 @@ export function initOnline(game) {
             const hasRoom = !!(window.DUST_NET && (window.DUST_NET.room || window.DUST_NET.state === 'connected'));
             // START SAYS WHY IT IS OFF. "Invite a friend to start" is the truth when the squad is
             // just him; a dead button with no reason is the thing he complained about.
-            if (ready.started) { line.textContent = 'starting the match'; line.style.display = ''; }
-            else if (connected) { line.textContent = 'you are both in - press START, it starts for both of you'; line.style.display = ''; }
-            else if (squadNow > 0) { line.textContent = 'your squad is in - press START'; line.style.display = ''; }
-            else { line.textContent = 'invite a friend to start'; line.style.display = ''; }
+            if (ready.started) hintText = 'starting the match';
+            else if (connected) hintText = 'you are both in - press START, it starts for both of you';
+            else if (squadNow > 0) hintText = 'your squad is in - press START';
+            else hintText = 'invite a friend to start';
+            paintBottom();
         }
     };
     const startBoth = () => {
