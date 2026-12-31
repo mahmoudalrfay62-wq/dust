@@ -20,8 +20,14 @@
 export const ASSET_SLOTS = {
     // the map replaces the blockout arena entirely; scale 1 assumes metres
     map: { url: './assets/coverfire_map.glb?v=251', scale: 1, vox: './assets/map.vox?v=251' },
-    viewmodel: { url: './assets/fennec.glb?v=251' },
-    character: { url: './assets/velikan.glb?v=251', scale: 1 },
+    // fennec.glb (6.3 MB) and velikan.glb (8.0 MB) used to sit here and were fetched on every
+    // load: the loader's only test is whether a url is configured, never whether anything will
+    // use the model. Neither was drawn - the viewmodel is weapon_vm_sm_victor_* out of pc.mjs and
+    // the body is the KayKit Knight - so they cost 7.9 MB of a 14.6 MB match load for nothing.
+    // Deleted, not disabled. If a viewmodel or a soldier ever needs its own glb again, it goes
+    // back here and the load number goes up with it.
+    viewmodel: null,
+    character: null,
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],
