@@ -155,7 +155,17 @@ export class Rooms {
 
     _attach(conn) {
         this.conn = conn;
+        // THE HOST IS NEVER TOLD ANYONE IS JOINING. Measured on the second player: while a guest was
+        // connecting, the host panel still read "you are online as AHMED - send 947798 and they will
+        // appear here" and nothing changed, so a failed join looked exactly like nobody trying. These
+        // lines are the difference between a feature that looks dead and one that reports honestly.
+        if (this.state !== 'connected') this._set('ok', 'someone is joining - hold on');
+        clearTimeout(this._joinTimer);
+        this._joinTimer = setTimeout(() => {
+            if (this.state !== 'connected') this._set('failed', 'they could not connect - ask them to try again');
+        }, 15000);
         conn.on('open', () => {
+            clearTimeout(this._joinTimer);
             this._set('connected');
             try { this.send({ t: 'hello', name: this.peerName || '' }); } catch (e) { }
             try { this._placeCall(); } catch (e) { }        // a mic pressed before he arrived starts now
@@ -167,8 +177,8 @@ export class Rooms {
             if (msg.t === 'hello') { this.peerName = msg.name || this.peerName; this._set('connected'); return; }
             try { if (this.onData) this.onData(msg); } catch (e) { }
         });
-        conn.on('close', () => { if (this.state === 'connected') this._set('failed', 'the other phone left'); });
-        conn.on('error', (e) => this._set('failed', (e && e.type) || 'connection error'));
+        conn.on('close', () => { clearTimeout(this._joinTimer); if (this.state === 'connected') this._set('failed', 'the other phone left'); });
+        conn.on('error', (e) => { clearTimeout(this._joinTimer); this._set('failed', 'they could not connect (' + ((e && e.type) || 'connection error') + ') - ask them to try again'); });
     }
 
     // host: register a room number and wait for one guest

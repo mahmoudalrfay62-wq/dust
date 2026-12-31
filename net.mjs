@@ -4,13 +4,26 @@
 // (no server ever sees it) and the guest's answer comes back as a short code. That
 // costs two taps in whatever chat they are already in, and it cannot go down.
 //
-// ICE servers are one constant so a relay can be dropped in without touching
-// anything else. TURN is empty on purpose: the free public relay that used to work
-// (openrelay.metered.ca with the old public credentials) no longer hands out relay
-// candidates - it now wants an account and an API key - and an account is exactly
-// what this is not allowed to need.
-
+// ICE servers are one constant so a relay can be dropped in without touching anything else.
+//
+// THERE IS A TURN RELAY IN HERE NOW, AND IT WAS VERIFIED BEFORE IT WAS ADDED. STUN-only meant two
+// phones on different carriers - both behind carrier NAT - would often never find a path, and the
+// failure looked identical to a broken feature.
+//
+// openrelay.metered.ca, the relay this file used to name, is GONE: its hostname now resolves to
+// 100::1 and 192.0.2.1, which are the IPv6 discard prefix and TEST-NET-1, and it answers nothing on
+// UDP 80/443/3478 or TCP 80/443. It does not go back in.
+//
+// turn.evan-brass.net is a free public relay (MIT, https://github.com/evan-brass/swbrd, publishes
+// user/password as its credentials). MEASURED, not copied from a list: a real TURN Allocate over
+// UDP 3478 and over TCP 3478 returned 0x0103 Allocate Success with XOR-RELAYED-ADDRESS and a 600 s
+// lifetime. `turns:...:443?transport=tcp` did NOT answer, so it is deliberately not in this list -
+// an ICE entry that never answers only costs gather time.
+const TURN_USER = 'user';
+const TURN_PASS = 'password';
 const ICE = [
+    { urls: 'turn:turn.evan-brass.net:3478', username: TURN_USER, credential: TURN_PASS },
+    { urls: 'turn:turn.evan-brass.net:3478?transport=tcp', username: TURN_USER, credential: TURN_PASS },
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' }
 ];
@@ -49,11 +62,11 @@ export class Net {
         pc.onconnectionstatechange = () => {
             const s = pc.connectionState;
             if (s === 'connected') this._set('connected');
-            else if (s === 'failed') this._set('failed', 'the phones could not reach each other (strict network, no relay available)');
+            else if (s === 'failed') this._set('failed', 'the phones could not reach each other - even the relay could not get through');
             else if (s === 'disconnected') this._set('failed', 'connection dropped');
         };
         pc.oniceconnectionstatechange = () => {
-            if (pc.iceConnectionState === 'failed') this._set('failed', 'network path failed (strict NAT on one side, no relay available)');
+            if (pc.iceConnectionState === 'failed') this._set('failed', 'network path failed - the relay did not get through either');
         };
         // the audio m-line exists from the start. Adding a track later would need a
         // second offer/answer, and manual signalling has no renegotiation path, so
