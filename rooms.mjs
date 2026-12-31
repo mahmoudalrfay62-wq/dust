@@ -43,6 +43,11 @@ function plog(ev, extra) {
 
 export class Rooms {
     constructor() {
+        // THE BEAT IS A MODULE-LEVEL TIMER AND THE PEER LIVES ON THE INSTANCE. `registerRoom`
+        // checked `Rooms.peer`, a class property nothing ever sets, so every beat saw "no peer"
+        // and returned - the row was posted once at creation and expired 30 s later while the
+        // peer was perfectly open. That single mistake is every empty list of the night.
+        Rooms._inst = this;
         this.peer = null;
         this.conn = null;
         this.role = null;          // 'host' | 'guest'
@@ -475,9 +480,12 @@ export function registerRoom(code, name, players, tag) {
         // failure we spent two hours on tonight. Room rows keep beating regardless, because his
         // digits are a promise and the peer returns on the same id within about a second.
         if (tag === PRES_TAG) {
-            const p = Rooms.peer;
+            const p = (Rooms._inst && Rooms._inst.peer) || Rooms.peer;
             const open = !!(p && !p.destroyed && p.open);
-            if (open) Rooms._lastOpenAt = Date.now();
+            if (open) { Rooms._lastOpenAt = Date.now(); Rooms._everOpen = true; }
+            // A peer still opening is not a peer that failed: keep beating for the row we already
+            // have, and only start judging once it has opened at least once.
+            if (!open && !Rooms._everOpen) return;
             // FRESH, NOT MERELY OPEN THIS INSTANT. The socket dies every minute or two and comes
             // back in about a second; gating on "open right now" made a friend invisible for that
             // second, which reads as "nobody is online". A row keeps beating for PRES_GRACE after
