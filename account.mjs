@@ -290,6 +290,7 @@ export function initAccount(opts) {
         lastSig = sig;
         mount.innerHTML = html;
         fitList();
+        try { requestAnimationFrame(fitList); } catch (e) { }
     };
 
     // A ROW CUT IN HALF IS WORSE THAN A CLEAN EDGE. The list is sized to a whole number of rows so its
@@ -299,10 +300,13 @@ export function initAccount(opts) {
         if (!box) return;
         const first = box.querySelector('.fr, .inv, .note');
         if (!first) return;
+        // MEASURE FRESH EVERY TIME. Reading clientHeight after a previous fit read the SHRUNK box, so
+        // each repaint ratcheted the list smaller until it showed one row.
+        box.style.maxHeight = '';
         const rowH = Math.ceil(first.getBoundingClientRect().height) + 4;
-        if (rowH < 20) return;
         const avail = box.clientHeight;
-        const whole = Math.max(rowH, Math.floor(avail / rowH) * rowH);
+        if (rowH < 20 || avail < rowH) return;
+        const whole = Math.floor(avail / rowH) * rowH;
         box.style.maxHeight = whole + 'px';
         const more = box.scrollHeight > box.clientHeight + 2;
         let cue = mount.querySelector('#ac-more');

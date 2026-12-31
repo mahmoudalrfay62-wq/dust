@@ -186,7 +186,7 @@ export class Rooms {
         this.role = 'host';
         this.room = String(room);
         this.peerName = name || 'player 1';
-        this._set('connecting', 'connecting');
+        this._set('connecting', 'reaching your friend');
         const Peer = this._lib();
         this.peer = new Peer(ROOM_PREFIX + this.room, peerOpts());
         this.peer.on('error', (e) => {
