@@ -4196,7 +4196,7 @@ export class Game extends Script {
         return null;
     }
 
-    _dressBot(body, team) {
+    _dressBot(body, team, keepRifle) {
         // A COLOURWAY IS A TINT ON THE MODEL'S OWN TEXTURED MATERIAL, never a repaint: the diffuse
         // colour multiplies the texture, so Egypt keeps the soldier's uniform detail in olive and
         // Argentina gets it in pale blue-grey. Boots, skin and the M4 keep their own materials.
@@ -4205,9 +4205,16 @@ export class Game extends Script {
         body.forEach((e) => {
             const mi = e.render && e.render.meshInstances;
             if (!mi) return;
-            // THE MODEL'S OWN M4 IS PARKED 20 UNITS OFF THE BODY in the bind pose, so it reads as a
-            // rifle floating in the sky. Hidden; the bot carries the game's rifle in his hand instead.
-            if (/^M4/i.test(e.name || '')) { try { e.enabled = false; } catch (err) { } return; }
+            // THE MODEL'S OWN M4 IS PARKED 20 UNITS OFF THE BODY in the bind pose, so it read as a
+            // rifle floating in the sky - but that was the same wild node transform as the body, not
+            // the weapon. With the transform ignored (see the soldier branch in spawnBots) the rifle
+            // is skinned to the same skeleton as the body and sits in his hands as authored, so the
+            // soldier keeps it: keepRifle. It keeps its own material either way - the tint is for
+            // uniforms, not weapons.
+            if (/^M4/i.test(e.name || '')) {
+                if (!keepRifle) { try { e.enabled = false; } catch (err) { } }
+                return;
+            }
             for (const m of mi) {
                 const src = m.material;
                 if (!src) continue;
@@ -4366,6 +4373,29 @@ export class Game extends Script {
                 const bs = 1.8 / 32.4;
                 body.setLocalScale(bs, bs, bs);
                 body.setLocalEulerAngles(0, 180, 0);      // same 180 the player's body needed
+                // THE STRETCHED BODY IS THE MESH NODES' OWN TRANSFORMS, AND THEY MUST BE IGNORED.
+                // glTF says a skinned mesh node's transform does not apply - the vertices follow the
+                // bones - but PlayCanvas multiplies the skinned result by the node's world matrix
+                // anyway. This file gives the Soldat node 380.9 x 291.4 x 278.2 (non-uniform: 1.37
+                // between two axes) and both M4 nodes 19.6 with a 20-unit offset. So the body drew
+                // about 11,000 units tall, pulled across one axis, and the rifle sat 20 units off in
+                // the sky. That is the pale stretched shape in his screenshots. Identity is what the
+                // spec says, and it is what makes him a person: after it the skeleton is 31.5 units
+                // head to toe and the M4 lands in his hands. It also fixes the rifle - the model
+                // already carries one, skinned to this same skeleton, so no viewmodel clone is
+                // needed on a soldier at all.
+                try {
+                    body.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        let skinned = false;
+                        for (const mi of r.meshInstances) { if (mi.mesh && mi.mesh.skin) skinned = true; }
+                        if (!skinned) return;
+                        e.setLocalScale(1, 1, 1);
+                        e.setLocalPosition(0, 0, 0);
+                        e.setLocalEulerAngles(0, 0, 0);
+                    });
+                } catch (e) { console.warn('soldier node transforms', e && e.message); }
             } else if (CHARACTER.mode === 'rigged') {
                 body.setLocalScale(1, 1, 1);
                 body.setLocalEulerAngles(0, 0, 0);
@@ -4474,9 +4504,29 @@ export class Game extends Script {
                 } catch (e) { console.warn('bot rifle skipped', e && e.message); }
                 try { this._skinReport(body, 'bot' + i + ':' + (useKnight ? 'knight' : 'soldier')); } catch (e) { }
             } else if (useSwat) {
+                // HEIGHT FROM THE SKELETON, NOT FROM A SKINNED AABB. A skinned mesh instance's aabb
+                // is in the skeleton's own space, not the figure's, so the usual measured fit read
+                // 659 units on this body and scaled the bot to 7 cm. head_end minus toe is the body:
+                // 31.5 units here, so 1.78 m is 0.0565, within 2% of the 1.8/32.4 guess above. This
+                // measures rather than assumes, so a differently sized soldier still lands at 1.78.
+                try {
+                    this.app.root.syncHierarchy();
+                    const hb = body.findByName('head_end') || body.findByName('head');
+                    const tb = body.findByName('toe.L') || body.findByName('foot.L');
+                    if (hb && tb) {
+                        const span = Math.abs(hb.getWorldTransform().getTranslation().y - tb.getWorldTransform().getTranslation().y);
+                        if (span > 0.2) {
+                            const k = 1.78 / span;
+                            const cur = body.getLocalScale();
+                            body.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
+                            body._botFit = { measured: +span.toFixed(2), fit: +k.toFixed(3), from: 'bones' };
+                        }
+                    }
+                } catch (e) { console.warn('soldier fit skipped', e && e.message); }
                 // team colourway: the same CC0 body, tinted per side, so Egypt and Argentina are
-                // two uniforms rather than two identical dummies
-                try { this._dressBot(body, (i % 2) ? 'B' : 'A'); } catch (e) { }
+                // two uniforms rather than two identical dummies. The rifle keeps its own material.
+                try { this._dressBot(body, (i % 2) ? 'B' : 'A', true); } catch (e) { }
+                try { this._skinReport(body, 'bot' + i + ':soldier'); } catch (e) { }
             } else {
                 this.poseCharacter(body);
             }
@@ -4514,7 +4564,12 @@ export class Game extends Script {
                     if (walk) { botEvRun = new AnimEvaluator(new DefaultAnimBinder(body)); botEvRun.addClip(new AnimClip(walk, 0, 1, true, true)); botEvRun.update(Math.random() * 0.8); }
                 } catch (e) { botEv = null; botEvRun = null; }
             }
-            if (useSwat && /[?&]botclip=1/.test(location.search)) {
+            // THE SOLDIER'S OWN IDLE CLIP, ON BY DEFAULT NOW. It was behind ?botclip=1 because
+            // stepping a clip on this body was reported to make it a spray of stretched triangles -
+            // but the stretch was the node transform, not the clip. One clip is all this model has
+            // ("Armature|Standing"), so it is the difference between a soldier standing and a
+            // soldier frozen in his bind pose with his arms out.
+            if (useSwat) {
                 try {
                     const cl = this._botClips();
                     if (cl.idle) { botEv = new AnimEvaluator(new DefaultAnimBinder(body)); botEv.addClip(new AnimClip(cl.idle, 0, 1, true, true)); botEv.update(Math.random() * 0.8); }
