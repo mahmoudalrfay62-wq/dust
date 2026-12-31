@@ -26,8 +26,15 @@ export const ASSET_SLOTS = {
     // the body is the KayKit Knight - so they cost 7.9 MB of a 14.6 MB match load for nothing.
     // Deleted, not disabled. If a viewmodel or a soldier ever needs its own glb again, it goes
     // back here and the load number goes up with it.
-    viewmodel: { url: './assets/fennec.glb?v=251' },
-    character: { url: './assets/velikan.glb?v=251', scale: 1 },
+    // CUT, PROPERLY THIS TIME. fennec.glb (6.3 MB) and velikan.glb (8.0 MB) were fetched on every
+    // load and the served frame shows neither drawn: the viewmodel is weapon_vm_sm_victor_* out of
+    // pc.mjs and the body is the KayKit Knight. v604 cut these and hung the splash because the
+    // loader's handover waited on `game.character && game.viewmodelEntity` unconditionally; that
+    // condition now asks `slotOff()` first (v606) and the 90 s ceiling sits under it, so a null slot
+    // can no longer hold the page hostage. If the body turns out to come from this slot, this goes
+    // straight back and the 7.9 MB stays spent.
+    viewmodel: null,
+    character: null,
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],
