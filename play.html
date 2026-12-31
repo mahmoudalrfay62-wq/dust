@@ -384,17 +384,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v678"
+    "dust-touch": "./touch.mjs?v679"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v678';
-import { initOnline } from './online.mjs?v678';
+import { initSettings } from './settings.mjs?v679';
+import { initOnline } from './online.mjs?v679';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v678';
-import { PlayerMovement } from './player-movement.mjs?v678';
-import { Weapon } from './gun.mjs?v678';
+import { Game } from './core.mjs?v679';
+import { PlayerMovement } from './player-movement.mjs?v679';
+import { Weapon } from './gun.mjs?v679';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -447,7 +447,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 678;
+const BUILD = 679;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1519,6 +1519,38 @@ const beginMatch = () => {
   }, 100);
 };
 stop(mPlay, beginMatch);
+// PLAY MUST START THE MATCH EVEN IF SOMETHING UPSTREAM STEALS THE CLICK - AND IT MUST NOT DO IT
+// INSIDE THE ENGINE'S OWN EVENT.
+// On a real press the pointerdown reaches #m-play and then the pointerup and the click are both
+// delivered to the canvas, so the button's click handler never runs. v675 tried to fix that by
+// starting the match from the document's pointerup handler, synchronously, and the page went
+// unresponsive after a press - sometimes. Starting a whole match inside a pointerup the engine is
+// still processing is a race, and v675 lost it.
+// This does the same job without the race: it reads the COORDINATES of the pointerup rather than
+// its target (so retargeting cannot move them), checks them against PLAY's rect, and then starts
+// the match from a setTimeout 0 - after the engine's pointerup has finished. Every step is wrapped,
+// and a failure is a logged line, never a dead tab. The beginMatch guard stops a press that also
+// delivers a click from starting two matches.
+let _playFallbackPending = false;
+document.addEventListener('pointerup', (e) => {
+  try {
+    if (e.pointerType === 'touch') return;                 // a finger keeps its own path
+    const g = window.DUST && window.DUST.game;
+    if (g && g._matchStarted) return;
+    const b = document.getElementById('m-play');
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return;
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    if (_playFallbackPending) return;
+    _playFallbackPending = true;
+    console.log('play: deferred pointerup fallback queued at ' + Math.round(e.clientX) + ',' + Math.round(e.clientY));
+    setTimeout(() => {
+      _playFallbackPending = false;
+      try { beginMatch(); } catch (err) { console.warn('play fallback failed: ' + (err && err.message)); }
+    }, 0);
+  } catch (err) { console.warn('play fallback handler: ' + (err && err.message)); }
+}, true);
 // THE POINTERUP FALLBACK IS GONE. It was in v675 to start a match when something upstream stole
 // the click on PLAY, and in the harness that build stopped answering JavaScript immediately after
 // a press - twice, where v674 answered cleanly every time. I could not prove the fallback was the
