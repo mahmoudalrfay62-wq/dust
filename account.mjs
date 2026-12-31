@@ -312,6 +312,15 @@ export function initAccount(opts) {
         if (!kids.length) return;
         const top = box.getBoundingClientRect().top;
         const avail = box.clientHeight;
+        // A BOX THAT FITS IS NOT CUT AT ALL. Cutting to the content height made the list collapse to a
+        // sliver whenever there were few rows - a small box is not a clean edge, it is a broken list. The
+        // cut only exists for content that OVERFLOWS: then it lands on the bottom edge of the last whole row.
+        if (box.scrollHeight <= avail + 2) {
+            box.style.maxHeight = '';
+            fitH = box.clientHeight;
+            moreBelow = false;
+            return;
+        }
         let cut = 0;
         for (const k of kids) {
             const b = k.getBoundingClientRect().bottom - top;
