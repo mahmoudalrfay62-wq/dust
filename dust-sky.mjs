@@ -59,13 +59,11 @@ export async function applyDustSkyFaces(app, dir = './assets/sky') {
 // ambient - it won the race and put the match back to near-dark. The preset in core.mjs is
 // the one owner of that value now.
 export function tuneScene(app) {
-    // SUNSET PALETTE. The day sky's own fog (pale blue-grey) and a near-black ambient
-    // were what this used to write; the map is lit by a low warm sun now, so the haze
-    // is warm and the ambient keeps the shadowed faces readable.
-    app.scene.fog.type = 'linear';
-    app.scene.fog.color = new Color(0.74, 0.52, 0.30);
-    app.scene.fog.start = 22;
-    app.scene.fog.end = 150;
+    // THE FOG IS NOT SET HERE. core.mjs applySkySet is the only writer. This ran when the
+    // photo finished loading, after applySkySet had already put the chosen set's fog on the
+    // scene, and painted a fixed orange over it - so a morning sky sat on a sunset haze and
+    // the sand went yellow. It writes nothing now; the export stays so the callers do not
+    // have to know.
 }
 
 export function tuneSun(sunEntity) {
