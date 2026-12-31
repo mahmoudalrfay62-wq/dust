@@ -384,17 +384,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v687"
+    "dust-touch": "./touch.mjs?v688"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v687';
-import { initOnline } from './online.mjs?v687';
+import { initSettings } from './settings.mjs?v688';
+import { initOnline } from './online.mjs?v688';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v687';
-import { PlayerMovement } from './player-movement.mjs?v687';
-import { Weapon } from './gun.mjs?v687';
+import { Game } from './core.mjs?v688';
+import { PlayerMovement } from './player-movement.mjs?v688';
+import { Weapon } from './gun.mjs?v688';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -447,7 +447,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 687;
+const BUILD = 688;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1247,7 +1247,33 @@ const syncMenu = () => {
 // 17 s because the element exists in the DOM from the start, while the menu is not drawn until ~43 s;
 // a fast finger could hit a button nobody can see. While the loading screen is up the button ignores
 // pointers, so a tap either does nothing at all or waits for the menu like everything else.
-try { const st = document.createElement('style'); st.textContent = 'body.loading #m-play{pointer-events:none}'; document.head.appendChild(st); } catch (e) { }
+// THE BUTTON SAID NOTHING WHILE IT WAS DEAD. A tap during the load did nothing at all - no dim, no
+// text, no acknowledgement - so the only reading available to the person holding the phone is "the
+// button is broken", which is exactly what one of the group reported. It is inert on purpose (the
+// menu is not painted yet), so it now LOOKS inert and carries the number: dimmed, and showing the
+// asset percentage while it climbs. The number matters more than the dimming - a climbing number is
+// the difference between waiting and a dead button. When the load lifts, the class comes off and the
+// label returns to PLAY.
+try {
+  const st = document.createElement('style');
+  st.textContent = 'body.loading #m-play{pointer-events:none;opacity:.5;filter:saturate(.45)}' +
+    'body.loading #m-play.nudge{animation:dustnudge .32s ease}' +
+    '@keyframes dustnudge{0%{transform:translateX(0)}30%{transform:translateX(-4px)}60%{transform:translateX(4px)}100%{transform:translateX(0)}}';
+  document.head.appendChild(st);
+} catch (e) { }
+// a tap while the load is up still gets an answer: the button nudges, so a finger that hit it sees
+// that it was hit. The document hears it because the button itself refuses pointers while loading.
+try {
+  document.addEventListener('pointerdown', (e) => {
+    try {
+      if (!document.body.classList.contains('loading')) return;
+      if (!mPlay) return;
+      mPlay.classList.remove('nudge');
+      void mPlay.offsetWidth;
+      mPlay.classList.add('nudge');
+    } catch (err) { }
+  }, true);
+} catch (e) { }
 const stop = (el, fn) => {
   if (!el) return;
   // ONE GESTURE, ONE ACTION. A real tap fires touchend and then a synthesized click,
@@ -1586,6 +1612,7 @@ const liftSplash = (gaveUp, missing) => {
       if (!loadingEl) return;
       loadingEl.classList.add('gone');
       try { document.body.classList.remove('loading'); } catch (e) { }
+      try { if (mPlay) { mPlay.classList.remove('nudge'); mPlay.textContent = 'PLAY'; } } catch (e) { }
       setTimeout(() => { try { loadingEl.remove(); } catch (e) { } }, 420);
     }, 320);
     setTimeout(() => { try { loadEl.classList.add('hide'); loadEl.remove(); } catch (e) { } }, 500);
@@ -1616,6 +1643,12 @@ const loadTick = setInterval(() => {
     const pct = ready ? 100 : Math.min(92, Math.round((done / total) * 92));
     if (lfill) lfill.style.width = pct + '%';
     if (lwhat) lwhat.textContent = ready ? 'READY' : ('LOADING ASSETS  ' + Math.round((done / total) * 100) + '%');
+    // the same number on the button he is trying to press
+    try {
+      if (mPlay && document.body.classList.contains('loading')) {
+        mPlay.textContent = ready ? 'PLAY' : ('LOADING ' + Math.round((done / total) * 100) + '%');
+      }
+    } catch (e) { }
     if (ready) {
       clearInterval(loadTick);
       // the loading screen hands over to the MAIN SCREEN, not to the match
