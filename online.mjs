@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v640';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v640';
-import { initAccount } from './account.mjs?v640';
+import { Net } from './net.mjs?v641';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v641';
+import { initAccount } from './account.mjs?v641';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -71,7 +71,7 @@ export function initOnline(game) {
         <input id="on-name" maxlength="14" placeholder="your name" style="flex:1;font:700 14px system-ui,sans-serif;padding:6px 8px">
         <button class="btn" id="on-name-save" style="min-height:34px">SET</button>
       </div>
-      <div class="body" style="display:flex;flex-direction:column;gap:8px">
+      <div class="body" style="display:flex;flex-direction:column;gap:6px">
         <!-- THE ACCOUNT AND FRIENDS LIST IS THE DOOR. Nothing above it, nothing beside it: his name,
              his friends with ONLINE or OFFLINE, and the ADD box. The six-digit code is still here as
              the transport fallback but it is ONE LINE that opens on a tap, because it was eating the
@@ -94,10 +94,14 @@ export function initOnline(game) {
           <button class="btn primary" id="on-join-room" style="min-width:88px">JOIN</button>
         </div>
         </div>
+        <!-- START AND MIC SHARE ONE ROW. Stacked they pushed the START button itself 30 px below the
+             fold on a 844x390 landscape screen; side by side the whole door fits without scrolling. -->
         <div id="on-ready" style="display:flex;flex-direction:column;gap:4px;margin-top:2px">
-          <button class="btn primary" id="on-ready-btn" disabled style="min-height:46px;font-size:16px;letter-spacing:.18em">START</button>
+          <div style="display:flex;gap:8px;align-items:stretch">
+            <button class="btn primary" id="on-ready-btn" disabled style="flex:1;min-height:44px;font-size:16px;letter-spacing:.18em">START</button>
+            <button class="btn" id="on-mic-door" style="min-width:104px;min-height:44px">MIC OFF</button>
+          </div>
           <div class="hint" id="on-ready-line">you need a friend in the room first</div>
-          <button class="btn" id="on-mic-door" style="min-height:34px">MIC OFF</button>
         </div>
         <div class="state" id="on-link-info" style="display:none">-</div>
       </div>`;
