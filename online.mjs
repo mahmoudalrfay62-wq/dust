@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v676';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v676';
-import { initAccount } from './account.mjs?v676';
+import { Net } from './net.mjs?v677';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v677';
+import { initAccount } from './account.mjs?v677';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
