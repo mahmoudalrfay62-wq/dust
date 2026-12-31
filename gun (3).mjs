@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v437';
+import { Sfx } from './sfx.mjs?v558';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -884,9 +884,21 @@ export class Weapon extends Script {
                 // because the rifle's origin is not the centre of its box: it sits 0.22 m in
                 // from the rear face with the far face at 0.54 m. Take the box the mesh itself
                 // reports, so a swapped weapon needs no new constant - there are four of them.
+                // THE BOX LIVES ON A CHILD. instantiateRenderEntity() hands back a container whose
+                // children carry the render components, so r.model and r.render are both
+                // undefined and the first version of this read nothing and silently kept the
+                // 0.38 fallback - 16 cm short again. Walk the tree for the first render mesh.
                 let far = 0.38;
                 try {
-                    const mi = r.model && r.model.meshInstances && r.model.meshInstances[0];
+                    const findMi = (e) => {
+                        if (!e) return null;
+                        const rcm = e.render;
+                        if (rcm && rcm.meshInstances && rcm.meshInstances.length) return rcm.meshInstances[0];
+                        const ch = e.children || [];
+                        for (let i = 0; i < ch.length; i++) { const m = findMi(ch[i]); if (m) return m; }
+                        return null;
+                    };
+                    const mi = findMi(r);
                     const bb = mi && mi.mesh && mi.mesh.aabb;
                     if (bb && bb.halfExtents) far = bb.center.z + bb.halfExtents.z;
                 } catch (e) { }
