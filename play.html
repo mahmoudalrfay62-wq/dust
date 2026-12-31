@@ -238,7 +238,7 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
     <div class="ltag">vertical slice</div>
     <div class="lbar"><i id="lfill"></i></div>
     <div class="lwhat" id="lwhat">LOADING</div>
-    <div class="lhint">the map streams in while you wait - the bar is real, not a timer<br>if it has not arrived by 90 seconds the bar gives up and the yard opens without it</div>
+    <div class="lhint">the gate lifts when the map, the character, the weapon and the sky are all in<br>nothing opens the yard before them - if it is slow, it says what it is still waiting for</div>
   </div>
 </div>
 <script>/* THE GATE HAS TO BE ABOVE THE MENU FROM THE FIRST PAINT, not from the module. #stage is a
@@ -392,17 +392,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v691"
+    "dust-touch": "./touch.mjs?v692"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v691';
-import { initOnline } from './online.mjs?v691';
+import { initSettings } from './settings.mjs?v692';
+import { initOnline } from './online.mjs?v692';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v691';
-import { PlayerMovement } from './player-movement.mjs?v691';
-import { Weapon } from './gun.mjs?v691';
+import { Game } from './core.mjs?v692';
+import { PlayerMovement } from './player-movement.mjs?v692';
+import { Weapon } from './gun.mjs?v692';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -455,7 +455,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 691;
+const BUILD = 692;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1687,14 +1687,18 @@ const loadTick = setInterval(() => {
     }
     // THE CEILING. Whatever is missing, the player gets a game to walk around in, and the audit
     // gets the names of what never arrived instead of a screenshot of a bar.
+    // THE GATE DOES NOT GIVE UP. It used to open the yard at 90 s with whatever had arrived, which
+    // is the exact fault he asked us to remove: he walks in and finds a world that is not there.
+    // Past the ceiling the gate STAYS UP and says what it is still waiting for, and it still lifts
+    // the moment the world does arrive - a slow phone waits instead of walking into a half-built map.
     if (Date.now() - window.__dustLoadStart > LOAD_CEILING_MS) {
-      clearInterval(loadTick);
-      const missing = list.filter((a) => !a.loaded).map((a) => a.name || a.url || 'unnamed').slice(0, 12);
+      const missing = list.filter((a) => !a.loaded).map((a) => a.name || a.url || 'unnamed').slice(0, 4);
       if (!game || !game.mapReady) missing.push('mapReady');
       if (!game || !game.character) missing.push('character');
       if (!game || !game.viewmodelEntity) missing.push('viewmodelEntity');
-      liftSplash(true, missing);
-      return;
+      if (game && game._skyApplied === false) missing.push('sky');
+      window.__dustStreamGaveUp = { at: Date.now(), waitedMs: Date.now() - window.__dustLoadStart, missing: missing };
+      if (lwhat) lwhat.textContent = 'STILL WAITING FOR  ' + missing.slice(0, 3).join(', ').toUpperCase();
     }
     loadEl.textContent = 'LOADING ' + shown + '%';
   } catch (err) { /* the loader must never break the page */ }
