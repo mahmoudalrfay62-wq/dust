@@ -261,15 +261,6 @@ export function initTouchControls(mv, wp, app) {
         stick.style.height = BASE + 'px';
         stick.style.left = 'calc(' + Math.round(h * 0.09 + 18) + 'px + env(safe-area-inset-left,0px))';
         stick.style.bottom = 'calc(' + Math.round(h * 0.10) + 'px + env(safe-area-inset-bottom,0px))';
-        // MIC sits directly above the stick: the left thumb can reach it without crossing the
-        // look area, and it is clear of the FIRE/AIM cluster on the other side entirely.
-        micBtn.style.width = Math.round(BASE * 0.52) + 'px';
-        micBtn.style.height = Math.round(BASE * 0.52) + 'px';
-        micBtn.style.fontSize = Math.round(BASE * 0.52 / 6.4) + 'px';
-        micBtn.style.left = 'calc(' + Math.round(h * 0.09 + 18 + (BASE - BASE * 0.52) / 2) + 'px + env(safe-area-inset-left,0px))';
-        micBtn.style.right = 'auto';
-        micBtn.style.top = 'auto';
-        micBtn.style.bottom = 'calc(' + Math.round(h * 0.10 + BASE + GAP * 2) + 'px + env(safe-area-inset-bottom,0px))';
         knob.style.width = KNOB + 'px';
         knob.style.height = KNOB + 'px';
         knob.style.margin = (-KNOB / 2) + 'px 0 0 ' + (-KNOB / 2) + 'px';
@@ -306,6 +297,18 @@ export function initTouchControls(mv, wp, app) {
         // a real gap at every size the slider allows: at 130% the aim disc was
         // landing on the SET gear and opening settings mid-fight
         const GAP = Math.round(Math.max(6, fireS * 0.10));
+        // MIC sits directly above the stick: the left thumb can reach it without crossing the look
+        // area, and it is clear of the FIRE/AIM cluster on the other side entirely. THIS BLOCK
+        // MUST STAY BELOW GAP'S DECLARATION - it was written above it, and reading a const before
+        // its own line threw a ReferenceError that killed the whole module and left ONLINE on
+        // "COMING SOON" for everyone.
+        micBtn.style.width = Math.round(BASE * 0.52) + 'px';
+        micBtn.style.height = Math.round(BASE * 0.52) + 'px';
+        micBtn.style.fontSize = Math.round(BASE * 0.52 / 6.4) + 'px';
+        micBtn.style.left = 'calc(' + Math.round(h * 0.09 + 18 + (BASE - BASE * 0.52) / 2) + 'px + env(safe-area-inset-left,0px))';
+        micBtn.style.right = 'auto';
+        micBtn.style.top = 'auto';
+        micBtn.style.bottom = 'calc(' + Math.round(h * 0.10 + BASE + GAP * 2) + 'px + env(safe-area-inset-bottom,0px))';
         const mapSize = 76;
         // when the arrows are on, their strips own the far right edge and the whole
         // right-hand cluster sits inside them, never on top of them
