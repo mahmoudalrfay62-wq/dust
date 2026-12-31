@@ -14,7 +14,10 @@ const CORS = {
     'cache-control': 'no-store',
 };
 
-const ONLINE_MS = 45000;          // a heartbeat older than this is not "online"
+const ONLINE_MS = 90000;          // a heartbeat older than this is not "online". 45 s was tight for a
+                                  // phone that suspends the tab when he switches to WhatsApp to send his
+                                  // username: he would drop off his friend's list and flicker back. Two players
+                                  // cost nothing at 90 s, and the heartbeat itself stays at 20 s.
 const TOKEN_DAYS = 60;
 
 const json = (o, status) => new Response(JSON.stringify(o), {
