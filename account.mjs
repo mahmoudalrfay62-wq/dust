@@ -32,6 +32,9 @@ const CSS = `
   /* TWO COLUMNS IN LANDSCAPE: the squad on the left, the friends on the right. He plays at
      844x390 and a single stacked column put the friends list below the fold. */
   .acct { flex: 1 1 auto; min-height: 0; height: 100%; display: flex; flex-direction: column; gap: 6px; }
+  .acct .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px; }
+  .acct .row.search { margin: 0; }
+  .acct .fr.hit { border-color: rgba(255,138,61,.55); background: rgba(255,138,61,.10); }
   .acct .cols { display: flex; gap: 14px; align-items: stretch; flex: 1 1 auto; min-height: 0; }
   .acct .col { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; min-height: 0; }
   .acct .col.left { flex: 0 0 45%; }
@@ -128,8 +131,9 @@ export function initAccount(opts) {
 
     const paintAuth = () => {
         const html = `
-          <div class="acct-head"><span class="who">NO ACCOUNT</span><span class="tag">sign up or sign in</span></div>
-          <div class="sect">SIGN UP</div>
+          <div class="acct-head"><span class="who">SIGN IN TO PLAY ONLINE</span><span class="tag">an account is required</span></div>
+          <div class="note">the list of players and every online match need an account - name, birthday and email, nothing else</div>
+          <div class="sect">CREATE AN ACCOUNT</div>
           <div class="row"><input id="ac-user" placeholder="username (a-z 0-9 _)" autocapitalize="off" autocomplete="username"></div>
           <div class="row"><input id="ac-display" placeholder="your name, e.g. MAHMOUD" maxlength="20"></div>
           <div class="row"><input id="ac-pass" type="password" placeholder="password (6+)" autocomplete="new-password"></div>
@@ -188,38 +192,39 @@ export function initAccount(opts) {
     const WORD = { online: 'ONLINE', lobby: 'IN LOBBY', match: 'IN MATCH', offline: 'OFFLINE' };
     const stOf = (p) => p.state || (p.online ? 'online' : 'offline');
 
+    // ONE LIST. His words: take the ONLINE section and make it a list of whoever is on the server -
+    // a friend with him, or anyone else who is there - and a search for a friend by name or ID. So
+    // there are no squad slots and no second panel: the header says who he is, the box searches, and
+    // everything else is one list of names with one action each.
     const paintFriends = () => {
-        // A REPAINT IN THE MIDDLE OF A PRESS EATS THE CLICK: nothing is repainted for a moment after
-        // a press starts, so a plain click always lands on the button it started on.
-        if (performance.now() < holdPaint && mount.querySelector('.cols')) return;
+        if (performance.now() < holdPaint && mount.querySelector('.list')) return;
         const me = session.me || {};
-        const f = (data && data.friends) || [];
         const inc = (data && data.incoming) || [];
-        const out = (data && data.outgoing) || [];
         const invites = (data && data.invites) || [];
+        const out = (data && data.outgoing) || [];
         const myLobby = (data && data.myLobby) || lobby || null;
-        // THE SQUAD IS EVERYONE SHARING MY LOBBY, read from the same list the friends panel uses, so
-        // the two can never disagree about who is in it.
-        const squad = myLobby ? f.filter((p) => p.lobby && String(p.lobby) === String(myLobby)) : [];
-        squadSize = squad.length;
         const mine = lobby ? 'lobby' : 'online';
-        const slotSelf = () => `<div class="slot on"><span class="n">1</span><span class="nm">${esc((me.display || me.username || 'YOU') + ' (you)')}</span><span class="st ${mine === 'lobby' ? 'lob' : 'on'}">${WORD[mine]}</span></div>`;
-        const slot = (n, p) => p
-            ? `<div class="slot on"><span class="n">${n}</span><span class="nm">${esc(p.display || p.username)}</span><span class="st ${stOf(p) === 'match' ? 'mat' : 'on'}">${WORD[stOf(p)] || 'ONLINE'}</span></div>`
-            : `<div class="slot"><span class="n">${n}</span><span class="nm empty">${n === 1 ? 'YOU' : 'EMPTY'}</span></div>`;
-        const row = (p, kind) => {
+        const list = (players || []).slice();
+        // SEARCH RESULTS SIT ON TOP OF THE LIST, marked, so the thing he looked for is where he looks.
+        const seen = new Set();
+        const rows = [];
+        for (const p of (found || [])) { rows.push({ p: p, hit: true }); seen.add(p.username); }
+        for (const p of list) { if (!seen.has(p.username)) rows.push({ p: p, hit: false }); }
+        // the squad is still what gates START; it just has no panel of its own any more
+        squadSize = list.filter((p) => p.friend && p.lobby && String(p.lobby) === String(myLobby)).length;
+        const row = (p, hit) => {
             const st = stOf(p);
             const note = notes[p.username];
-            const act = kind === 'incoming'
-                ? `<button class="btn go" data-accept="${esc(p.username)}">ACCEPT</button><button class="btn" data-decline="${esc(p.username)}">DECLINE</button>`
-                : kind === 'outgoing'
-                    ? '<span class="st wait">WAITING</span>'
-                    : (st === 'lobby'
-                        ? `<button class="btn go" data-join="${esc(p.username)}">JOIN</button>`
-                        : (st === 'online' || st === 'match'
-                            ? `<button class="btn" data-invite="${esc(p.username)}">INVITE</button>`
-                            : ''));
-            return `<div class="fr">
+            let act = '';
+            if (p.you) act = '<span class="st on">YOU</span>';
+            else if (p.friend) {
+                if (st === 'lobby') act = `<button class="btn go" data-join="${esc(p.username)}">JOIN</button>`;
+                else if (st === 'online' || st === 'match') act = `<button class="btn" data-invite="${esc(p.username)}">INVITE</button>`;
+                else act = '<span class="st off">FRIEND</span>';
+            } else {
+                act = `<button class="btn go" data-adduser="${esc(p.username)}">ADD</button>`;
+            }
+            return `<div class="fr${hit ? ' hit' : ''}">
                 <span class="nm">${esc(p.display || p.username)}</span>
                 <span class="st ${st === 'offline' ? 'off' : st === 'match' ? 'mat' : st === 'lobby' ? 'lob' : 'on'}">${note ? esc(note) : (WORD[st] || 'OFFLINE')}</span>
                 ${act}
@@ -232,49 +237,41 @@ export function initAccount(opts) {
             <span class="st ${mine}">${WORD[mine]}</span>
             <button class="out" id="ac-out">SIGN OUT</button>
           </div>
-          <div class="cols">
-            <div class="col left">
-              <div class="sect">SQUAD</div>
-              ${slotSelf()}
-              ${slot(2, squad[0])}
-              ${slot(3, squad[1])}
-              ${slot(4, squad[2])}
-              <div id="ac-start-slot"></div>
-            </div>
-            <div class="col right">
-              ${invites.length ? invites.map((v) => `<div class="inv">
-                  <span class="nm">${esc(v.display || v.username)} invited you to their lobby</span>
-                  <button class="btn go" data-inv-accept="${esc(v.username)}">ACCEPT</button>
-                  <button class="btn" data-inv-decline="${esc(v.username)}">DECLINE</button>
-                </div>`).join('') : ''}
-              ${inc.length ? inc.map((p) => `<div class="fr req">
-                  <span class="nm">${esc(p.display || p.username)} wants to add you</span>
-                  <button class="btn go" data-accept="${esc(p.username)}">ACCEPT</button>
-                  <button class="btn" data-decline="${esc(p.username)}">DECLINE</button>
-                </div>`).join('') : ''}
-              <div class="sect">FRIENDS${f.length ? '' : ' - none yet'}</div>
-              ${f.length ? f.map((p) => row(p, 'friends')).join('') : '<div class="note">add someone by their username below</div>'}
-              ${out.length ? out.map((p) => row(p, 'outgoing')).join('') : ''}
-              <div class="row"><input id="ac-add" placeholder="add a friend by username" autocapitalize="off">
-                <button class="btn go" id="ac-add-btn">ADD</button></div>
-              <div class="note" id="ac-msg">${esc(lastMsg.text || '')}</div>
-            </div>
+          <div class="row search">
+            <input id="ac-q" placeholder="search a friend by name or ID" autocapitalize="off" value="${esc(lastQuery)}">
+            <button class="btn" id="ac-search">SEARCH</button>
+          </div>
+          <div class="list">
+            ${invites.map((v) => `<div class="inv">
+                <span class="nm">${esc(v.display || v.username)} invited you to their lobby</span>
+                <button class="btn go" data-inv-accept="${esc(v.username)}">ACCEPT</button>
+                <button class="btn" data-inv-decline="${esc(v.username)}">DECLINE</button>
+              </div>`).join('')}
+            ${inc.map((p) => `<div class="fr req">
+                <span class="nm">${esc(p.display || p.username)} wants to add you</span>
+                <button class="btn go" data-accept="${esc(p.username)}">ACCEPT</button>
+                <button class="btn" data-decline="${esc(p.username)}">DECLINE</button>
+              </div>`).join('')}
+            ${out.map((p) => `<div class="fr">
+                <span class="nm">${esc(p.display || p.username)}</span>
+                <span class="st wait">WAITING</span>
+              </div>`).join('')}
+            ${rows.length ? rows.map((r) => row(r.p, r.hit)).join('')
+                : '<div class="note">nobody else is on the server right now - search for a friend by name or ID above</div>'}
           </div>`;
-        const sig = [me.username, mine, squad.map((p) => p.username).join(','),
-            f.map((p) => p.username + stOf(p) + (p.lobby || '')).join(','),
+        const sig = [me.username, mine, lastQuery,
+            rows.map((r) => r.p.username + stOf(r.p) + (r.p.lobby || '') + (r.hit ? 'h' : '')).join(','),
             inc.map((p) => p.username).join(','), out.map((p) => p.username).join(','),
             invites.map((v) => v.username + v.lobby).join(','),
             Object.keys(notes).map((k) => k + notes[k]).join(','), lastMsg.text || ''].join('|');
-        if (sig === lastSig && mount.querySelector('.cols')) return;   // nothing changed: do not touch the DOM
+        if (sig === lastSig && mount.querySelector('.list')) return;
         lastSig = sig;
         mount.innerHTML = html;
-        const q = (id) => mount.querySelector('#' + id);
     };
 
-    // ONE DELEGATED HANDLER ON THE MOUNT ITSELF. The panel repaints on every poll, and a button that
-    // is replaced between the press and the release never fires its own click - which is exactly why
-    // a plain click did nothing while a fast pointer sequence worked. The listener lives on the mount,
-    // so it survives every repaint, and repaints are held off for a moment after a press starts.
+    // ONE DELEGATED HANDLER ON THE MOUNT. The list repaints on its poll, so a button replaced
+    // between the press and the release would never fire its own click; this listener lives on the
+    // container, a press starts the action immediately, and repaints are held off after a press.
     let holdPaint = 0;
     let lastSig = '';
     let invitedTo = null;
@@ -283,16 +280,15 @@ export function initAccount(opts) {
         lastMsg = { text: t || '', kind: k || '' };
         const n = mount.querySelector('#ac-msg');
         if (n) { n.textContent = t || ''; n.className = 'note' + (k ? ' ' + k : ''); }
+        else paintFriends();
     };
     const act = async (e) => {
         const el = (e.target && e.target.closest) ? e.target.closest(
-            '[data-accept],[data-decline],[data-invite],[data-inv-accept],[data-inv-decline],[data-join],#ac-out,#ac-add-btn') : null;
+            '[data-accept],[data-decline],[data-invite],[data-inv-accept],[data-inv-decline],[data-join],[data-adduser],#ac-out,#ac-add-btn,#ac-search') : null;
         if (!el) return;
-        // ONE PRESS, ONE ACTION. pointerdown, touchend and click all land here; the first one wins
-        // and the rest of the sequence for the same button is ignored.
         const key = (el.id || '') + '|' + (el.getAttribute('data-accept') || el.getAttribute('data-decline') ||
             el.getAttribute('data-invite') || el.getAttribute('data-inv-accept') || el.getAttribute('data-inv-decline') ||
-            el.getAttribute('data-join') || '');
+            el.getAttribute('data-join') || el.getAttribute('data-adduser') || '');
         if (lastAct.key === key && performance.now() - lastAct.at < 800) return;
         lastAct = { key: key, at: performance.now() };
         try { if (e.cancelable) e.preventDefault(); e.stopPropagation(); } catch (err) { }
@@ -300,19 +296,36 @@ export function initAccount(opts) {
         try {
             if (el.id === 'ac-out') {
                 try { await call('/api/auth/logout', {}); } catch (err) { }
-                session = null; save(null); data = null; paint(); opts.onSignedOut && opts.onSignedOut();
+                session = null; save(null); data = null; players = []; found = []; paint();
+                opts.onSignedOut && opts.onSignedOut();
+                return;
+            }
+            if (el.id === 'ac-search') {
+                const inp = mount.querySelector('#ac-q');
+                lastQuery = ((inp && inp.value) || '').trim();
+                if (!lastQuery) { found = []; say(''); paintFriends(); return; }
+                const r = await call('/api/search?q=' + encodeURIComponent(lastQuery), null, 'GET');
+                found = (r.body && r.body.found) || [];
+                say(found.length ? '' : 'no player called ' + lastQuery, found.length ? '' : 'bad');
+                paintFriends();
+                return;
+            }
+            if (val('data-adduser')) {
+                const u = val('data-adduser');
+                const r = await call('/api/friends/request', { username: u });
+                if (r.body && r.body.ok) say(r.body.state === 'friends' ? 'you are friends now' : 'request sent to ' + u + ' - they appear in the list until they accept', 'good');
+                else say((r.body && r.body.error) || 'could not send that', 'bad');
+                await refresh();
                 return;
             }
             if (el.id === 'ac-add-btn') {
                 const inp = mount.querySelector('#ac-add');
                 const u = ((inp && inp.value) || '').trim().toLowerCase();
                 if (!u) { say('type their username', 'bad'); return; }
-                let r;
-                try { r = await call('/api/friends/request', { username: u }); }
-                catch (err) { say('could not reach the server - try again', 'bad'); return; }
+                const r = await call('/api/friends/request', { username: u });
                 if (r.body && r.body.ok) {
                     const who = (r.body.with && (r.body.with.display || r.body.with.username)) || u;
-                    say(r.body.state === 'friends' ? who + ' is now your friend' : 'request sent to ' + who + ' - they appear below until they accept', 'good');
+                    say(r.body.state === 'friends' ? who + ' is now your friend' : 'request sent to ' + who + ' - they appear in the list until they accept', 'good');
                     if (inp) inp.value = '';
                 } else say((r.body && r.body.error) || 'could not send that', 'bad');
                 await refresh();
@@ -395,6 +408,9 @@ export function initAccount(opts) {
     mount.addEventListener('touchstart', () => { holdPaint = performance.now() + 700; }, { passive: true, capture: true });
 
     let lastMsg = { text: '', kind: '' };
+    let players = [];        // everyone on the server right now
+    let found = [];          // the last search
+    let lastQuery = '';
     let squadSize = 0;
     let playing = false;
 
@@ -403,6 +419,10 @@ export function initAccount(opts) {
         if (!session || busy) return;
         busy = true;
         try {
+            try {
+                const pl = await call('/api/players', null, 'GET');
+                if (pl.body && pl.body.ok) players = pl.body.players || [];
+            } catch (e) { }
             const r = await call('/api/friends', null, 'GET');
             if (r.body && r.body.ok) {
                 // A REQUEST THAT BECAME A FRIENDSHIP HAS TO SAY SO. The row already read FRIENDS with the
