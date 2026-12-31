@@ -1,5 +1,5 @@
-import { Net } from './net.mjs?v562';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v562';
+import { Net } from './net.mjs?v563';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v563';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -21,8 +21,12 @@ const CSS = `
   #dust-online .tab { padding: 7px 16px; border: 1px solid rgba(200,216,232,.18); border-radius: 4px; cursor: pointer;
     letter-spacing: .16em; color: #9fb6c9; background: rgba(255,255,255,.03); }
   #dust-online .tab.on { color: #fff; border-color: #ff8a3d; background: rgba(255,138,61,.14); }
+  /* THE PANEL MUST FIT OR SCROLL IN LANDSCAPE. He plays in landscape, and at 844x390 the content
+     ran to y=446 with nothing reachable below the fold - MIC and the status line were simply gone.
+     A hard max-height on the scrolling body means it scrolls inside the viewport whatever the
+     parent's transform is doing. */
   #dust-online .body { max-width: 640px; width: 100%; flex: 1 1 auto; min-height: 0; overflow-y: auto;
-    overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 14px; }
+    max-height: calc(100vh - 104px); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding-bottom: 14px; }
   #dust-online .head .sub { font-size: 9px; letter-spacing: .18em; color: #7f97ab; white-space: nowrap;
     overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #dust-online .head .btn { margin-left: auto; flex: 0 0 auto; min-height: 40px; padding: 8px 20px; }
@@ -46,7 +50,9 @@ const CSS = `
      568 px tall with the browser's own chrome eating more; the door used to end at 562 of 576.
      Nothing is removed here - the same controls, tighter. */
   @media (max-height: 640px) {
-    #dust-online .body { gap: 5px !important; }
+    #dust-online { padding: 5px 8px 0 !important; }
+    #dust-online .tab { padding: 5px 12px !important; }
+    #dust-online .body { max-height: calc(100vh - 82px) !important; gap: 5px !important; }
     #dust-online .head { margin-bottom: 5px !important; }
     #dust-online .tabs { margin-bottom: 5px !important; }
     #dust-online #on-list { max-height: 62px !important; }
@@ -185,7 +191,8 @@ export function initOnline(game) {
             const hasRoom = !!(window.DUST_NET && (window.DUST_NET.room || window.DUST_NET.state === 'connected'));
             if (ready.started) { line.textContent = 'starting the match'; line.style.display = ''; }
             else if (connected) { line.textContent = 'you are both in - press START, it starts for both of you'; line.style.display = ''; }
-            else if (hasRoom) { line.style.display = 'none'; }
+            // HE HAS A ROOM AND NOBODY IN IT: say that, do not instruct him to make one.
+            else if (hasRoom) { line.textContent = 'waiting for your friend - START works once they are in'; line.style.display = ''; }
             else { line.textContent = 'make a room or join one, then press START'; line.style.display = ''; }
         }
     };
@@ -267,7 +274,15 @@ export function initOnline(game) {
     });
     tap($('on-ready-btn'), () => {
         const t = window.DUST_NET;
-        if (!t || t.state !== 'connected') { setState('join a room first - then press START', 'bad'); return; }
+        if (!t || t.state !== 'connected') {
+            // HE MAY ALREADY HAVE A ROOM. Telling a host to "join a room first" is the panel
+            // instructing him to do the thing he has done; say what is actually true.
+            const mine = (window.DUST_ROOMS && window.DUST_ROOMS.room) || '';
+            setState(mine
+                ? 'waiting for your friend to join room ' + mine + ' - START works once they are in'
+                : 'make a room, or join one, then press START', 'bad');
+            return;
+        }
         try { if (t.send) t.send({ t: 'start' }); } catch (e) { }
         startBoth();
     });
@@ -345,6 +360,7 @@ export function initOnline(game) {
         listBusy = false;
     };
     setInterval(() => { if (panelOpen) pollList(); }, 3000);
+    setInterval(() => { if (panelOpen) { try { paintReady(); } catch (e) { } } }, 1000);
     pollList();
 
     // ONE TAP TO COPY, ONE TAP TO PASTE, ONE TAP TO SEND. He copies the digits one-handed while
