@@ -91,6 +91,7 @@ function applyName(display) {
 export function initAccount(opts) {
     const mount = opts.mount;
     const onJoinLobby = opts.onJoinLobby || (() => { });
+    const ensureLobby = opts.ensureLobby || (async () => null);
     const style = document.createElement('style');
     style.textContent = CSS;
     document.head.appendChild(style);
@@ -193,6 +194,7 @@ export function initAccount(opts) {
         const squad = myLobby ? f.filter((p) => p.lobby && String(p.lobby) === String(myLobby)) : [];
         squadSize = squad.length;
         const mine = lobby ? 'lobby' : 'online';
+        const slotSelf = () => `<div class="slot on"><span class="n">1</span><span class="nm">${esc((me.display || me.username || 'YOU') + ' (you)')}</span><span class="st ${mine === 'lobby' ? 'lob' : 'on'}">${WORD[mine]}</span></div>`;
         const slot = (n, p) => p
             ? `<div class="slot on"><span class="n">${n}</span><span class="nm">${esc(p.display || p.username)}</span><span class="st ${stOf(p) === 'match' ? 'mat' : 'on'}">${WORD[stOf(p)] || 'ONLINE'}</span></div>`
             : `<div class="slot"><span class="n">${n}</span><span class="nm empty">${n === 1 ? 'YOU' : 'EMPTY'}</span></div>`;
@@ -224,7 +226,7 @@ export function initAccount(opts) {
           <div class="cols">
             <div class="col">
               <div class="sect">SQUAD</div>
-              ${slot(1, { display: (me.display || me.username || 'YOU') + ' (you)' })}
+              ${slotSelf()}
               ${slot(2, squad[0])}
               ${slot(3, squad[1])}
               ${slot(4, squad[2])}
@@ -276,6 +278,9 @@ export function initAccount(opts) {
         mount.querySelectorAll('[data-invite]').forEach((b) => {
             b.onclick = async () => {
                 const u = b.getAttribute('data-invite');
+                // an invitation needs a lobby of his own, and it is opened right here, invisibly
+                msg('inviting ' + u + '…');
+                try { await ensureLobby(); } catch (e) { }
                 const r = await call('/api/invite', { username: u });
                 if (r.body && r.body.ok) msg('invited ' + ((r.body.invited && r.body.invited.display) || u) + ' - they will see it', 'good');
                 else msg((r.body && r.body.error) || 'could not invite them', 'bad');

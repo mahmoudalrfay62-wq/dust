@@ -1,6 +1,6 @@
-import { Net } from './net.mjs?v645';
-import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v645';
-import { initAccount } from './account.mjs?v645';
+import { Net } from './net.mjs?v646';
+import { Rooms, listRooms, listPresence, registerRoom, dropRoom } from './rooms.mjs?v646';
+import { initAccount } from './account.mjs?v646';
 
 // The ONLINE panel: host or join, manual signalling, and a state line the player
 // can act on. Built to the same shape as the settings panel so it does not look
@@ -247,6 +247,7 @@ export function initOnline(game) {
             // ONE TAP IN: the friend's lobby code comes from the server and goes straight to the
             // peer transport. If it cannot connect, the row itself says so - not a status line
             // somewhere else on the panel.
+            ensureLobby,
             onJoinLobby: (code, username) => {
                 setState('joining ' + (username || 'your friend') + '…', 'ok');
                 joinByCode(code);
@@ -448,47 +449,42 @@ export function initOnline(game) {
         } catch (e) { return 'player ' + Math.random().toString(36).slice(2, 6).toUpperCase(); }
     };
     let presenceOn = false;
+    // OPENING THE PANEL PUTS HIM ONLINE, NOT IN A LOBBY. In PUBG a friend's row says ONLINE when he
+    // is sitting in the menu, and INVITE is the action. A lobby is only opened when he actually
+    // invites somebody, or when he accepts someone else's invitation.
     const startPresence = async () => {
         if (presenceOn) return;
         presenceOn = true;
         const name = playerName();
         try {
-            if (rooms.role === 'host' && rooms.room) {
-                registerRoom(rooms.room, name, 1, 'DUSTP·');
-                // TELL THE SERVER WHICH LOBBY HE IS IN. Without this a friend sees him ONLINE and no
-                // JOIN, which is the one thing the whole account path exists to produce.
-                try { if (account) account.setLobby(rooms.room); } catch (e) { }
-                return;
-            }
-            try { if (rooms.close) rooms.close(); } catch (e) { }
-            try { if (net.close) net.close(); } catch (e) { }
-            const digits = Rooms.six();
-            useTransport(rooms);
-            rooms._name = name;
-            await rooms.hostRoom(digits, name);
-            rooms._presTag = 'DUSTP·';          // so a reconnect re-registers under the same tag
-            registerRoom(digits, name, 1, 'DUSTP·');
-            // THE FRIEND'S JOIN NEEDS A LOBBY CODE FROM THE HEARTBEAT, and this is where the host
-            // gets one. It never appears on screen.
-            try { if (account) account.setLobby(digits); } catch (e) { }
-            showCreated(true); showJoining(false); showOld(false);
-            // DO NOT PAINT OVER A CONNECTION THAT ALREADY LANDED. This message is written after an
-            // await, so a friend who joined in the meantime had his "connected" replaced by "you
-            // are online" - a healthy match reading like it never connected.
-            if (rooms.state !== 'connected') {
-                // SAY THE ACCOUNT NAME, NOT "player 832", AND NEVER A CODE. Once he is signed in the
-                // name on this line is the name his friends see, and the only thing left to do is
-                // tap a friend in the list.
-                const who = (() => { try { const a = window.DUST_ACCOUNT && window.DUST_ACCOUNT.me(); return (a && (a.display || a.username)) || name; } catch (e) { return name; } })();
-                setState('you are online as ' + who, 'ok');
-            }
+            if (account) account.setLobby(null);
+            const who = (() => { try { const a = window.DUST_ACCOUNT && window.DUST_ACCOUNT.me(); return (a && (a.display || a.username)) || name; } catch (e) { return name; } })();
+            setState('you are online as ' + who, 'ok');
             paintReady();
         } catch (err) {
             presenceOn = false;
             setState('could not go online - ' + (err.message || 'try again'), 'bad');
-            showOld(true);
         }
     };
+    // THE LOBBY EXISTS THE MOMENT HE INVITES SOMEONE. It is generated here, registered under the
+    // account and never shown: no digits on screen anywhere.
+    // a function declaration, so the account panel can be handed it before this line runs
+    async function ensureLobby() {
+        try {
+            if (rooms.room && rooms.role === 'host') return rooms.room;
+            try { if (rooms.close) rooms.close(); } catch (e) { }
+            try { if (net.close) net.close(); } catch (e) { }
+            const digits = Rooms.six();
+            useTransport(rooms);
+            rooms._name = playerName();
+            await rooms.hostRoom(digits, playerName());
+            rooms._presTag = 'DUSTP·';
+            try { registerRoom(digits, playerName(), 1, 'DUSTP·'); } catch (e) { }
+            try { if (account) account.setLobby(digits); } catch (e) { }
+            paintReady();
+            return digits;
+        } catch (e) { setState('could not open a lobby - ' + (e.message || 'try again'), 'bad'); return null; }
+    }
 
     // NAME, ONCE. It is remembered on the device and re-registered immediately, so his friend
     // sees a name he recognises instead of another "player 832".
