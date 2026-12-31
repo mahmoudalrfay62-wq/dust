@@ -27,8 +27,8 @@ const CSS = `
      the invitation had gone (a word instead of a button) was 31 px, so the box re-cut itself shorter
      the moment he tapped something - 78 px became 66 px with nothing else changed. Every row is now the
      same height, so the list cannot change size because an action turned into a word. */
+  .acct .list .fr { min-height: 43px; box-sizing: border-box; }
   .acct .fr { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: 4px;
-    box-sizing: border-box; min-height: 43px;
     background: rgba(255,255,255,.04); border: 1px solid rgba(200,216,232,.12); }
   .acct .fr .nm { font: 700 13px ui-monospace, monospace; letter-spacing: .08em; color: #eaf3fa; flex: 1; min-width: 0;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
