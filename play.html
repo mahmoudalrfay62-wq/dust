@@ -384,17 +384,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v689"
+    "dust-touch": "./touch.mjs?v690"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v689';
-import { initOnline } from './online.mjs?v689';
+import { initSettings } from './settings.mjs?v690';
+import { initOnline } from './online.mjs?v690';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v689';
-import { PlayerMovement } from './player-movement.mjs?v689';
-import { Weapon } from './gun.mjs?v689';
+import { Game } from './core.mjs?v690';
+import { PlayerMovement } from './player-movement.mjs?v690';
+import { Weapon } from './gun.mjs?v690';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -447,7 +447,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 689;
+const BUILD = 690;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1642,7 +1642,16 @@ const loadTick = setInterval(() => {
     // is why it holds at 92 until the map reports ready instead of pretending to finish
     const pct = ready ? 100 : Math.min(92, Math.round((done / total) * 92));
     if (lfill) lfill.style.width = pct + '%';
-    if (lwhat) lwhat.textContent = ready ? 'READY' : ('LOADING ASSETS  ' + Math.round((done / total) * 100) + '%');
+    // ONE NUMBER FOR EVERY SURFACE. The splash line and the button counted differently: the line
+    // showed the raw asset percentage, which sits at 0 for the first minute (measured on the served
+    // 688), while the button showed whichever of the asset count and the elapsed clock was further
+    // along. Two numbers for one load is the same fault as two writers for one value - he reads both,
+    // sees them disagree, and trusts neither. Both now show the same figure, and it never reaches 100
+    // before the load is actually done: 100 is the load's own claim, not a progress report.
+    const aPct = Math.round((done / total) * 100);
+    const tPct = Math.round(((Date.now() - (window.__dustLoadStart || Date.now())) / LOAD_CEILING_MS) * 100);
+    const shown = ready ? 100 : Math.min(99, Math.max(aPct, tPct));
+    if (lwhat) lwhat.textContent = ready ? 'READY' : ('LOADING ASSETS  ' + shown + '%');
     // the same number on the button he is trying to press - but the ASSET count is not a number that
     // moves early on. Measured on the served 688: for the first minute app.assets.list() holds ONE
     // asset with none loaded, so the button sat at a static "LOADING 0%" - a number that never moves
@@ -1650,9 +1659,7 @@ const loadTick = setInterval(() => {
     // button shows whichever is further along. It can never claim 100 before the load is done.
     try {
       if (mPlay && document.body.classList.contains('loading')) {
-        const aPct = Math.round((done / total) * 100);
-        const tPct = Math.min(95, Math.round(((Date.now() - (window.__dustLoadStart || Date.now())) / LOAD_CEILING_MS) * 100));
-        mPlay.textContent = ready ? 'PLAY' : ('LOADING ' + Math.max(aPct, tPct) + '%');
+        mPlay.textContent = ready ? 'PLAY' : ('LOADING ' + shown + '%');
       }
     } catch (e) { }
     if (ready) {
@@ -1672,7 +1679,7 @@ const loadTick = setInterval(() => {
       liftSplash(true, missing);
       return;
     }
-    loadEl.textContent = 'LOADING ' + Math.min(99, Math.round((done / total) * 100)) + '%';
+    loadEl.textContent = 'LOADING ' + shown + '%';
   } catch (err) { /* the loader must never break the page */ }
 }, 250);
 
