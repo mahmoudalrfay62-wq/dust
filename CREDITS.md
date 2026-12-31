@@ -95,3 +95,5 @@ in a game that may be published is a real risk.
 - `assets/anims-core.glb` - the procedural body's clip set. Provenance unknown.
 - `coverfire_map.glb`, `fennec.glb`, `velikan.glb` - map/vehicle models. Provenance unknown.
 - `assets/sky-4k.jpg`, `assets/sky-sunset-4k.jpg` - sky panoramas. Provenance unknown.
+
+- `knight.glb` - "Character Pack: Adventurers" by **Kay Lousberg (KayKit)**, **CC0**: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 (Characters/gltf/Knight.glb). Textured, rigged, 76 authored clips on one skeleton (Idle, Walk, Run, Jump, Dodge, Lie_Down/Lie_Idle/Lie_StandUp, Ranged Aim/Reload/Shoot, Death). Used as the PLAYER's third-person body with the armour meshes switched off; the same pack carries Rogue / Mage / Barbarian on the same rig. `?body=kev` reverts to the previous body.
