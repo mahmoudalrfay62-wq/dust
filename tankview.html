@@ -110,7 +110,7 @@ document.getElementById('spin').onclick = (e) => { spin = !spin; e.currentTarget
 
 // the model
 let tank = null, info = null;
-app.assets.loadFromUrl('./tank.glb?v=553', 'container', (err, asset) => {
+app.assets.loadFromUrl('./tank.glb?v=562', 'container', (err, asset) => {
   const line = document.getElementById('line');
   if (err || !asset || !asset.resource) { line.textContent = 'could not load tank.glb: ' + (err && err.message || 'unknown'); return; }
   tank = asset.resource.instantiateRenderEntity();
