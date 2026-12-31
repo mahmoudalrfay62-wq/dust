@@ -241,6 +241,11 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
     <div class="lhint">the map streams in while you wait - the bar is real, not a timer<br>if it has not arrived by 90 seconds the bar gives up and the yard opens without it</div>
   </div>
 </div>
+<script>/* THE GATE HAS TO BE ABOVE THE MENU FROM THE FIRST PAINT, not from the module. #stage is a
+stacking context (it carries a transform), so anything inside it paints under #boot whatever its
+z-index. This moves the gate to the body here, in the markup, before a single byte of the module
+has downloaded - the module repeats the move as a no-op. */
+(function () { var l = document.getElementById('loading'); if (l && l.parentElement !== document.body) { try { document.body.appendChild(l); } catch (e) { } } })();</script>
 <div id="boot">
   <div class="menu">
     <div class="title"><span class="dust">DUST</span><span class="tag">vertical slice</span></div>
@@ -283,7 +288,10 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 </div>
 <style>
   /* the loading screen covers everything until the world exists */
-  #loading { position: fixed; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center;
+  /* ABOVE THE MENU, NOT UNDER IT. This was z-index 120 and #boot is 315, so the splash has
+     never once been on his screen - it painted underneath the menu from the first frame. The
+     gate is the only thing he is supposed to see until the world is in, so it sits above it. */
+  #loading { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center;
     background: radial-gradient(120% 90% at 50% 20%, #2a1a16 0%, #120e12 55%, #0a0a0c 100%); color: #f3e6d6;
     font-family: ui-sans-serif, system-ui, sans-serif; transition: opacity .35s ease; }
   #loading.gone { opacity: 0; pointer-events: none; }
@@ -384,17 +392,17 @@ else { var _st = document.createElement('style'); _st.textContent = '#view-toggl
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v690"
+    "dust-touch": "./touch.mjs?v691"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v690';
-import { initOnline } from './online.mjs?v690';
+import { initSettings } from './settings.mjs?v691';
+import { initOnline } from './online.mjs?v691';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v690';
-import { PlayerMovement } from './player-movement.mjs?v690';
-import { Weapon } from './gun.mjs?v690';
+import { Game } from './core.mjs?v691';
+import { PlayerMovement } from './player-movement.mjs?v691';
+import { Weapon } from './gun.mjs?v691';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -447,7 +455,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 690;
+const BUILD = 691;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1303,6 +1311,10 @@ const stop = (el, fn) => {
 // Before this he sat in front of the lobby with no indicator and was dropped straight
 // into a round he could not leave.
 const loadingEl = document.getElementById('loading');
+// AND IT HAS TO LEAVE #stage TO DO IT. #stage carries a transform, which makes it a stacking
+// context: a child of it can have any z-index it likes and still paint under #boot, because the
+// whole of #stage is below #boot. Moving the gate to the body is what makes 400 mean anything.
+try { if (loadingEl && loadingEl.parentElement !== document.body) document.body.appendChild(loadingEl); } catch (e) { }
 const lfill = document.getElementById('lfill');
 const lwhat = document.getElementById('lwhat');
 let chosenMode = 'dm';
@@ -1637,7 +1649,12 @@ const loadTick = setInterval(() => {
     // waiting on them here put 7.5 MB in front of the first frame for nothing. They stream in behind
     // the menu; the body and the weapon are the same files, arriving a moment later. If the weapon is
     // ever missing at spawn, this line is what went too far.
-    const ready = !!(game && game.mapReady);
+    // THE GATE LIFTS WHEN THE WORLD IS IN, NOT WHEN THE MAP IS. It used to lift on mapReady
+    // alone, and the character and the weapon streamed in behind him - which is exactly what he
+    // described: he is inside the world before it has arrived, and finds glitches. Everything a
+    // match needs is now required here. The 90 s ceiling below is still the escape hatch, and it
+    // records what was missing rather than pretending.
+    const ready = !!(game && game.mapReady && game.character && game.viewmodelEntity && game._skyApplied !== false);
     // the bar is the real asset count, and the last stretch is the world build, which
     // is why it holds at 92 until the map reports ready instead of pretending to finish
     const pct = ready ? 100 : Math.min(92, Math.round((done / total) * 92));
