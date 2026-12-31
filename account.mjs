@@ -141,6 +141,7 @@ export function initAccount(opts) {
           <div class="row"><input id="ac-birth" type="date" placeholder="birthday"></div>
           <div class="row"><button class="btn go" id="ac-register">CREATE ACCOUNT</button><button class="btn" id="ac-login">I HAVE ONE</button></div>
           <div class="note" id="ac-note">one account per player - your name, birthday and email, nothing else</div>`;
+        mount.innerHTML = html;
         bindAuth();
     };
 
