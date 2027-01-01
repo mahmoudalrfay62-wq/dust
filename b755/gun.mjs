@@ -322,6 +322,23 @@ export class Weapon extends Script {
     // viewmodel drawing nothing. Measured on the served 755: the held weapon's entity Wpn_MP5SD
     // enabled = FALSE while the HUD read SPAS-12, and the whole viewmodel contributed no meshes.
     // Both callers now come here, and this list is taken once, before any model exists.
+    // THE GUN THE VIEWMODEL WAS BUILT WITH. Measured on the served 755, the Viewmodel layer's ten
+    // meshes all hang from attachment_vm_sm_victor_receiver_skeleton, an FBX receiver - that is the
+    // weapon he has actually been looking at. It has to go when a real model arrives, or the frame
+    // shows two guns in the same place.
+    hideLegacyViewmodel() {
+        try {
+            let found = null;
+            const walk = (e) => { if (found || !e) return; if (/sm_victor|attachment_vm/i.test(String(e.name || ''))) { found = e; return; } for (const c of e.children) walk(c); };
+            walk(this.app.root);
+            if (!found) return null;
+            let top = found;
+            while (top.parent && top.parent.name !== 'Viewmodel' && top.parent !== this.vm) top = top.parent;
+            top.enabled = false;
+            return top.name || '?';
+        } catch (e) { return null; }
+    }
+
     hideProceduralParts() {
         if (!this.vm) return;
         if (!this._procParts) this._procParts = this.vm.children.slice();
@@ -346,6 +363,35 @@ export class Weapon extends Script {
         this.vm.addChild(entity);
         entity.enabled = true;
         this.modelEntity = entity;
+        // REGISTER WITH THE VIEWMODEL LAYER. The model is added to the scene graph after the engine
+        // has built the Viewmodel layer's render list, so its meshes exist, sit on the right layer,
+        // report visible, and are never submitted - v687 with the bots, exactly. Measured on the
+        // served 755: the layer held 10 meshes and every one belonged to the legacy victor skin;
+        // zero belonged to the held weapon. Register by hand, the way spawnBots does.
+        try {
+            const vl = this.app && this.app.scene.layers.getLayerByName('Viewmodel');
+            if (vl) {
+                const mis = [];
+                const reg = (e) => {
+                    const r = e.render;
+                    if (r && r.meshInstances) {
+                        try { r.layers = [vl]; } catch (err) { }
+                        for (const mi of r.meshInstances) { mi.layer = vl; mi.visible = true; mis.push(mi); }
+                    }
+                    for (const c of e.children) reg(c);
+                };
+                reg(entity);
+                const missing = mis.filter((mi) => vl.meshInstances.indexOf(mi) < 0);
+                if (missing.length) vl.addMeshInstances(missing, false);
+                // AND THE LEGACY GUN GOES, or he holds two. The victor skin is the weapon the
+                // viewmodel was built with; it is what every frame all night actually showed.
+                const hidden = this.hideLegacyViewmodel();
+                console.log('vm layer now ' + vl.meshInstances.length + ' meshes; model ' + (entity.name || '?') +
+                            ' registered ' + missing.length + '; legacy hidden: ' + (hidden || 'none found'));
+            } else {
+                console.warn('vm layer missing: the attached model will not be drawn');
+            }
+        } catch (e) { console.warn('vm register', e && e.message); }
         // A MODEL THAT IS ATTACHED AND NEVER SUBMITTED IS THE FAULT THIS CLASS KEEPS HIDING. Count
         // the visible mesh instances and say the number, so "attached true" can never stand in for
         // a picture again.
