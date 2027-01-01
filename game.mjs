@@ -1,9 +1,9 @@
 import { Script, Vec3, Vec2, Color, Entity, StandardMaterial, Texture, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR } from 'playcanvas';
-import { PlayerMovement } from './player-movement.mjs?v712';
-import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v712';
+import { PlayerMovement } from './player-movement.mjs?v713';
+import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v713';
 import { isTouchDevice, initTouchControls } from 'dust-touch';
-import { VoxelWorld } from './voxel.mjs?v712';
-import { Weapon } from './gun.mjs?v712';
+import { VoxelWorld } from './voxel.mjs?v713';
+import { Weapon } from './gun.mjs?v713';
 
 // Vertical slice bootstrap. Attach this one script to a single entity and it builds
 // the world, the player rig, the weapon and the HUD at runtime.
