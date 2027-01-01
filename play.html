@@ -392,17 +392,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v695"
+    "dust-touch": "./touch.mjs?v710"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v695';
-import { initOnline } from './online.mjs?v695';
+import { initSettings } from './settings.mjs?v710';
+import { initOnline } from './online.mjs?v710';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v705';
-import { PlayerMovement } from './player-movement.mjs?v695';
-import { Weapon } from './gun.mjs?v695';
+import { Game } from './core.mjs?v710';
+import { PlayerMovement } from './player-movement.mjs?v710';
+import { Weapon } from './gun.mjs?v710';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -455,7 +455,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 709;
+const BUILD = 710;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1196,13 +1196,58 @@ const chooseMap = (i) => {
   u.searchParams.set('map', 'blockout');
   location.replace(u.toString());
 };
+// THE MAP SELECTOR HE CAN SEE. The row cycled one map per tap and reloaded the page on every tap,
+// so in practice he only ever saw two places: the saved one, and the one he tapped into before he
+// gave up waiting for the reload. This opens a panel with all seven in it, named, with what each
+// one is, and one tap chooses it. Same chooseMap underneath, so the saved choice and the ?mv= URL
+// contract are unchanged.
+const MAP_DESC = [
+  'Containers and pillars. The original yard.',
+  'Wide and open. Low walls with gaps to run through.',
+  'Dense cover. A maze with offset doorways.',
+  'A platform in the middle, ramps up, cover under it.',
+  'Long walls. Corridors and long sight lines.',
+  'A sunken centre ringed by walls.',
+  'Ridges and a bunker. Long range, little cover.'
+];
 (() => {
   const el = document.getElementById('m-map');
   if (!el) return;
   paintMap();
-  const go = (e) => { if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } chooseMap(mapIndex() + 1); };
-  el.addEventListener('click', go);
-  el.addEventListener('touchend', go, { passive: false });
+  const st = document.createElement('style');
+  st.textContent = '#dust-maps{position:fixed;inset:0;z-index:500;display:none;align-items:center;justify-content:center;background:rgba(4,7,11,.88)}' +
+    '#dust-maps.on{display:flex}' +
+    '#dust-maps .card{width:min(520px,86vw);max-height:86vh;overflow:auto;background:#0e141b;border:1px solid rgba(150,180,210,.35);border-radius:10px;padding:14px;box-shadow:0 20px 60px rgba(0,0,0,.6)}' +
+    '#dust-maps h3{margin:0 0 10px;font:800 12px ui-monospace,monospace;letter-spacing:.28em;color:#ff8a3d}' +
+    '#dust-maps .mrow{display:flex;gap:10px;align-items:baseline;padding:10px 12px;border-radius:8px;cursor:pointer;background:rgba(255,255,255,.04);border:1px solid rgba(150,180,210,.18);margin-bottom:7px;color:#e7eef7}' +
+    '#dust-maps .mrow:hover{border-color:rgba(255,138,61,.7)}' +
+    '#dust-maps .mrow.on{border-color:#ff8a3d;background:rgba(255,138,61,.14)}' +
+    '#dust-maps .mrow b{font:800 13px ui-monospace,monospace;letter-spacing:.12em;min-width:80px}' +
+    '#dust-maps .mrow span{font:600 10.5px ui-monospace,monospace;opacity:.72;letter-spacing:.03em}' +
+    '#dust-maps .x{margin-top:4px;text-align:center;font:700 10px ui-monospace,monospace;letter-spacing:.22em;opacity:.6;padding:8px;cursor:pointer}';
+  document.head.appendChild(st);
+  const wrap = document.createElement('div');
+  wrap.id = 'dust-maps';
+  const card = document.createElement('div');
+  card.className = 'card';
+  let html = '<h3>MAPS</h3>';
+  for (let i = 0; i < MAPS.length; i++) {
+    html += '<div class="mrow' + (i === mapIndex() ? ' on' : '') + '" data-i="' + i + '"><b>' + MAPS[i].name + '</b><span>' + (MAP_DESC[i] || '') + '</span></div>';
+  }
+  card.innerHTML = html + '<div class="x">CLOSE</div>';
+  wrap.appendChild(card);
+  document.body.appendChild(wrap);
+  const close = () => wrap.classList.remove('on');
+  wrap.addEventListener('click', (e) => {
+    if (e.target === wrap || (e.target.classList && e.target.classList.contains('x'))) { close(); return; }
+    const m = e.target.closest ? e.target.closest('.mrow') : null;
+    if (!m) return;
+    const i = parseInt(m.getAttribute('data-i'), 10);
+    if (!isNaN(i)) { close(); chooseMap(i); }
+  });
+  const open = (e) => { if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } wrap.classList.add('on'); };
+  el.addEventListener('click', open);
+  el.addEventListener('touchend', open, { passive: false });
 })();
 paintProfile();
 setInterval(paintProfile, 1500);
