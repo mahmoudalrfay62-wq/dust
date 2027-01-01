@@ -1107,6 +1107,32 @@ window.DUST_PROBE = () => {
     tankFace: g._tankFace || null
   };
 };
+// THE LOADOUT ROW IS DEAD TO A MOUSE PRESS. Measured on served 754: a trusted click on the row
+// left the name on MDR, and the same press through element.click() moved it to MK14 at once - the
+// canvas retarget again, on the one control on this screen that had no coordinate fallback. Same
+// treatment as PLAY and MENU: read the COORDINATES of the pointerup, not its target, and click the
+// row from a timeout so the engine's own pointerup has finished. Two clicks in one gesture must
+// count once, or the row skips a weapon, so the dedupe sits in front of the row's own handler.
+let _loAt = 0;
+document.addEventListener('click', (e) => {
+  try {
+    const row = e.target && e.target.closest ? e.target.closest('#m-loadout') : null;
+    if (!row) return;
+    const now = performance.now();
+    if (now - _loAt < 400) { e.stopPropagation(); e.preventDefault(); return; }
+    _loAt = now;
+  } catch (err) { }
+}, true);
+document.addEventListener('pointerup', (e) => {
+  try {
+    const b = document.getElementById('m-loadout');
+    if (!b) return;
+    const r = b.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return;
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+    setTimeout(() => { try { b.click(); } catch (err) { } }, 0);
+  } catch (err) { }
+}, true);
 const mLoadout = document.getElementById('m-loadout');
 if (mLoadout) {
   document.getElementById('m-loadout-val').textContent = WEAPON_ORDER[loadoutIndex()];
