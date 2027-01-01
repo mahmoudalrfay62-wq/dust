@@ -69,6 +69,10 @@ export class Weapon extends Script {
         const have = this._wpnModels[w.id];
         if (have === 'loading') return;
         if (have) { try { this.attachModel(have); } catch (e) { console.warn('wpn attach ' + w.id, e && e.message); } return; }
+        // AN EMPTY HAND FOR A BEAT IS HONEST; the old gun under a new name is not. Clear the slot
+        // before the load starts, so nothing of the previous weapon can be drawn while this one
+        // is on the wire.
+        try { if (this.modelEntity) this.clearModel(); } catch (e) { }
         this._wpnModels[w.id] = 'loading';
         try {
             loadModel(this.app, w.model, { name: 'Wpn_' + w.id }).then((entity) => {
@@ -322,6 +326,30 @@ export class Weapon extends Script {
     // viewmodel drawing nothing. Measured on the served 755: the held weapon's entity Wpn_MP5SD
     // enabled = FALSE while the HUD read SPAS-12, and the whole viewmodel contributed no meshes.
     // Both callers now come here, and this list is taken once, before any model exists.
+    // ONE MODEL SLOT, AND IT IS EMPTIED BEFORE IT IS FILLED. Unregister the meshes from the
+    // Viewmodel layer, take the entity out of the tree and destroy it. Nothing of the old weapon
+    // can survive into the next frame.
+    clearModel() {
+        const m = this.modelEntity;
+        this.modelEntity = null;
+        if (!m) return 0;
+        let gone = 0;
+        try {
+            const vl = this.app && this.app.scene.layers.getLayerByName('Viewmodel');
+            if (vl) {
+                const old = [];
+                const drop = (e) => { const r = e.render; if (r && r.meshInstances) for (const mi of r.meshInstances) old.push(mi); for (const c of e.children) drop(c); };
+                drop(m);
+                const present = old.filter((mi) => vl.meshInstances.indexOf(mi) >= 0);
+                if (present.length) { vl.removeMeshInstances(present, false); gone = present.length; }
+            }
+            m.enabled = false;
+            if (m.parent) m.parent.removeChild(m);
+            m.destroy();
+        } catch (e) { console.warn('clearModel', e && e.message); }
+        return gone;
+    }
+
     // THE GUN THE VIEWMODEL WAS BUILT WITH. Measured on the served 755, the Viewmodel layer's ten
     // meshes all hang from attachment_vm_sm_victor_receiver_skeleton, an FBX receiver - that is the
     // weapon he has actually been looking at. It has to go when a real model arrives, or the frame
@@ -356,26 +384,10 @@ export class Weapon extends Script {
         // the dead one. Measured on the served 754: held SPAS-12, attached entity Wpn_MP5SD, and
         // all 45 of its mesh instances had their node disabled. The names changed, the gun did not.
         this.hideProceduralParts();
-        // the model that was in his hands a moment ago is taken out of the viewmodel, not just off,
-        // AND OUT OF THE LAYER'S RENDER LIST. Once a model's mesh instances are registered by hand
-        // they keep drawing even with the entity disabled - measured on the served 755, the layer
-        // held 52 meshes: the MP5SD's 45 still there behind the SPAS-12's 7. That is a shotgun with
-        // a rifle inside it, which is the failure Main named. Unregister before registering.
-        if (this.modelEntity && this.modelEntity !== entity) {
-            try {
-                const vlOld = this.app && this.app.scene.layers.getLayerByName('Viewmodel');
-                if (vlOld) {
-                    const old = [];
-                    const drop = (e) => { const r = e.render; if (r && r.meshInstances) for (const mi of r.meshInstances) old.push(mi); for (const c of e.children) drop(c); };
-                    drop(this.modelEntity);
-                    const present = old.filter((mi) => vlOld.meshInstances.indexOf(mi) >= 0);
-                    if (present.length) vlOld.removeMeshInstances(present, false);
-                    console.log('vm layer: unregistered ' + present.length + ' meshes of ' + (this.modelEntity.name || '?'));
-                }
-                this.modelEntity.enabled = false;
-                if (this.modelEntity.parent === this.vm) this.vm.removeChild(this.modelEntity);
-            } catch (e) { console.warn('vm unregister', e && e.message); }
-        }
+        // ONE SLOT. The previous model is DESTROYED, not disabled - measured on the served 755, the
+        // SPAS-12's meshes were still drawn after the swap to P226 (layer 7 -> 22, and a shotgun
+        // labelled P226 on screen). A disabled entity's registered mesh instances keep drawing.
+        if (this.modelEntity && this.modelEntity !== entity) this.clearModel();
         this.vm.addChild(entity);
         entity.enabled = true;
         this.modelEntity = entity;
