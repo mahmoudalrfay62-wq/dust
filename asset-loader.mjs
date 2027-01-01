@@ -38,7 +38,13 @@ export const ASSET_SLOTS = {
     // can no longer hold the page hostage. If the body turns out to come from this slot, this goes
     // straight back and the 7.9 MB stays spent.
     viewmodel: { url: './assets/fennec.glb?v=251' },
-    character: { url: './assets/velikan.glb?v=251', scale: 1 },
+    // VELIKAN IS OUT. It was kept on the reasoning that it supplied the player's body, but the body
+    // comes from kev-soldier.glb through CHARACTER.model.rigged (and the bots from bot-vanguard.glb);
+    // the slot's only remaining job was its callback, which started the rigged character. Measured on
+    // the served 698: velikan.glb was still one of two assets never reporting loaded while the gate
+    // sat at 99 percent with game.character false, so a 7.6 MB file nothing draws was holding the
+    // menu shut on a slow connection. The start is now called from _loadDeferredSlots instead.
+    character: null,
     props: [
         // { url: './assets/crate.glb', position: [4, 0.6, -8], scale: 1.2, rotationY: 20 }
     ],
