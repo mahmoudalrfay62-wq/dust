@@ -1,6 +1,6 @@
 import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, BoundingBox, ShaderMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL, DefaultAnimBinder, AnimEvaluator, AnimClip, LAYERID_WORLD } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs?v695';
-import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v695';
+import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v699';
 import { isTouchDevice, initTouchControls } from 'dust-touch';
 import { VoxelWorld } from './voxel.mjs?v695';
 import { Weapon } from './gun.mjs?v695';
@@ -3662,6 +3662,61 @@ export class Game extends Script {
             viewmodel: all.viewmodel, character: all.character,
             props: [], targets: null
         }, onSlot);
+        // THE RIGGED CHARACTER USED TO START FROM THE character SLOT'S CALLBACK, and that slot is now
+        // empty because its only asset was velikan.glb - a file nothing draws that could hold the gate
+        // at 99 percent with game.character false. Without this call the player would have no body and
+        // the match no bots, which is the v604 fault in a new place, so the start is called here.
+        if (CHARACTER.mode === 'rigged' && !all.character) {
+            this._botsWanted = !/[?&]bots=0/.test(location.search);
+            try { this._startRiggedCharacter(); } catch (e) { console.warn('rigged start', e && e.message); }
+        }
+    }
+
+    // THE HARNESS'S BODY PREP, WHICH THE SPAWN PATH NEVER DID. bot-test.html normalises skinned
+    // nodes, assigns the World layer, REGISTERS the mesh instances with that layer and gives every
+    // render its OWN SKIN INSTANCE before it judges a model. The game did the first two and neither
+    // of the last two. A container instantiated three times shares one skin instance until
+    // _cloneSkinInstances runs, so three bots can draw one skeleton's pose wherever that skeleton
+    // happens to sit - measured tonight as a bot's camo arm filling the camera while its holder
+    // stood 4.2 m away, and as a body whose bones read toe-above-head because the instance being
+    // drawn was not the one being measured. This is the same fix as the harness, in the game.
+    _prepSkinnedBody(body) {
+        const app = this.app;
+        try {
+            body.forEach((e) => {
+                const r = e.render;
+                if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                let sk = false;
+                for (const mi of r.meshInstances) { if (mi.mesh && mi.mesh.skin) sk = true; }
+                if (!sk) return;
+                e.setLocalScale(1, 1, 1); e.setLocalPosition(0, 0, 0); e.setLocalEulerAngles(0, 0, 0);
+            });
+        } catch (e) { }
+        const world = app.scene.layers.getLayerByName('World');
+        const mis = [];
+        try {
+            body.forEach((e) => {
+                const r = e.render;
+                if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                if (world) { try { r.layers = [world]; } catch (err) { } }
+                for (const mi of r.meshInstances) { if (world) mi.layer = world; mi.visible = true; mis.push(mi); }
+            });
+        } catch (e) { }
+        try {
+            if (world && mis.length) {
+                const missing = mis.filter((mi) => world.meshInstances.indexOf(mi) < 0);
+                if (missing.length) world.addMeshInstances(missing, false);
+            }
+        } catch (e) { }
+        try {
+            body.forEach((e) => {
+                const r = e.render;
+                if (r && r.meshInstances && r.meshInstances.length && typeof r._cloneSkinInstances === 'function') {
+                    try { r._cloneSkinInstances(); } catch (err) { }
+                }
+            });
+        } catch (e) { }
+        try { app.root.syncHierarchy(); } catch (e) { }
     }
 
     // ------------------------------------------------------------- bots
@@ -4409,6 +4464,8 @@ export class Game extends Script {
             }
             body.enabled = true;
             holder.addChild(body);
+            // the harness prep, in the game: own skin instance, world layer, registered instances
+            if (useSwat) { try { this._prepSkinnedBody(body); } catch (e) { console.warn('prep skinned', e && e.message); } }
             if (useKnight) {
                 // armour off, layers on, measured fit, team tint - in that order, because the fit
                 // measures what is actually drawn and the tint clones materials per mesh
@@ -4523,18 +4580,36 @@ export class Game extends Script {
                         // its own 100x, so one pass landed the body 100 times too big (measured on the
                         // served harness: 1.555 -> 178.00 for a 1.145 scale). Three passes converge on
                         // 1.78 m whatever the factor turns out to be, and the loop exits when it is there.
+                        // THE SCALE GOES ON THE HOLDER, NOT ON THE BODY. Measured in the live match:
+                        // this skeleton's bones are not under the instantiated body node, so scaling
+                        // body (or the vanguard_Mesh node inside it) moved the bone span by exactly
+                        // nothing - four passes in a row measured 3.549 m - while scaling the holder
+                        // by 0.5 took the same span straight to 1.78. Every earlier fit scaled the
+                        // body and was therefore a no-op that still logged a fit.
                         for (let pass = 0; pass < 3; pass++) {
                             this.app.root.syncHierarchy();
                             const span = Math.abs(hb.getWorldTransform().getTranslation().y - tb.getWorldTransform().getTranslation().y);
                             if (!(span > 0.05)) break;
                             if (Math.abs(span - 1.78) < 0.02) break;
                             const k = 1.78 / span;
-                            const cur = body.getLocalScale();
-                            body.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
-                            body._botFit = { measured: +span.toFixed(3), fit: +k.toFixed(4), pass: pass + 1, from: 'bones' };
+                            const cur = holder.getLocalScale();
+                            holder.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
+                            holder._botFit = { measured: +span.toFixed(3), fit: +k.toFixed(4), pass: pass + 1, from: 'bones' };
                         }
                     }
                 } catch (e) { console.warn('soldier fit skipped', e && e.message); }
+                // THE BODY ARRIVES INVISIBLE. Read off the live v697 match: every bot's mesh
+                // instance came up with visible=false, so three vanguard bodies stood in the yard
+                // drawing nothing until a hand flipped the flags. Set them here, on the holder, so
+                // nothing downstream depends on someone remembering to poke it.
+                try {
+                    const wlv = this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD);
+                    holder.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        for (const mi of r.meshInstances) { if (wlv && !mi.layer) mi.layer = wlv; mi.visible = true; }
+                    });
+                } catch (e) { console.warn('bot visibility', e && e.message); }
                 // team colourway: the same CC0 body, tinted per side, so Egypt and Argentina are
                 // two uniforms rather than two identical dummies. The rifle keeps its own material.
                 try { this._dressBot(body, (i % 2) ? 'B' : 'A', true); } catch (e) { }
