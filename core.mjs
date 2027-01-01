@@ -1,6 +1,6 @@
 import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, BoundingBox, ShaderMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL, DefaultAnimBinder, AnimEvaluator, AnimClip, LAYERID_WORLD } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs?v695';
-import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v701';
+import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v702';
 import { isTouchDevice, initTouchControls } from 'dust-touch';
 import { VoxelWorld } from './voxel.mjs?v695';
 import { Weapon } from './gun.mjs?v695';
@@ -4431,14 +4431,14 @@ export class Game extends Script {
                 // rifles in the sky and no soldier. 1.8 m / 32.4 = 0.0556.
                 const bs = 1.8 / 32.4;
                 body.setLocalScale(bs, bs, bs);
-                // THE BODY ARRIVES UPSIDE DOWN, AND THIS IS THE 180 THAT FIXES IT. Measured on the
-                // served 699 with the frame actually rendered between each step (A.render(), because a
-                // bone's world matrix is stale until something draws): the vanguard spawns with the toe
-                // bone at 6.63 and the head bone at 3.07, feet above head, and with this X rotation the
-                // same pair reads head 2.07, toe -1.50 - upright - then fits to 1.77 m. Rotating the
-                // holder or the vanguard_Mesh node instead moves nothing, which is what made three
-                // earlier attempts look like the rotation was being ignored.
-                body.setLocalEulerAngles(180, 180, 0);
+                // THE MODEL IS Z-UP, AND THAT IS THE WHOLE FLIP. Read off the harness, where this
+                // same file stands correctly: its container root sits at euler (-90, 0, 0) with the
+                // skinned mesh nodes at identity, head 1.68 above toe 0. The game was rotating the
+                // body to (0, 180, 0) - and then to (180, 180, 0) on a bad reading - and neither
+                // stands a Z-up model up; both leave it lying on its back, which is what every frame
+                // tonight showed. -90 about X is what the harness does and what the old character-slot
+                // path already said about this rig family; the 180 is the facing the bots need.
+                body.setLocalEulerAngles(-90, 180, 0);
                 // THE STRETCHED BODY IS THE MESH NODES' OWN TRANSFORMS, AND THEY MUST BE IGNORED.
                 // glTF says a skinned mesh node's transform does not apply - the vertices follow the
                 // bones - but PlayCanvas multiplies the skinned result by the node's world matrix
