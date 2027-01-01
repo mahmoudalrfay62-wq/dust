@@ -3719,6 +3719,77 @@ export class Game extends Script {
         try { app.root.syncHierarchy(); } catch (e) { }
     }
 
+    // STAND THE BOT UP IN THE ORDER THE HARNESS DOES IT: normalise the skinned mesh nodes, take
+    // ownership of the render state, then put the Z-up correction on a wrapper above the body.
+    // Everything waits for the render component to actually have mesh instances; before that every
+    // pass is a silent no-op, which is what the last five builds were doing.
+    _standSkinnedBot(holder, body, i) {
+        const norm = () => {
+            let n = 0;
+            try {
+                body.forEach((e) => {
+                    const r = e.render;
+                    if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                    let sk = false;
+                    for (const mi of r.meshInstances) { if (mi.mesh && mi.mesh.skin) sk = true; }
+                    if (!sk) return;
+                    e.setLocalScale(1, 1, 1);
+                    e.setLocalPosition(0, 0, 0);
+                    e.setLocalEulerAngles(0, 0, 0);
+                    n++;
+                });
+            } catch (e) { }
+            return n;
+        };
+        // the normalisation changes the drawn size, so the measured fit has to run again after it
+        const refit = () => {
+            let pass = 0;
+            const one = () => {
+                try {
+                    const hb = body.findByName('head_end') || body.findByName('head') || body.findByName('mixamorig:Head');
+                    const tb = body.findByName('toe.L') || body.findByName('foot.L')
+                        || body.findByName('mixamorig:LeftToeBase') || body.findByName('mixamorig:LeftFoot');
+                    if (hb && tb) {
+                        this.app.root.syncHierarchy();
+                        const span = Math.abs(hb.getWorldTransform().getTranslation().y - tb.getWorldTransform().getTranslation().y);
+                        // a body that is not upright measures almost nothing vertically; a fit off
+                        // that number would blow it up, so the step is clamped and it converges
+                        if (span > 0.05 && Math.abs(span - 1.78) > 0.04) {
+                            const k = Math.min(5, Math.max(0.2, 1.78 / span));
+                            const cur = holder.getLocalScale();
+                            holder.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
+                            holder._botStandFit = { measured: +span.toFixed(3), fit: +k.toFixed(4), pass };
+                        }
+                    }
+                } catch (e) { }
+                if (++pass < 6) requestAnimationFrame(one);
+            };
+            requestAnimationFrame(one);
+        };
+        const stand = () => {
+            if (norm() === 0) return false;
+            try { this._prepSkinnedBody(body); } catch (e) { }
+            // the clip drives the body's own root node, so the correction lives on a wrapper the
+            // animation cannot touch
+            try {
+                let pose = holder.findByName('BotPose' + i);
+                if (!pose) { pose = new Entity('BotPose' + i); holder.addChild(pose); }
+                pose.addChild(body);
+                pose.setLocalPosition(0, 0, 0);
+                pose.setLocalEulerAngles(-90, 180, 0);
+            } catch (e) { console.warn('bot pose wrapper', e && e.message); }
+            refit();
+            return true;
+        };
+        if (stand()) return;
+        let tries = 0;
+        const again = () => {
+            if (stand()) return;
+            if (++tries < 90) requestAnimationFrame(again);
+        };
+        requestAnimationFrame(again);
+    }
+
     // ------------------------------------------------------------- bots
     // Optional opposition behind ?bots=1, so the plain URL stays a clean range
     // and a broken bot can never break the link that ships. Small on purpose:
@@ -4439,47 +4510,15 @@ export class Game extends Script {
                 // tonight showed. -90 about X is what the harness does and what the old character-slot
                 // path already said about this rig family; the 180 is the facing the bots need.
                 body.setLocalEulerAngles(-90, 180, 0);
-                // THE STRETCHED BODY IS THE MESH NODES' OWN TRANSFORMS, AND THEY MUST BE IGNORED.
-                // glTF says a skinned mesh node's transform does not apply - the vertices follow the
-                // bones - but PlayCanvas multiplies the skinned result by the node's world matrix
-                // anyway. This file gives the Soldat node 380.9 x 291.4 x 278.2 (non-uniform: 1.37
-                // between two axes) and both M4 nodes 19.6 with a 20-unit offset. So the body drew
-                // about 11,000 units tall, pulled across one axis, and the rifle sat 20 units off in
-                // the sky. That is the pale stretched shape in his screenshots. Identity is what the
-                // spec says, and it is what makes him a person: after it the skeleton is 31.5 units
-                // head to toe and the M4 lands in his hands. It also fixes the rifle - the model
-                // already carries one, skinned to this same skeleton, so no viewmodel clone is
-                // needed on a soldier at all.
-                try {
-                    body.forEach((e) => {
-                        const r = e.render;
-                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
-                        let skinned = false;
-                        for (const mi of r.meshInstances) { if (mi.mesh && mi.mesh.skin) skinned = true; }
-                        if (!skinned) return;
-                        e.setLocalScale(1, 1, 1);
-                        e.setLocalPosition(0, 0, 0);
-                        e.setLocalEulerAngles(0, 0, 0);
-                    });
-                } catch (e) { console.warn('soldier node transforms', e && e.message); }
-                // AND THEN STAND IT UP AGAIN, BECAUSE THAT LOOP JUST LAID IT DOWN. The container's
-                // render entity puts the skinned mesh on the ROOT (BotBody0 itself), so the
-                // normalisation above zeroes the very node the -90 above had just been set on: read
-                // back from the live v702 match, BotBody0 carried euler (0,0,0) with scale 0.056,
-                // which is the Z-up model lying flat. The rotation has to be re-applied after the
-                // normalisation, not before it.
-                // AND THE ROTATION HAS TO SIT ON A PARENT, NOT ON THE BODY. The idle clip animates the
-                // body's own root node - read off the live v704 match, body euler came back (0,0,0)
-                // with the clip playing - so any rotation written on the body is overwritten by the
-                // animation every frame. A wrapper between the holder and the body carries the Z-up
-                // correction instead, and the clip cannot touch it.
-                try {
-                    const pose = new Entity('BotPose' + i);
-                    holder.addChild(pose);
-                    pose.addChild(body);
-                    pose.setLocalEulerAngles(-90, 180, 0);
-                    pose.setLocalPosition(0, 0, 0);
-                } catch (e) { console.warn('bot pose wrapper', e && e.message); }
+                // THE BODY IS STOOD UP AFTER IT IS IN THE HOLDER, NOT BEFORE. The harness does three
+                // things in this order - normalise the skinned mesh nodes, take ownership of the
+                // render state, then correct the Z-up rotation on a node ABOVE the body - and it
+                // stands. The game did all three on an entity that was not in the graph yet, so every
+                // pass bailed on `if (!r.meshInstances.length) return` and nothing was ever
+                // normalised. Read off the live v705 match: the skin instances are per bot (si1..si6,
+                // 49 bones each), so nothing was shared - the drawn mesh was simply still carrying
+                // its export transform, which is why the bones measured one thing and the frame
+                // showed another. _standSkinnedBot, called after holder.addChild(body), does it.
                 // AND IT HAS TO BREATHE. The vanguard container carries four clips (Idle, Run, TPose,
                 // Walk) and the bot path never added an anim component to any of them - read off the
                 // live match: findComponents('anim') on a bot returned zero while the asset listed
@@ -4505,6 +4544,7 @@ export class Game extends Script {
             holder.addChild(body);
             // the harness prep, in the game: own skin instance, world layer, registered instances
             if (useSwat) { try { this._prepSkinnedBody(body); } catch (e) { console.warn('prep skinned', e && e.message); } }
+            if (useSwat) { try { this._standSkinnedBot(holder, body, i); } catch (e) { console.warn('stand skinned', e && e.message); } }
             if (useKnight) {
                 // armour off, layers on, measured fit, team tint - in that order, because the fit
                 // measures what is actually drawn and the tint clones materials per mesh
@@ -6103,7 +6143,7 @@ export class Game extends Script {
             // -90/180 IS THE PROCEDURAL BODY'S ORIENTATION. Written on the rigged body it tips the
             // soldier 90 degrees face-down every frame he stands still, which is the "alive bots lie
             // down, dead ones stand up" he reported. The rigged body is already upright at 0,0,0.
-            if (b.body && !b.knightBody && CHARACTER.mode !== 'rigged') b.body.setLocalEulerAngles(-90, 180, 0);
+            if (b.body && !b.knightBody && !b.swat && CHARACTER.mode !== 'rigged') b.body.setLocalEulerAngles(-90, 180, 0);
             const p0 = b.holder.getPosition();
             b.holder.setPosition(p0.x, baseY + Math.sin(t * 1.1) * 0.008, p0.z);
             return;
@@ -6134,7 +6174,7 @@ export class Game extends Script {
         // hips 2.52 / head 2.52 while the other two stood at 3.48 / 4.11)
         if (b.body && !b.knightBody) {
             if (CHARACTER.mode === 'rigged') b.body.setLocalEulerAngles(0, 0, 0);
-            else b.body.setLocalEulerAngles(-90, 180, s * WALK_SHOULDER_ROLL);
+            else if (!b.swat) b.body.setLocalEulerAngles(-90, 180, s * WALK_SHOULDER_ROLL);
         }
         // the bot's chest rifle is a scene node too, so it needs the same per-frame
         // placement the player's body gets
