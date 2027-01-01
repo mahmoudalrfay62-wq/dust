@@ -3723,6 +3723,23 @@ export class Game extends Script {
     // ownership of the render state, then put the Z-up correction on a wrapper above the body.
     // Everything waits for the render component to actually have mesh instances; before that every
     // pass is a silent no-op, which is what the last five builds were doing.
+    // THE RIFLE'S SIZE IS A WORLD SIZE, NOT A LOCAL ONE. kev-rifle.glb is 0.76 m at world scale 1,
+    // which is what a soldier should carry, so the local scale is whatever makes its world scale 1
+    // given the hand it hangs from - recomputed whenever the body is re-fitted, because the fit
+    // changes the hand's world scale and a local number worked out before it is stale by the same
+    // factor. Read off the live v707 match: local 10.42 against a hand at 0.096 gave world scale
+    // 0.13, a 1 cm rifle, and a bot with nothing in his hands.
+    _sizeBotRifle(body) {
+        const r = body && body._botRifle;
+        if (!r || !r.parent) return null;
+        const ss = r.parent.getWorldTransform().getScale();
+        if (!(ss.x > 0)) return null;
+        const k = 1 / ss.x;
+        r.setLocalScale(k, k, k);
+        body._botRifleWorld = +k.toFixed(3);
+        return k;
+    }
+
     _standSkinnedBot(holder, body, i) {
         const norm = () => {
             let n = 0;
@@ -3762,6 +3779,11 @@ export class Game extends Script {
                         }
                     }
                 } catch (e) { }
+                // THE RIFLE WAS SIZED AGAINST A HAND THAT THEN MOVED. Its local scale was set to the
+                // inverse of the hand's world scale at spawn, and the fit above changes that scale
+                // afterwards, so the rifle came out at 1 cm and the bot looked empty-handed. Re-size
+                // it against the live hand on every pass.
+                try { this._sizeBotRifle(body); } catch (e) { }
                 if (++pass < 6) requestAnimationFrame(one);
             };
             requestAnimationFrame(one);
@@ -3778,6 +3800,7 @@ export class Game extends Script {
                 pose.setLocalPosition(0, 0, 0);
                 pose.setLocalEulerAngles(-90, 180, 0);
             } catch (e) { console.warn('bot pose wrapper', e && e.message); }
+            try { this._sizeBotRifle(body); } catch (e) { }
             refit();
             return true;
         };
@@ -5047,6 +5070,11 @@ export class Game extends Script {
     updateBots(dt) {
         if (!this._bots || !this.player) return;
         const p = this.player.getPosition();
+        // THE CAMERA, DECLARED ONCE. The damage arc below reads cam.forward, and cam was never
+        // declared in this scope - so the 42% damage roll threw a ReferenceError BEFORE takeDamage,
+        // which is why a bot could shoot him all match and never hurt him. One read of the game's
+        // own camera per frame, not a findByName walk of the tree.
+        const cam = this.camera;
         const now = performance.now();
         const baseY = p.y;
         // THE BOTS WERE TIED TO HIS VERTICAL. Every placement below used baseY, which is the
@@ -5055,7 +5083,7 @@ export class Game extends Script {
         // back to his height only when the map cannot answer.
         const botGround = (x, z) => this.groundHeightAt(x, z, baseY);
         // THE PER-FRAME SCENE SEARCH IS GONE. This looked up the Camera entity on EVERY FRAME and
-        // then never used the result - `cam` appears nowhere else in updateBots. findByName walks the
+        // then never used the result - `cam` appeared nowhere else in updateBots at the time. findByName walks the
         // entity tree, and that tree just got much bigger: three bots with six meshes and 41 bones
         // each, plus a full clone of the player's viewmodel per bot for the rifle, which is another
         // few hundred nodes each. A dead search over a graph that grew by about a thousand nodes is
