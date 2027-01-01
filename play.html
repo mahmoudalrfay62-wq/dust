@@ -392,17 +392,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v710"
+    "dust-touch": "./touch.mjs?v711"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v710';
-import { initOnline } from './online.mjs?v710';
+import { initSettings } from './settings.mjs?v711';
+import { initOnline } from './online.mjs?v711';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v710';
-import { PlayerMovement } from './player-movement.mjs?v710';
-import { Weapon } from './gun.mjs?v710';
+import { Game } from './core.mjs?v711';
+import { PlayerMovement } from './player-movement.mjs?v711';
+import { Weapon } from './gun.mjs?v711';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -455,7 +455,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 710;
+const BUILD = 711;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1248,6 +1248,20 @@ const MAP_DESC = [
   const open = (e) => { if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); } wrap.classList.add('on'); };
   el.addEventListener('click', open);
   el.addEventListener('touchend', open, { passive: false });
+  // A REAL TAP NEVER REACHED THIS ROW. Measured on the served 710: element.click() opened the
+  // panel and a trusted click on the row did not, because something in the menu's own input path
+  // stops the event before it bubbles to a button handler - the same shape as the PLAY button that
+  // "did not work". Capture phase at the document runs before any of that, so the row answers a
+  // real thumb as well as a script.
+  const openCap = (e) => {
+    const t = e.target;
+    if (!t || !t.closest || !t.closest('#m-map')) return;
+    if (e.cancelable) e.preventDefault();
+    e.stopPropagation();
+    wrap.classList.add('on');
+  };
+  document.addEventListener('pointerdown', openCap, true);
+  document.addEventListener('touchstart', openCap, { capture: true, passive: false });
 })();
 paintProfile();
 setInterval(paintProfile, 1500);
