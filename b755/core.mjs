@@ -2184,7 +2184,12 @@ export class Game extends Script {
         // placed is worthless once it is, and the wrist moves metres when it happens - so if the
         // wrist is no longer where the poses were solved, throw them away and solve again here,
         // where the numbers are the ones the arm will be posed in.
-        if (rel) {
+        // ONE ATTEMPT PER RELOAD, NEVER ONE PER FRAME. The solve is a coordinate search and it is
+        // not cheap; running it every frame while the result is being rejected is what made the
+        // page stop answering. One try when a reload starts, and if it is rejected the arm simply
+        // stays at rest for that reload.
+        if (rel && !this._reloadTried) {
+            this._reloadTried = true;
             const wNow = this._reloadArm.wrist.getPosition();
             const bw = this._reloadBuildWrist;
             const moved = bw ? Math.hypot(wNow.x - bw[0], wNow.y - bw[1], wNow.z - bw[2]) : Infinity;
@@ -2192,6 +2197,8 @@ export class Game extends Script {
                 this._reloadPoses = null;
                 this.buildReloadPosesNow(true);
             }
+        } else if (!rel) {
+            this._reloadTried = false;
         }
         // ?reloadpose=0.42 freezes the arm at one point of the sequence for a still
         if (this._reloadFreeze == null) {
