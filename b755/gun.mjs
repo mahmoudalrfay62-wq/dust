@@ -485,6 +485,15 @@ export class Weapon extends Script {
     setVoxelWorld(vw) { this.voxel = vw; }
 
     reload() {
+        // A RELOAD WHOSE DEADLINE IS ALREADY PAST IS NOT IN PROGRESS, whatever the flag says.
+        // Measured on the live 754: an interrupted reload left `reloading` true with `_reloadUntil`
+        // in the past, so the next R returned here, the completion branch then fired on the next
+        // frame and the magazine jumped straight back to full - the same shape as the crew's
+        // MP5SD reading 25 one time and 30 another. Clear the stale flag before deciding.
+        if (this.reloading && this._reloadUntil && performance.now() >= this._reloadUntil) {
+            this.reloading = false;
+            this._reloadUntil = 0;
+        }
         if (this.reloading || this.ammo === this.magazine) return;
         this.reloading = true;
         // an EMPTY reload has a charging handle to work on top of the magazine change,

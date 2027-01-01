@@ -2105,7 +2105,7 @@ export class Game extends Script {
         if (this.wp) this.wp.reloadT = this._reloadDur;
     }
 
-    buildReloadPosesNow() {
+    buildReloadPosesNow(force) {
         if (this._reloadPoses || !this._reloadArm) return;
         // WAIT FOR THE RIG TO BE PLACED. Measured twice: building on the first frame
         // after the viewmodel is created reads the bones in a local space (wrist at
@@ -2124,7 +2124,13 @@ export class Game extends Script {
         const moved = lw ? Math.hypot(w0.x - lw[0], w0.y - lw[1], w0.z - lw[2]) : Infinity;
         this._reloadLastWrist = [w0.x, w0.y, w0.z];
         this._reloadStill = moved < 1e-4 ? (this._reloadStill || 0) + 1 : 0;
-        if (this._reloadStill < 5) return;
+        // FORCED BUILDS SKIP THE STABILITY WAIT. The wait exists because the rig passes through
+        // several spaces while it is being placed, but during a reload the rig is already placed
+        // and the wrist is read in the space the poses will be used in - waiting there just means
+        // solving again in the wrong one. Measured: the poses built at setup solved against a
+        // target at (-17.70, -1.96, -17.76) while the wrist during the reload sat at
+        // (-17.86, 3.92, -6.60), five metres apart, and the glove moved 0.006 m per reload.
+        if (!force && this._reloadStill < 5) return;
         // THE TARGET IS AN OFFSET FROM THE WRIST, NOT A LOOKUP OF THE MAG NODE.
         // Two attempts to read the magazine's world position here produced points in a
         // different space than the bones report (the rig is nested under a scaled group
@@ -2156,6 +2162,7 @@ export class Game extends Script {
         }
         this._reloadPoses = built.poses;
         this._reloadReport = built.report;
+        this._reloadBuildWrist = [w0.x, w0.y, w0.z];
         this._reloadMagWorld = magW.map((v) => +v.toFixed(3));
         try { console.log('RELOAD POSES ' + JSON.stringify({ mag: this._reloadMagWorld, report: this._reloadReport })); } catch (e) { }
     }
@@ -2173,6 +2180,19 @@ export class Game extends Script {
         if (!this._reloadPoses) return;
         const wp = this.wp;
         const rel = !!(wp && wp.reloading);
+        // REBUILD IN THE SPACE THE RELOAD IS ACTUALLY IN. A pose set solved before the rig was
+        // placed is worthless once it is, and the wrist moves metres when it happens - so if the
+        // wrist is no longer where the poses were solved, throw them away and solve again here,
+        // where the numbers are the ones the arm will be posed in.
+        if (rel) {
+            const wNow = this._reloadArm.wrist.getPosition();
+            const bw = this._reloadBuildWrist;
+            const moved = bw ? Math.hypot(wNow.x - bw[0], wNow.y - bw[1], wNow.z - bw[2]) : Infinity;
+            if (!this._reloadPoses || !(moved < 0.25)) {
+                this._reloadPoses = null;
+                this.buildReloadPosesNow(true);
+            }
+        }
         // ?reloadpose=0.42 freezes the arm at one point of the sequence for a still
         if (this._reloadFreeze == null) {
             try {
@@ -7105,6 +7125,10 @@ export class Game extends Script {
     die() {
         if (this._dead) return;
         this._dead = true;
+        // A RELOAD DOES NOT SURVIVE HIS DEATH. Leaving the flag set made the next reload() return
+        // early and then complete instantly, which is how the magazine ends up full without a
+        // reload ever playing.
+        try { if (this.wp && this.wp.reloading) { this.wp.reloading = false; this.wp._reloadUntil = 0; this.wp.reloadT = 0; } } catch (e) { }
         this.health = 0;
         this.deaths = (this.deaths || 0) + 1;
         // THE FEED MUST REPORT HIS DEATH TOO. Every line it ever printed was the player's own
