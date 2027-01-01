@@ -319,11 +319,30 @@ export class Weapon extends Script {
     // swap the procedural rifle for a loaded model, keeping every pose and effect
     attachModel(entity) {
         if (!entity || !this.vm) return;
-        this.vm.children.forEach((c) => {
-            if (c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
-        });
+        // HIDE THE PROCEDURAL PARTS BY IDENTITY, NOT BY "EVERY VM CHILD". The old loop switched off
+        // every child that was not the muzzle flash - and a model attached a moment earlier is a
+        // child too. So each swap disabled the model before it, and modelEntity kept pointing at
+        // the dead one. Measured on the served 754: held SPAS-12, attached entity Wpn_MP5SD, and
+        // all 45 of its mesh instances had their node disabled. The names changed, the gun did not.
+        if (!this._procParts) this._procParts = this.vm.children.slice();   // taken once, before any model
+        for (const c of this._procParts) {
+            if (c && c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
+        }
+        // the model that was in his hands a moment ago is taken out of the viewmodel, not just off
+        if (this.modelEntity && this.modelEntity !== entity) {
+            try { this.modelEntity.enabled = false; if (this.modelEntity.parent === this.vm) this.vm.removeChild(this.modelEntity); } catch (e) { }
+        }
         this.vm.addChild(entity);
+        entity.enabled = true;
         this.modelEntity = entity;
+        // A MODEL THAT IS ATTACHED AND NEVER SUBMITTED IS THE FAULT THIS CLASS KEEPS HIDING. Count
+        // the visible mesh instances and say the number, so "attached true" can never stand in for
+        // a picture again.
+        let n = 0;
+        const walk = (e) => { const mi = e.render && e.render.meshInstances; if (mi) for (const m of mi) if (m.visible) n++; for (const c of e.children) walk(c); };
+        try { walk(entity); } catch (e) { }
+        if (n === 0) console.warn('wpn attach: ' + (entity.name || '?') + ' added with ZERO visible mesh instances');
+        else console.log('wpn attach: ' + (entity.name || '?') + ' with ' + n + ' visible mesh instances');
     }
 
     setWorld(targets, solids) { this.targets = targets; this.solids = solids; }
