@@ -34,6 +34,20 @@
     transform: translateX(100vw) rotate(90deg);
   }
   body.dust-rotated #rotate { display: none !important; }
+  /* THE TURN IS DECIDED IN CSS, AT FIRST PAINT. A class can only be added after script runs, and
+     whatever runs first there is still a window where a portrait screen is composited unturned -
+     which is the flash he described ("sometimes I open a page and find it has gone portrait, then it
+     changes to landscape"). A media query is evaluated before anything is painted, so on a portrait
+     screen the stage is turned in the first frame with no script at all. JS now only CANCELS the
+     turn, with a class: .dust-lock-on when the real orientation lock was granted, and .dust-noturn
+     for the 400 ms hysteresis window after a change. */
+  @media (orientation: portrait) {
+    body:not(.dust-lock-on):not(.dust-noturn) #stage {
+      width: 100vh; height: 100vw; transform-origin: top left;
+      transform: translateX(100vw) rotate(90deg);
+    }
+    body:not(.dust-lock-on):not(.dust-noturn) #rotate { display: none !important; }
+  }
   /* and the touch layer takes no input while the front end is up: there is no game behind it */
   /* THE TOUCH LAYER TAKES NO INPUT WHILE THE MENU IS UP. It sits inside the stage, the stage
      became a stacking context when it started turning, and the layer's full-screen surface
@@ -392,17 +406,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v733"
+    "dust-touch": "./touch.mjs?v734"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v733';
-import { initOnline } from './online.mjs?v733';
+import { initSettings } from './settings.mjs?v734';
+import { initOnline } from './online.mjs?v734';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v733';
-import { PlayerMovement } from './player-movement.mjs?v733';
-import { Weapon } from './gun.mjs?v733';
+import { Game } from './core.mjs?v734';
+import { PlayerMovement } from './player-movement.mjs?v734';
+import { Weapon } from './gun.mjs?v734';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -455,7 +469,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 733;
+const BUILD = 734;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -697,7 +711,12 @@ const applyOrientation = () => {
   if (portrait) { if (!window.__portraitSince) window.__portraitSince = performance.now(); }
   else { window.__portraitSince = 0; }
   const held = portrait && (firstRun || (performance.now() - (window.__portraitSince || 0)) >= 400);
+  // CSS does the turning (see the portrait media query above). These two classes only cancel it.
+  const lockOn = lockGranted() || !rotateOn;
+  const noturn = !lockOn && portrait && !held;
   const turn = held && rotateOn && !lockGranted();
+  document.body.classList[lockOn ? 'add' : 'remove']('dust-lock-on');
+  document.body.classList[noturn ? 'add' : 'remove']('dust-noturn');
   // THE GATE IS FOR THE MATCH, NOT FOR GETTING IN. He opens the link on a phone held upright and
   // was told to rotate before he could do anything - the menu, ONLINE and every panel lay out
   // fine in portrait, so they now work there. Only a running match needs landscape, and the gate
@@ -1227,7 +1246,7 @@ const chooseMap = (i) => {
   const idx = ((i % MAPS.length) + MAPS.length) % MAPS.length;
   try { localStorage.setItem(MAP_KEY, String(idx)); } catch (e) { }
   const u = new URL(location.href);
-  // the page's own cache-buster param (?v733map2=) is noise; drop anything with an empty value
+  // the page's own cache-buster param (?v734map2=) is noise; drop anything with an empty value
   for (const k of Array.from(u.searchParams.keys())) { if (u.searchParams.get(k) === '') u.searchParams.delete(k); }
   if (MAPS[idx].real) {
     // the real map is what loads when neither flag is present
