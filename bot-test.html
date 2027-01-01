@@ -88,8 +88,11 @@ try {
     if (r && r.meshInstances && r.meshInstances.length && typeof r._cloneSkinInstances === 'function') { try { r._cloneSkinInstances(); } catch (err) { } }
   });
   app.root.syncHierarchy();
+  // A SINGLE OUTLIER BONE MAKES min/max USELESS. Measured on the three.js soldier: 49 bones inside
+  // 1.555 m and one helper sitting at y 178, so a min/max fit scaled the body 100x. Percentiles.
   const scan = () => {
-    let lo = 1e9, hi = -1e9, nb = 0;
+    const ys = [];
+    let nb = 0;
     body.forEach((e) => {
       const r = e.render;
       if (!r || !r.meshInstances) return;
@@ -99,12 +102,15 @@ try {
         nb = Math.max(nb, si.bones.length);
         for (const b of si.bones) {
           if (!b) continue;
-          const y = b.getWorldTransform().getTranslation().y;
-          if (y < lo) lo = y; if (y > hi) hi = y;
+          ys.push(b.getWorldTransform().getTranslation().y);
         }
       }
     });
-    return { lo: lo, hi: hi, bones: nb };
+    ys.sort((a, b) => a - b);
+    const n = ys.length;
+    const lo = n ? ys[Math.floor(n * 0.02)] : 0;
+    const hi = n ? ys[Math.min(n - 1, Math.floor(n * 0.98))] : 0;
+    return { lo: lo, hi: hi, bones: nb, n: n };
   };
   const s0 = scan();
   const k = (s0.hi - s0.lo) > 0.05 ? 1.78 / (s0.hi - s0.lo) : 1;
@@ -125,7 +131,7 @@ try {
     app.on('update', (dt) => { try { ev.update(dt); } catch (e) { } });
     log('playing: ' + clip.name);
   }
-  window.__ready = true;
+  window.__app = app; window.__body = body; window.__ready = true;
 } catch (e) {
   log('ERR ' + String((e && e.message) || e));
 }
