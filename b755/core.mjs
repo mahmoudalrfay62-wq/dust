@@ -4064,8 +4064,14 @@ export class Game extends Script {
                             const names = e.render.meshInstances.map((mi) => (mi.material && mi.material.name) || '');
                             const keep = names.some((n) => KEEP.test(n)) && !names.some((n) => DROP.test(n));
                             if (!keep) {
-                                // out of the layer that actually holds it, then the component goes
+                                // HIDE THE INSTANCE ITSELF FIRST. Removing the component and the
+                                // layer registration both depend on bookkeeping that this build has
+                                // already lied about (a mesh instance reported its layer as World
+                                // while that layer reported zero instances and the map drew). A mesh
+                                // instance's own visible flag is what the renderer tests, so set it
+                                // before anything else is touched.
                                 for (const mi of e.render.meshInstances.slice()) {
+                                    try { mi.visible = false; } catch (err) { }
                                     try { if (mi.layer && mi.layer.meshInstances.indexOf(mi) >= 0) mi.layer.removeMeshInstances([mi], false); } catch (err) { }
                                 }
                                 try { e.removeComponent('render'); } catch (err) { }
