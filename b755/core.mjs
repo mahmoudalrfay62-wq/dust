@@ -4050,11 +4050,18 @@ export class Game extends Script {
                     // not re-litigate it.
                     const KEEP = /weapon|viewmodel_arms|arm_skintone|crowfoot_glove/i;
                     const DROP = /kneepad/i;
+                    // ONE THING AT A TIME. The previous attempt also pulled these meshes out of
+                    // their layers and removed their render components, and the build stopped
+                    // drawing entirely (app.stats.drawCalls.total = 0 while the sim ran). This
+                    // version touches nothing but the mesh instance's own visible flag, which is
+                    // the last thing the renderer tests before it submits a draw.
                     const strip = (e) => {
                         if (e.render) {
                             const names = e.render.meshInstances.map((mi) => (mi.material && mi.material.name) || '');
                             const keep = names.some((n) => KEEP.test(n)) && !names.some((n) => DROP.test(n));
-                            e.render.enabled = keep;
+                            if (!keep) {
+                                for (const mi of e.render.meshInstances) { try { mi.visible = false; } catch (err) { } }
+                            }
                         }
                         e.children.forEach(strip);
                     };
