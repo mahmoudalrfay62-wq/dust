@@ -2138,6 +2138,22 @@ export class Game extends Script {
         // the hand follows the mag DOWN and slightly toward the player; authored, since
         // the mag's own drop vector cannot be carried into world space reliably here
         const built = buildReloadPoses(arm, this._reloadRest, magW, [0, -0.30, 0.10]);
+        // A POSE THAT MISSES THE HAND BY METRES IS NOT A POSE. Measured on the live 754: the
+        // solved poses reported dist 4.6-5.0 m against a target at (-17.70, -1.96, -17.76) while
+        // the wrist actually sat at (-17.86, 3.92, -6.60) - the wrist had been read in the
+        // half-applied space the comments above warn about, the solver "converged" anyway, and
+        // the reload moved the glove 0.006 m. So the result is checked, not trusted: if the
+        // solved hand is more than half a metre off the target, throw the poses away and wait
+        // for a frame in the right space instead of installing garbage.
+        let worst = 0;
+        try { for (const k of Object.keys(built.report || {})) worst = Math.max(worst, Math.abs(built.report[k].dist || 0)); } catch (e) { worst = 0; }
+        if (!(worst < 0.5)) {
+            this._reloadPoses = null;
+            this._reloadStill = 0;
+            this._reloadLastWrist = null;
+            try { console.log('RELOAD POSES REJECTED, worst dist ' + worst.toFixed(3)); } catch (e) { }
+            return;
+        }
         this._reloadPoses = built.poses;
         this._reloadReport = built.report;
         this._reloadMagWorld = magW.map((v) => +v.toFixed(3));
