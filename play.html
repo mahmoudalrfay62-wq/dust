@@ -392,17 +392,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v721"
+    "dust-touch": "./touch.mjs?v722"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v721';
-import { initOnline } from './online.mjs?v721';
+import { initSettings } from './settings.mjs?v722';
+import { initOnline } from './online.mjs?v722';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v721';
-import { PlayerMovement } from './player-movement.mjs?v721';
-import { Weapon } from './gun.mjs?v721';
+import { Game } from './core.mjs?v722';
+import { PlayerMovement } from './player-movement.mjs?v722';
+import { Weapon } from './gun.mjs?v722';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -455,7 +455,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 721;
+const BUILD = 722;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1209,7 +1209,7 @@ const chooseMap = (i) => {
   const idx = ((i % MAPS.length) + MAPS.length) % MAPS.length;
   try { localStorage.setItem(MAP_KEY, String(idx)); } catch (e) { }
   const u = new URL(location.href);
-  // the page's own cache-buster param (?v721map2=) is noise; drop anything with an empty value
+  // the page's own cache-buster param (?v722map2=) is noise; drop anything with an empty value
   for (const k of Array.from(u.searchParams.keys())) { if (u.searchParams.get(k) === '') u.searchParams.delete(k); }
   if (MAPS[idx].real) {
     // the real map is what loads when neither flag is present
