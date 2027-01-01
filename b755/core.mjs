@@ -934,7 +934,14 @@ export class Game extends Script {
                 armBone(['B-hand.R', 'Wrist.R', 'Hand.R']);
                 try {
                     this._kev.ev.removeClips();
-                    const aimClip = byName['Idle_Gun'] || byName['Idle'] || clips[KEV_CLIP.aim];
+                    // THE SWAT'S Idle_Gun IS AN UNARMED IDLE. Measured on the served 755: the current
+                    // pose matched Idle_Gun on all eight arm bones (dot 1.000) and the right wrist sat
+                    // 0.338 m BELOW the chest - arms hanging at his sides. The clip is named for a
+                    // gun but holds none, so copying its arms copies the hang. The pose that does
+                    // hold a weapon is the pointing/shoot set; take the arms from there, and fall
+                    // back in that order so the Kev rig (which has a real Idle_Gun) is unchanged.
+                    const aimClip = byName['Idle_Gun_Pointing'] || byName['Idle_Gun_Shoot'] ||
+                                    byName['Gun_Shoot'] || byName['Idle_Gun'] || byName['Idle'] || clips[KEV_CLIP.aim];
                     this._kev.ev.addClip(new AnimClip(aimClip, 0, 1, true, true));
                     this._kev.ev.update(0.001);
                     const snap = {};
@@ -1196,7 +1203,10 @@ export class Game extends Script {
             // arms from the aim clip are written back over it, blended in over about 0.17 s so
             // the change of clip does not snap. Legs keep coming from the locomotion clip.
             const snap = k.armSnap;
-            if (snap && mv.state !== 'aim' && !mv.ads && (mv.state === 'walk' || mv.state === 'sprint')) {
+            // AND IT HOLDS WHILE HE STANDS STILL. The snap used to be written back only in walk and
+            // sprint, so an idle player fell back to the clip's own hanging arms. He carries the
+            // rifle at all times, so the arms are overridden in every state that is not aiming.
+            if (snap && mv.state !== 'aim' && !mv.ads && (mv.state === 'idle' || mv.state === 'walk' || mv.state === 'sprint')) {
                 this._armW = Math.min(1, (this._armW || 0) + (dt > 0 ? dt : 0.016) * 6);
                 const w = this._armW;
                 for (const n in snap) {
