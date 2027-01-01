@@ -335,13 +335,23 @@ export class Weapon extends Script {
         if (!m) return 0;
         let gone = 0;
         try {
-            const vl = this.app && this.app.scene.layers.getLayerByName('Viewmodel');
-            if (vl) {
+            // EVERY LAYER, NOT JUST THE ONE BY NAME. Measured on the served 755: a swap emptied the
+            // Viewmodel layer (55 -> 0 meshes) and the previous gun kept drawing, because it was
+            // still registered on World. layerList also carries duplicate entries with the same id,
+            // so the same layer object can be reached twice; collect the mesh instances once and
+            // strip them from every layer object that still holds them.
+            const L = this.app && this.app.scene.layers;
+            if (L) {
                 const old = [];
                 const drop = (e) => { const r = e.render; if (r && r.meshInstances) for (const mi of r.meshInstances) old.push(mi); for (const c of e.children) drop(c); };
                 drop(m);
-                const present = old.filter((mi) => vl.meshInstances.indexOf(mi) >= 0);
-                if (present.length) { vl.removeMeshInstances(present, false); gone = present.length; }
+                const seen = [];
+                for (const l of L.layerList) {
+                    if (!l || seen.indexOf(l) >= 0) continue;
+                    seen.push(l);
+                    const present = old.filter((mi) => l.meshInstances.indexOf(mi) >= 0);
+                    if (present.length) { l.removeMeshInstances(present, false); gone += present.length; }
+                }
             }
             m.enabled = false;
             if (m.parent) m.parent.removeChild(m);
