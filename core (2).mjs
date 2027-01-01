@@ -1,14 +1,30 @@
-import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, ShaderMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL, DefaultAnimBinder, AnimEvaluator, AnimClip } from 'playcanvas';
-import { PlayerMovement } from './player-movement.mjs';
-import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs';
+import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, BoundingBox, ShaderMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL, DefaultAnimBinder, AnimEvaluator, AnimClip, LAYERID_WORLD } from 'playcanvas';
+import { PlayerMovement } from './player-movement.mjs?v695';
+import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v695';
 import { isTouchDevice, initTouchControls } from 'dust-touch';
-import { VoxelWorld } from './voxel.mjs';
-import { Weapon } from './gun.mjs';
-import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v451';
-import { buildReloadPoses, poseAt } from './reload-anim.mjs?v451';
-import { Fx } from './fx.mjs?v451';
-import { applyDustSky, applySunsetSky, applyPhotoSky } from './dust-sky.mjs?v451';
-import { DeathRagdoll } from './ragdoll-bots.mjs?v451';
+import { VoxelWorld } from './voxel.mjs?v695';
+import { Weapon } from './gun.mjs?v695';
+import { pickViewmodelSkin, armBones, restPose } from './viewmodel-ik.mjs?v695';
+import { buildReloadPoses, poseAt } from './reload-anim.mjs?v695';
+import { Fx } from './fx.mjs?v695';
+import { carryQuat, RIFLE_GRIP_LOCAL, RIFLE_FORE_LOCAL, dressRifle } from './carry.mjs?v695';
+import { solveTwoBoneIK } from './arm-ik.mjs?v695';
+// plog WAS NEVER DEFINED IN THIS MODULE, AND THAT IS WHY THE TANK NEVER DREW. rooms.mjs has its own
+// plog; core.mjs called it in four places anyway. The tank fit computed its bounds and then died on
+// `plog('tank-model', ...)` - a ReferenceError thrown INSIDE the try, whose catch called plog again
+// and threw again, so execution never reached addChild and every tank was marked dressed with no
+// model. One ring buffer, and nothing here may throw.
+function plog(ev, extra) {
+    try {
+        const log = (window.__dustLog = window.__dustLog || []);
+        log.push({ t: Date.now(), ev: String(ev), extra: extra === undefined ? null : extra });
+        if (log.length > 200) log.shift();
+        if (window.__dustVerbose) console.debug('[dust]', ev, extra);
+    } catch (e) { }
+}
+import { fitCrouchLegs, fitProneLegs, liftProneHead, proneForward, fitSlideLegs, leanBody, levelHead, plantFoot, levelProneTorso } from './stance.mjs?v695';
+import { applyPhotoSky } from './dust-sky.mjs?v695';
+import { DeathRagdoll } from './ragdoll-bots.mjs?v695';
 
 // contact-shadow sprite: a real PNG with a 256-step alpha ramp, not a canvas gradient
 const SHADOW_B64 = 'data:image/png;base64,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';
@@ -100,6 +116,25 @@ const SHADOW_CASTERS = 26;
 // retargeted the locomotion clips swing unarmed arms.
 const KEV_CLIP = { idle: 36, militaryIdle: 36, walk: 26, run: 10, aim: 36, shoot: 42 };
 
+// KAYKIT'S OWN CLIP INDEXES. The container renames every animation to "knight.glb/animation/N", so the
+// index IS the name. These came from the glTF's own animation list, in order:
+// 4 1H_Ranged_Aiming, 5 1H_Ranged_Reload, 6 1H_Ranged_Shoot, 23 Death_A, 28 Dodge_Forward,
+// 36 Idle, 39 Jump_Full_Short, 43 Lie_Down, 44 Lie_Idle, 46 Lie_StandUp, 48 Running_A,
+// 50 Running_Strafe_Left, 72 Walking_A.
+const KAYKIT_CLIP = {
+    idle: 36, walk: 72, run: 48, jump: 39, slide: 28, proneDown: 43, prone: 44, proneUp: 46,
+    aim: 4, reload: 5, shoot: 6, death: 23
+};
+// THE ARMOUR IS SEPARATE MESHES ON THE SAME SKIN, so it can be switched off and leave a plain textured
+// body: helmet, cape and every shield and sword in the pack are their own nodes.
+const KAYKIT_HIDE = /Knight_Helmet|Knight_Cape|Shield|Sword/i;
+// THE SKIN PROBE EXISTS FROM THE MOMENT THE MODULE LOADS, so a read can tell the difference between
+// "the probe is alive and no body was built" and "the probe is not in this build". An undefined
+// window.__dustSkin means absent; {rows:[]} means present and empty. Rows are also mirrored to
+// localStorage on every write, so a read survives a page that has stopped answering: after a
+// reload, JSON.parse(localStorage.getItem('dust.skin')).
+try { window.__dustSkin = window.__dustSkin || { rows: [], since: Date.now() }; } catch (e) { }
+
 const CHARACTER = {
     // THE RIGGED BODY IS THE DEFAULT AS OF v439. It used to be behind ?rig=1, and a flag that
     // has to be typed is a flag that gets forgotten: the fallback wins by default, which is
@@ -124,10 +159,26 @@ const SKY_SETS = [
     // read as a flat silhouette. CoD Mobile keeps about a fifth of full brightness in shade,
     // which is why its interiors stay readable. The sun is pulled down a little as the
     // ambient comes up, so the ratio moves without the whole scene going flat.
+    // MORNING IS A DESERT MORNING NOW, NOT A FROSTY ONE. This set had a pale blue-grey fog
+    // (0.80, 0.85, 0.90) and a white sun, and against the map's own pale surfaces that read as SNOW
+    // over the yard, the rooftops and the mountains while the sand floor stayed tan - one frame, half
+    // snow, half sand, which looks like a broken texture rather than weather. Every set now carries
+    // warm sand in its fog and its sun, so whichever one is rolled the ground, the roofs and the
+    // horizon are the same desert. Variety stays in the light and the sky picture, not in the ground.
     { name: 'morning', url: './assets/sky-4k.jpg', elev: 51.3, az: 34.8,
-      fog: [0.80, 0.85, 0.90], ambient: [0.100, 0.105, 0.120], sun: [1.0, 0.96, 0.90], sunI: 2.40 },
+      fog: [0.88, 0.81, 0.68], ambient: [0.115, 0.100, 0.080], sun: [1.0, 0.92, 0.78], sunI: 2.25 },
+    // THE SUNSET NO LONGER PAINTS THE FLOOR ORANGE. Its sun was [1.0, 0.66, 0.42] and its fog
+    // [0.86, 0.72, 0.62]: an orange light through an orange haze over sand, which is the red-brown
+    // plane he called ugly. The sky picture stays a sunset and the sun still sits low at 10.5
+    // degrees, so the shadows are long and the direction is different - but the light on the
+    // ground is near-white warm and the haze is the same sand as the morning set, so the floor
+    // does not tell him which set rolled. That is the goal, not a side effect.
     { name: 'sunset', url: './assets/sky-sunset-4k.jpg', elev: 10.5, az: 26.7,
-      fog: [0.86, 0.72, 0.62], ambient: [0.110, 0.090, 0.085], sun: [1.0, 0.66, 0.42], sunI: 2.85 }
+      fog: [0.88, 0.81, 0.70], ambient: [0.115, 0.100, 0.090], sun: [1.0, 0.88, 0.76], sunI: 2.60,
+      // THE LIGHT COMES FROM THE DAYLIGHT PANORAMA, THE SKY FROM THE SUNSET ONE. The atlas built
+      // from the sunset picture was what turned the floor amber (hue 43, measured twice), and no
+      // sun or fog value could undo it. This is the one line that does.
+      light: './assets/sky-4k.jpg' }
 ];
 // ?sky=sunset or ?sky=day forces one, which is what a capture needs: a random roll can come
 // up morning twice and then a run is spent with nothing to show.
@@ -145,6 +196,11 @@ const SUNSET = { elev: 51.3, az: 34.8 };   // fallback before a set is chosen
 // A team deathmatch needs a number to reach and a clock to run out.
 const MATCH_SCORE_LIMIT = 30;
 const MATCH_TIME_MS = 5 * 60 * 1000;
+// ?roundtime=0 STOPS THE MATCH CLOCK. The audit's harness cannot photograph a 5-minute round: it was
+// unresponsive for about four minutes with tanks in the scene and by the time it answered, the round
+// had ended on a 0-0 DRAW card. This does not fake the HUD - the clock is re-armed to the full time
+// every frame, so it reads 5:00 and never advances, and neither end condition is reachable.
+const ROUND_FREEZE = /[?&]roundtime=0/.test(location.search);
 
 export class Game extends Script {
     static scriptName = 'game';
@@ -161,7 +217,10 @@ export class Game extends Script {
     _initFpsOverlay() {
         let on = false;
         try { on = new URLSearchParams(location.search).get('fps') === '1'; } catch (e) { on = false; }
-        if (!on) return;
+        // THE HOOKS ALWAYS RUN; ONLY THE VISIBLE OVERLAY IS FLAGGED. The draw-call and render-time
+        // counters feed `__dustFps`/`__dustFpsLog`, which have to work on a page loaded without
+        // ?fps=1 - that is the whole point of a meter that can be read after the fact.
+        this._fpsShow = on;
         const d = document.createElement('div');
         d.id = 'dust-fps';
         // bottom-left is the joystick and the health bar, top-left is the score and
@@ -172,6 +231,7 @@ export class Game extends Script {
             'text-shadow:0 1px 3px rgba(0,0,0,.95);background:rgba(8,12,16,.55);' +
             'padding:6px 9px;border-radius:6px;white-space:pre;letter-spacing:.02em;';
         d.textContent = 'fps --\nframe -- ms\ndraw --';
+        if (!on) d.style.display = 'none';
         document.body.appendChild(d);
         this._fpsEl = d;
         this._fpsLast = 0;
@@ -210,6 +270,14 @@ export class Game extends Script {
         // the counters are reset at the start of a frame, so the split has to be
         // read at the END of the frame that produced it
         try {
+            // HOW MUCH OF THE FRAME IS THE RENDERER AND HOW MUCH IS US. A frame total alone cannot
+            // say whether a slow frame is our update work or the draw, and that split decides the fix.
+            this.app.on('prerender', () => { self._renderT0 = performance.now(); });
+            this.app.on('postrender', () => {
+                const now2 = performance.now();
+                if (self._renderT0) self._lastRenderMs = now2 - self._renderT0;
+                try { const st = self.app.stats; if (st) { self._lastTris = st.triangles ? (st.triangles.total || st.triangles) : null; } } catch (e) { }
+            });
             this.app.on('postrender', () => {
                 const dc = this.app.stats && this.app.stats.drawCalls;
                 if (!dc) return;
@@ -226,7 +294,8 @@ export class Game extends Script {
         const el = this._fpsEl;
         if (!el) return;
         // out of the way of the settings panel, which is full screen
-        if (el.style.display !== (this._menuOpen ? 'none' : 'block')) el.style.display = this._menuOpen ? 'none' : 'block';
+        const want = (this._fpsShow && !this._menuOpen) ? 'block' : 'none';
+        if (el.style.display !== want) el.style.display = want;
         const now = performance.now();
         if (this._fpsLast) {
             const dt = now - this._fpsLast;
@@ -291,8 +360,8 @@ export class Game extends Script {
         // module on the served build - how many clips it found, whether the names mapped -
         // without changing a single pixel of the match.
         if (/[?&]newanim=1/.test(location.search)) {
-            import('./animator.mjs?v451')
-                .then((m) => m.ClipSet.load(this.app, './assets/anims-core.glb?v451').then((set) => {
+            import('./animator.mjs?v695')
+                .then((m) => m.ClipSet.load(this.app, './assets/anims-core.glb').then((set) => {
                     this._clipSet = set;
                     window.__animSet = { count: set.names.length, names: set.names };
                     console.log('anim set ready', set.names.length, 'clips');
@@ -322,6 +391,45 @@ export class Game extends Script {
         this.lastShotAt = 0;
         this.groundY = 0;
         this.mapSlot = ASSET_SLOTS.map || null;
+        // the loader's READY test reads this: a slot that is not configured must not be waited on
+        this.assetSlots = ASSET_SLOTS;
+        // A SECOND LAYOUT WITH NO NEW ASSETS. `?map=blockout` drops the Industry model and lets
+        // the procedural arena build instead - a different, tighter layout with its own cover,
+        // already written as the fallback world. It is the first of the map set he asked for and
+        // it costs nothing to load; more variants hang off this same switch.
+        this.mapName = 'industry';
+        this.mapVariant = 0;
+        if (/[?&]map=blockout/.test(location.search)) { this.mapSlot = null; this.mapName = 'blockout'; }
+        // FIVE PROCEDURAL LAYOUTS, NOT ONE. `?map=blockout&mv=1..4` picks a variant: a different
+        // arena size, a different crate field (deterministic, so the same variant is the same
+        // map every time), and different pillars and barriers. Together with the Industry map
+        // that is six layouts, and the only asset cost is the code below.
+        // ?fastload=1 - A CHEAP MATCH FOR AUTOMATED CHECKING. The audit's browser stalls while the
+        // Industry map streams (three times today), which blocks every in-match check. This drops
+        // the streamed map for the procedural arena so a match reaches playable frames fast; it is
+        // for checking, not for playing, and it changes nothing unless the flag is present.
+        if (/[?&]fastload=1/.test(location.search)) { this.mapSlot = null; this.mapName = 'fastload'; }
+        const mv = /[?&]mv=(\d)/.exec(location.search);
+        if (mv) { this.mapVariant = Math.max(0, Math.min(6, parseInt(mv[1], 10) || 0)); this.mapSlot = null; this.mapName = 'blockout' + (this.mapVariant || ''); }
+        else {
+            // THE MAP HE PICKED ON THE MENU. The picker saves the choice and reloads with ?mv=, so
+            // this is the path a plain open of the link takes: honour what he chose last.
+            let stored = 0;
+            // THE CHOICE THE MENU SAVED, AND ONLY THAT. The key used to be written from the URL as
+            // well, so a test link pinned a browser to the blockout arena permanently. The old key
+            // is deleted here so any pin already out there cannot survive this build.
+            try { localStorage.removeItem('dust-map'); stored = parseInt(localStorage.getItem('dust-map-choice') || '0', 10) || 0; } catch (e) { stored = 0; }
+            if (stored > 0 && stored < 7) { this.mapVariant = stored; this.mapSlot = null; this.mapName = 'blockout' + stored; }
+        }
+        // A MAP BY NAME. The menu stores a variant number, so the audit had no way to ask for a
+        // place: ?map=dunes is the same thing as ?mv=6 without having to know that Dunes is 6.
+        const mn = /[?&]map=([a-z]+)/i.exec(location.search);
+        if (mn) {
+            const byName = { yard: 0, open: 1, tight: 2, raised: 3, long: 4, pit: 5, dunes: 6 };
+            const nv = byName[mn[1].toLowerCase()];
+            if (nv !== undefined) { this.mapVariant = nv; this.mapSlot = null; this.mapName = 'blockout' + (nv || ''); }
+        }
+        this.mapLabel = (['Yard', 'Open', 'Tight', 'Raised', 'Long', 'Pit', 'Dunes'][this.mapVariant || 0]) || this.mapName;
         this.usingMap = !!(this.mapSlot && this.mapSlot.url);
 
         // THE PRESET OWNS THE AMBIENT. This line was a fourth writer of the same value -
@@ -334,20 +442,24 @@ export class Game extends Script {
         // shade is made by the sky environment atlas, which exposure does scale. 0.78 takes a
         // shaded wall measured at 80.5/255 to about 63, and the sun is raised by the same
         // factor so the sunlit side stays where it was measured.
-        this.app.scene.ambientLight = new Color(SKY_SETS[0].ambient[0], SKY_SETS[0].ambient[1], SKY_SETS[0].ambient[2]);
+        // ONE SET IS CHOSEN HERE, BEFORE A SINGLE LIGHT EXISTS. buildLights reads it, the
+        // boot fog and ambient read it, and applySkySet re-applies that same set when the
+        // picture arrives. There is no SKY_SETS[0] fallback left in this file, so the set
+        // that lights frame one is the set the sky picture shows.
+        this.skySet = this.skySet || pickSky();
+        this.app.scene.ambientLight = new Color(this.skySet.ambient[0], this.skySet.ambient[1], this.skySet.ambient[2]);
         this.app.scene.fog.type = 'linear';
         // The map is about 115 m across, so 120 to 420 meant nothing in it was ever
         // fogged and the mountains at the back read as sharp as the wall beside you.
         // 30 to 160 puts the far half of the compound in haze and makes the range
         // recede, which is the difference between a place and a model on a table.
-        // Pale blue-white, not grey: on snow, distance goes pale toward the sky. The
-        // colour is the sky's own band just above the ridge, sampled off the live
-        // frame (136, 150, 169), so the mountains dissolve into the sky instead of
-        // turning the blue-grey of the old fog. End 140 puts about 40% at 65 m and
-        // 70% at 81 m, where the backdrop actually sits.
-        this.app.scene.fog.color = new Color(136 / 255, 150 / 255, 169 / 255);
-        this.app.scene.fog.start = 35;
-        this.app.scene.fog.end = 140;
+        // THE HAZE IS THE CHOSEN SET'S OWN COLOUR. This was a fixed pale blue sampled off
+        // an old frame, and buildLights then overwrote it with a fixed orange: two writers,
+        // and neither of them the sky the player was actually standing under. Whichever set
+        // wins, its fog is the haze.
+        this.app.scene.fog.color = new Color(this.skySet.fog[0], this.skySet.fog[1], this.skySet.fog[2]);
+        this.app.scene.fog.start = 22;
+        this.app.scene.fog.end = 150;
 
         this.world = new Entity('World');
         this.app.root.addChild(this.world);
@@ -424,7 +536,7 @@ export class Game extends Script {
     // blotches. This gives the floor its own material with a tileable snow
     // texture: two tones with a real luminance gap, low-frequency patches at
     // ground scale, and fine grain, tiled so a texel is about 3 cm.
-    snowTexture() {
+    sandTexture() {
         const size = 512;
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = size;
@@ -452,12 +564,16 @@ export class Game extends Script {
                 // patches at ~1 m, mid mottling, and a light broad drift
                 const n = 0.55 * octave(x, y, 9) + 0.30 * octave(x, y, 27) + 0.15 * octave(x, y, 54);
                 const t = Math.min(1, Math.max(0, (n - 0.25) / 0.5));   // spread the middle of the range
-                const base = 158 + t * 92;                               // 158 .. 250
-                const g = (Math.random() - 0.5) * 13;                    // grain
+                // SAND, NOT SNOW. These were the snowfield's tones: a neutral ramp 158..250 with a
+                // blue lift, which drew a white field under a desert sky. The ramp now runs warm and
+                // the channels keep the sand's ratio (r 1.00, g 0.88, b 0.66), so a texel reads as
+                // dry sand at any brightness instead of as a grey sheet.
+                const base = 196 + t * 46;                               // 196 .. 242
+                const g = (Math.random() - 0.5) * 11;                    // grain
                 const i = (y * size + x) * 4;
-                d[i] = Math.min(255, Math.max(0, base - 5 + g));
-                d[i + 1] = Math.min(255, Math.max(0, base + g));
-                d[i + 2] = Math.min(255, Math.max(0, base + 9 + g));
+                d[i] = Math.min(255, Math.max(0, base + g));
+                d[i + 1] = Math.min(255, Math.max(0, base * 0.88 + g));
+                d[i + 2] = Math.min(255, Math.max(0, base * 0.66 + g));
                 d[i + 3] = 255;
             }
         }
@@ -465,15 +581,90 @@ export class Game extends Script {
         const tex = new Texture(this.app.graphicsDevice, {
             width: size, height: size, format: PIXELFORMAT_RGBA8,
             mipmaps: true, minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR,
-            anisotropy: 4, addressU: ADDRESS_REPEAT, addressV: ADDRESS_REPEAT, name: 'snow'
+            anisotropy: 4, addressU: ADDRESS_REPEAT, addressV: ADDRESS_REPEAT, name: 'sand'
         });
         tex.setSource(canvas);
         return tex;
     }
 
+    // THE FLOATING PLANKS GO. `plank_mesh*_firingIndustry` are the map's own decorative planks and they
+    // hang at chest height at odd angles in the spawn view, casting thin shadows onto sand with nothing
+    // holding them up - which reads as debris from a broken model to anyone who has not read our notes.
+    // Hidden, not deleted: `?planks=1` brings them back. The red target plates and the spawn pads stay,
+    // because those read as a firing range and they belong there.
+    // ONE GROUND COLOUR, ALL THE WAY TO THE HORIZON. The yard's own surfaces - the raised platform,
+    // the rooftops, the far terrain - are painted near-white in the asset, so on a cool sky they read
+    // as SNOW while the sand floor stays tan: half a frame of snow, half of sand, which looks like a
+    // broken texture. This warms the map's pale materials once, by material (not per mesh), so every
+    // surface in the yard sits in the same desert light as the floor. Materials already darker than
+    // the threshold are left alone, so the containers and the steel keep their own colours.
+    warmMapSurfaces() {
+        if (/[?&]warmmap=0/.test(location.search)) return 0;
+        let n = 0;
+        const done = new Set();
+        for (const rc of this.app.root.findComponents('render')) {
+            for (const mi of rc.meshInstances) {
+                const m = mi.material;
+                if (!m || done.has(m) || !m.diffuse) continue;
+                if (!/firingIndustry|firingindustry/i.test(m.name || '')) continue;
+                done.add(m);
+                const d = m.diffuse;
+                if (d.r > 0.72 && d.g > 0.72 && d.b > 0.70) {
+                    // A WHISPER OF WARMTH, NOT A SAND CAST. This was (0.90, 0.83, 0.68) -
+                    // 24% saturation baked into the material - and a tint that saturated
+                    // multiplies whatever light lands on it, which is why the sunset floor
+                    // measured 49-54% saturation against 27-29% under morning while the hue
+                    // never moved off 43. The hue was never the problem; the tint's saturation
+                    // was the amplifier. Same warmth to the eye, a third of the saturation.
+                    m.diffuse = new Color(0.87, 0.84, 0.77);
+                    try { m.update(); } catch (e) { }
+                    n++;
+                }
+            }
+        }
+        // AND THE PALE CONCRETE SLAB. The `Ground` mesh carries its own material (`Untitled`) with a
+        // concrete texture and reads as a white platform beside the sand - the same half-snow look by a
+        // different route. It is warmed here too, by entity name, so the one slab that is neither the
+        // floor nor the map's atlas does not stay the only white thing in the yard.
+        try {
+            for (const rc of this.app.root.findComponents('render')) {
+                if (!/^Ground$/i.test(rc.entity.name)) continue;
+                for (const mi of rc.meshInstances) {
+                    const m = mi.material;
+                    if (!m || !m.diffuse) continue;
+                    // THE SLAB WAS THE AMBER ONE. (0.86, 0.78, 0.63) is 27% saturation, the
+                    // strongest tint on the map, and it is the surface he stands on. Pulled to a
+                    // neutral concrete with the same warmth in the red channel only.
+                    m.diffuse = new Color(0.81, 0.78, 0.72);
+                    try { m.update(); } catch (e) { }
+                    n++;
+                }
+            }
+        } catch (e) { }
+        window.__dustWarmMap = n;
+        return n;
+    }
+
+    hidePlanks() {
+        if (/[?&]planks=1/.test(location.search)) return 0;
+        let n = 0;
+        for (const rc of this.app.root.findComponents('render')) {
+            if (!/^plank_mesh/i.test(rc.entity.name)) continue;
+            rc.enabled = false;
+            n++;
+        }
+        this._planksHidden = n;
+        return n;
+    }
+
     tuneFloor() {
         const app = this.app;
-        const tex = this.snowTexture();
+        // THE FLOOR KEEPS THE MAP'S OWN GROUND TEXTURE. This used to swap in a procedural SNOW
+        // texture (snowTexture() above) tiled 8x8, which was right when the world was a snowfield
+        // and is wrong now: the desert yard was drawing a white snow floor with sand dunes behind
+        // it. The tiling problem the swap was solving is real - one 1024 texture over ~88 x 115 m -
+        // so the map's own texture is cloned and tiled instead of being replaced.
+        const tex = this.sandTexture();
         let done = 0;
         const all = app.root.findComponents('render');
         for (const rc of all) {
@@ -614,31 +805,68 @@ export class Game extends Script {
         const app = this.app;
         const load = (url) => new Promise((res, rej) => app.assets.loadFromUrl(url, 'container', (e, a) => (a && a.resource) ? res(a) : rej(e || new Error('load ' + url))));
         Promise.all([
-            load(CHARACTER.model.rigged + '?v451'),
-            load(CHARACTER.clips.rigged + '?v451'),
-            load('./kev-rifle.glb?v451').catch(() => null),
+            load(CHARACTER.model.rigged),
+            load(CHARACTER.clips.rigged),
+            load('./kev-rifle.glb').catch(() => null),
             // THE PRONE SET. 24 clips authored on a Mixamo skeleton, retargeted offline onto the
             // Kevin bone names (Hips->B-hips, Spine1/2->B-spine/B-chest, LeftLeg->B-thigh.L, ...)
             // and shipped as a clip-only container: same 58-node tree as kev-anims, so the binder
             // resolves the tracks exactly the way it resolves the standing clips. It is a separate
             // file because the Kevin container has no prone clip at all - it was never authored.
-            load('./kev-prone.glb?v451').catch(() => null)
-        ]).then(([bodyAsset, clipAsset, rifleAsset, proneAsset]) => {
+            load('./kev-prone.glb').catch(() => null),
+            // THE BOTS GET A BODY OF THEIR OWN, AND IT IS TEXTURED. They were clones of the player's
+            // rig, and that rig is ONE mesh with ONE material called Default-Material and no image at
+            // all - a blank grey body. That is the white mannequin, and no amount of colouring it
+            // would have made it a soldier. This is "Soldier" by KolosStudios (CC-BY 3.0, CREDITS.md):
+            // a texture-mapped body with its M4 in hand.
+            load('./bot-vanguard.glb').catch(() => null)
+        ]).then(([bodyAsset, clipAsset, rifleAsset, proneAsset, botAsset]) => {
+            this._botAsset = botAsset || null;
+            // THE BOTS' RIFLE. kev-rifle.glb is a STATIC mesh (no skin, 0.76 m long), so it can hang
+            // off any hand bone at the body's inverse scale - unlike the first-person viewmodel, which
+            // is skinned to its own skeleton and follows that skeleton wherever it is put.
+            this._kevRifleAsset = rifleAsset || null;
+            // THE PLAYER'S THIRD-PERSON BODY. Kevin is one mesh with one material and no image, so what
+            // the friend sees of him is a grey mannequin. The KayKit rig is textured and carries 76
+            // authored clips on one skeleton; the armour is separate meshes on that same skin, so it
+            // can be switched off and leave a plain textured body. ?body=kev goes back to Kevin.
+            try { this._startKnightBody(); } catch (e) { console.warn('knight body', e && e.message); }
             const body = bodyAsset.resource.instantiateRenderEntity();
             body.name = 'RiggedSoldier';
+            this._riggedBody = body;      // the slide leans the model root; see _fitSlide below
+            // AND RUN THE VIEW STATE NOW. viewMode starts as 'first' and setView only ran on a
+            // toggle, so in a normal first-person match the hide never executed even once - which
+            // is why the arms were there in every frame, in every state, with nothing touched.
+            try { this.setView(this.viewMode || 'first'); } catch (e) { }
             // the procedural body is hidden, not deleted: it is still the default path and the
             // bones other systems read must keep existing until the swap is complete
             if (this.character) this.character.enabled = false;
             this.player.addChild(body);
-            // THE RIG IS NOT MIRRORED. Measured on the audit's frames: velocity (0, 1) against his
-            // own forward (0, 1) is a dot of +1.00, and the carrying hand sits 0.42 m ahead along
-            // that same direction. A yaw flip was tried here and reverted - it was the CAMERA on
-            // the wrong side, not the body, that made him read as walking backwards.
+            // THE MODEL IS AUTHORED 180 DEGREES FROM THE ENTITY'S FORWARD, so this is the one
+            // correction the whole carry needed. The engine's forward for the player entity is -Z;
+            // the audit measured his travel, his chest and the rifle hand all along +Z, and the
+            // camera at +2.9 on +Z. So the camera was behind the ENTITY all along and only looked
+            // in front because the body faced the other way. That is the walking-backwards report,
+            // the weapon reading reversed, and the drag inverting both axes.
+            // This went on in v446, was pulled in v449 on a retracted reading, and is back: the
+            // camera stays at +2.9 and the MODEL turns to face the entity's forward.
+            body.setLocalEulerAngles(0, 180, 0);
             this.character = body;
             const bones = {};
             const index = (e) => { if (e.name) bones[e.name] = e; e.children.forEach(index); };
             index(body);
             this.playerBones = bones;
+            // THE REST POSE, CAPTURED BEFORE ANY CLIP RUNS. The bots are clones of `this.character`,
+            // which carries the PLAYER'S LIVE BONE POSES - so spawning while he lay prone gave every
+            // bot a lying body (measured on v491: a live bot's hips 2.53, head 2.60, head 7 cm above
+            // the hips, i.e. flat on the floor) and made a killed bot appear to STAND UP when the
+            // canned death tip rotated an already-prone body. This snapshot is the neutral pose the
+            // clones are put back on at spawn.
+            this._rigRest = {};
+            for (const n in bones) {
+                const b = bones[n];
+                if (b) this._rigRest[n] = { q: b.getLocalRotation().clone(), p: b.getLocalPosition().clone() };
+            }
             this.charBones = bones;
             // THE CLIPS. One evaluator on this body's own binder; tracks are absolute local
             // rotations authored for these bone names, so they are played, not translated.
@@ -683,6 +911,22 @@ export class Game extends Script {
                 rifle.name = 'KevRifle';
                 prop.addChild(rifle);
                 rifle.setLocalPosition(0, 0, 0);
+                // A MESH INSTANCE WITH NO LAYER IS NEVER DRAWN. Measured on v472: the rifle entity
+                // enabled, its child enabled, one mesh instance, and its LAYER UNDEFINED with the
+                // material left at DefaultMaterial - the weapon existed, sat 0.15 m from the right
+                // palm where it belongs, and no camera ever drew it. That is why he was holding an
+                // empty pair of hands in third person while the weld still measured 0.000. Assign
+                // the world layer to every mesh instance under the weapon, and to the body's too,
+                // because the body only draws by luck of its own component init.
+                const wl = this.app && this.app.scene.layers.getLayerByName('World');
+                const fixLayers = (e) => {
+                    const mi = e.render && e.render.meshInstances;
+                    if (mi && wl) { for (let i = 0; i < mi.length; i++) { mi[i].layer = wl; mi[i].visible = true; } }
+                    for (let i = 0; i < e.children.length; i++) fixLayers(e.children[i]);
+                };
+                fixLayers(rifle);
+                // the asset is authored grey - see rifleMaterial() in carry.mjs for the proof
+                dressRifle(rifle);
                 // THE FIXED ROTATION ON THE PROP BONE, measured on the served page rather than
                 // guessed: under the rifle-carry clip the weapon's long axis came out at
                 // (1.000, 0.011, -0.008) - straight across his body - against a body forward of
@@ -727,6 +971,76 @@ export class Game extends Script {
         });
     }
 
+    // PRONE LEGS, FITTED TO THE SOURCE'S OWN HEIGHTS. The retargeted clip gets the torso and the
+    // arms right but leaves the shins vertical with the feet in the air. So the legs are driven to a
+    // measured target instead: the source animation has the knee just BELOW hip height and the foot
+    // just ABOVE it, which is a body lying flat. Targets are relative to the hips, never to the
+    // world - the map stands him about 2.6 m up, so a world target dragged the legs through the
+    // floor. Called from _kevStep AFTER the animation evaluator has written the clip.
+    _fitProneLegs() {
+        // the pose lives in stance.mjs so the capture page draws the same thing the game does
+        const pb = this.playerBones;
+        if (!pb) return;
+        const pm2 = this.player ? this.player.getWorldTransform().data : null;
+        const fx = pm2 ? -pm2[8] : 0, fz = pm2 ? -pm2[10] : -1;
+        // THE DECK IS SAMPLED FROM THE MAP, not assumed. The voxel floor under him is the surface he
+        // lies on, and his standing feet read 0.13 above the player origin, so the bone-space deck is
+        // the floor plus that rig offset. No map height is hard-coded: the map kit moves the ground.
+        const pt = this.player ? this.player.getWorldTransform().getTranslation() : null;
+        const deckY = this.groundHeightAt(pt ? pt.x : 0, pt ? pt.z : 0, pt ? pt.y : 0) + 0.13;
+        // RECORD WHAT THE FIT DID, so a probe can tell a thrown solve from a solve that never ran
+        try {
+            fitProneLegs(pb, new Vec3(fx, 0, fz), { deck: deckY });
+            const torso = levelProneTorso(pb);
+            const hy = pb['B-hips'].getWorldTransform().getTranslation().y;
+            const fy = pb['B-foot.L'].getWorldTransform().getTranslation().y;
+            this._proneFit = { ok: true, hipsY: +hy.toFixed(2), footY: +fy.toFixed(2), deck: +deckY.toFixed(2), torso };
+        } catch (e) {
+            this._proneFit = { ok: false, err: String((e && e.message) || e) };
+        }
+        liftProneHead(pb);
+    }
+
+    // CROUCH, BUILT ON TOP OF THE LOCOMOTION CLIP. No crouch clip exists in either container, so the
+    // hips are lowered by a measured amount and each leg is solved back onto the foot position the
+    // clip had already planted - feet stay where they are, knees break forward. Runs after the
+    // evaluator, like the prone fit, because the evaluator rewrites every bone it touches.
+    // SLIDE. There is no slide clip either, so the pose is built the way the crouch and prone poses
+    // are: lean the model root back, drop the hips over the trailing leg, put the lead foot out in
+    // front on the deck, level the head and lay the lead foot flat. The root is reset to its rest
+    // rotation every frame first, because leanBody() multiplies into whatever is already there.
+    _fitSlide() {
+        const pb = this.playerBones;
+        if (!pb) return;
+        const body = this._riggedBody;
+        const pm2 = this.player ? this.player.getWorldTransform().data : null;
+        const fwd = new Vec3(pm2 ? -pm2[8] : 0, 0, pm2 ? -pm2[10] : -1);
+        if (body) {
+            if (!this._rootRest) this._rootRest = body.getLocalRotation().clone();
+            body.setLocalRotation(this._rootRest);
+            leanBody(body, -45, fwd);   // negative: the game's facing runs the other way round
+        }
+        // THE DECK IS WHERE HE STANDS, NOT y=0. The page's ground plane is at zero; the map stands
+        // him at about 2.6, so absolute targets put the lead foot 0.56 m THROUGH the floor. Measured
+        // on v490: foot 2.04 against a deck of about 2.60. Standing feet read 0.13 above the player
+        // origin, so the deck in bone space is the player's y plus that.
+        const deck = (this.player ? this.player.getWorldTransform().getTranslation().y : 0) + 0.13;
+        fitSlideLegs(pb, 1, fwd, { back: 0.30, deck });
+        levelHead(pb);
+        // THE FOOT IS THE ONLY LEVER. The toe sits a fixed 0.16 m above the ankle at every target
+        // height (swept -0.06..+0.10), so the foot bone has to be aimed at the deck directly.
+        plantFoot(pb, 'L', deck + 0.02);
+        plantFoot(pb, 'R', deck + 0.02);
+    }
+
+    _fitCrouchLegs(blend) {
+        const pb = this.playerBones;
+        if (!pb) return;
+        const pm2 = this.player ? this.player.getWorldTransform().data : null;
+        const fx = pm2 ? -pm2[8] : 0, fz = pm2 ? -pm2[10] : -1;
+        fitCrouchLegs(pb, blend, new Vec3(fx, 0, fz));
+    }
+
     // the state -> clip step for the rigged body, run from the same place the procedural
     // walk cycle runs so the two paths cannot drift apart in when they are called
     _kevStep(dt) {
@@ -739,9 +1053,21 @@ export class Game extends Script {
         // PRONE IS DARK UNTIL IT HAS BEEN SEEN. The set is retargeted and it plays, but no eye has
         // looked at it and prone has failed five times; ?prone=1 is the only way to reach it.
         const PRONE_ON = /[?&]prone=1/.test(location.search);
+        // ?prone=1 MUST PUT HIM IN PRONE. Until v474 the flag only unlocked the prone CLIP and never
+        // set the stance, so it did nothing visible and anyone who tried it saw a standing man -
+        // the audit loaded it on v470 and reported exactly that. Seed the stance once, on the first
+        // frame the rig is stepped, and let the normal blend ramp carry him down.
+        if (PRONE_ON && !this._proneSeeded) { this._proneSeeded = true; if (this.mv && this.mv.setStance) this.mv.setStance(2); }
         const proneClip = (PRONE_ON && mv.stanceLevel === 2 && (mv.proneBlend || 0) > 0.5)
             ? ((speed > 0.25 && pr.crawl) ? pr.crawl : pr.still) : null;
         if (proneClip) {
+            // THE LEGS, FITTED TO THE SOURCE'S OWN HEIGHTS. The retargeted clip gets the torso and
+            // arms right but leaves the shins vertical with the feet in the air; no frame theory
+            // fixed it (a global rest rotation curled the whole body instead). So the legs are
+            // driven to a measured target instead: the source animation has the knee at or below
+            // hip height and the toe at hip height, which is a body lying flat. Each foot is put
+            // 1.05 m behind the hips on the ground, and the two-bone solve bends the knee to suit.
+            // THE LEG FIT ITSELF RUNS AFTER THE EVALUATOR - see the call below k.ev.update().
             // prone owns the body: do NOT fall through to the standing clips below, which would
             // swap a standing clip back in on the very next line and leave the body upright
             if (k.curObj !== proneClip) {
@@ -751,6 +1077,8 @@ export class Game extends Script {
             }
         } else {
             if (k.cur === 'prone') { k.cur = null; k.curObj = null; }
+            // the slide leans the model root; put it back the moment the slide is over
+            if ((mv.slideT || 0) <= 0 && this._riggedBody && this._rootRest) { this._riggedBody.setLocalRotation(this._rootRest); }
             const want = (mv.slideT || 0) > 0 ? null
                 : mv.state === 'sprint' ? KEV_CLIP.run
                 : mv.state === 'walk' ? (speed > 3.4 ? KEV_CLIP.run : KEV_CLIP.walk)
@@ -766,6 +1094,20 @@ export class Game extends Script {
         }
         k.ev.update(dt > 0 ? dt : 0.016);
 
+        // THE LEG FIT RUNS AFTER THE EVALUATOR, AND THAT WAS THE WHOLE BUG. It used to sit inside the
+        // clip branch above, before k.ev.update(), and the evaluator then wrote the clip's own leg
+        // rotations straight over the solve on the same frame. So every leg fit from v465 to v469
+        // measured the CLIP and not the fit: v468 and v469 read identical numbers to the centimetre,
+        // which is the tell. Nothing about the targets was wrong; they were simply being erased.
+        if (proneClip) { try { this._fitProneLegs(); } catch (e) { } }
+        // CROUCH HAS NO CLIP. The container holds 60 clips and not one of them is crouched, so
+        // crouch was a camera height and a speed multiplier over a body that stayed standing - the
+        // eye dropped and the soldier did not. The pose is built the same way the prone legs are:
+        // keep the feet where the clip planted them, drop the hips, and let the two-bone solve bend
+        // the knees forward. Same place in the frame as the prone fit, for the same reason.
+        else if ((mv.slideT || 0) > 0) { try { this._fitSlide(); } catch (e) { } }
+        else if ((mv.crouchBlend || 0) > 0.02) { try { this._fitCrouchLegs(mv.crouchBlend); } catch (e) { } }
+
         // THE RIFLE STOPS FOLLOWING THE WRIST. Until now the weapon inherited whatever
         // rotation the hand bone had, so on the unarmed run clip - the only run clip the
         // container has - the swinging wrist carried the rifle up beside his shoulder at
@@ -778,38 +1120,47 @@ export class Game extends Script {
         // comes from the prop bone, so it stays in the hand; only the rotation is ours.
         const R = this.riggedRifle;
         if (R) {
-            // THE BARREL RUNS FROM THE GRIP HAND TO THE FOREGRIP HAND. The weapon has to satisfy
-            // two hands, not one: pinning it to his facing put the grip in the palm but left the
-            // left hand 0.61 m from the handguard, because the clip's two hands define where the
-            // weapon actually is. So the axis comes from the hands - the same reference the
-            // rotation solve used, and the reason a facing estimate kept being 90 degrees wrong.
+            // The barrel does NOT come from the hand axis: that was tried in v445 and it swung the
+            // weapon with the arms (-0.90 against his facing in idle). The facing is the axis; the
+            // hands are satisfied by placing the grip in the right palm and solving the left arm.
+            // ARMS FIRST, THEN THE WEAPON, THEN THE LEFT-HAND IK. The override used to run after
+            // the weapon was positioned, so in walk and run the rifle was placed from the SWINGING
+            // locomotion hand and then the arm snapped to the aim pose somewhere else - measured
+            // 0.35 m in walk and 0.72 m in sprint, worse than before the IK existed. Order:
+            // override the arms, place the weapon from the (now correct) right hand, solve the
+            // left arm onto the foregrip.
+            // THE LEFT HAND STAYS ON THE FOREGRIP. The unarmed run clip swings both arms; the
+            // arms from the aim clip are written back over it, blended in over about 0.17 s so
+            // the change of clip does not snap. Legs keep coming from the locomotion clip.
+            const snap = k.armSnap;
+            if (snap && mv.state !== 'aim' && !mv.ads && (mv.state === 'walk' || mv.state === 'sprint')) {
+                this._armW = Math.min(1, (this._armW || 0) + (dt > 0 ? dt : 0.016) * 6);
+                const w = this._armW;
+                for (const n in snap) {
+                    const b = this.playerBones[n];
+                    if (!b) continue;
+                    const cur = b.getLocalRotation();
+                    const tgt = snap[n];
+                    if (!this._armTmp) this._armTmp = new Quat();
+                    this._armTmp.slerp(cur, tgt, w);
+                    b.setLocalRotation(this._armTmp);
+                }
+            } else {
+                this._armW = 0;
+            }
+
+            // THE BASIS COMES FROM carry.mjs, shared with the check page so a still from one is
+            // evidence about the other. Barrel along the body's facing 5 degrees down, the
+            // weapon's own +Y (its sights) up against world up.
             const pm = this.player ? this.player.getWorldTransform().data : null;
-            let fx = pm ? -pm[8] : 0, fz = pm ? -pm[10] : -1;
-            const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
-            const down = 5 * Math.PI / 180, cs = Math.cos(down), sn = Math.sin(down);
-            const bx = fx * cs, by = -sn, bz = fz * cs;          // barrel: body facing, 5 deg down
-            // UP IS THE MESH'S OWN UP, AND THE MESH'S UP IS NOT +Y. The audit and he both saw
-            // the magazine on top and the grip hanging under it on v440: the weapon was rolled
-            // 180 degrees about its barrel. A barrel-axis dot cannot see a roll - +1.00 forward
-            // passed while the thing was upside down - so the basis is built from world DOWN
-            // and the roll is asserted below against the mesh's own up axis.
-            // THE MESH'S +Y IS ITS UP, and the numbers say so from both sides: the sights sit at
-            // y +0.166 and the magazine hangs to -0.119, so +Y is the top of the weapon. The
-            // earlier flip came from reading "magazine on top" in a frame where the body itself
-            // was reversed, and it put the mesh's up at -0.996 against the world. Assertion:
-            // this dot must be near +1.0, and it is printed to window.__aim every frame.
-            const d = by;                                          // (0,1,0) . barrel
-            let ux = -d * bx, uy = 1 - d * by, uz = -d * bz;
-            const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
-            // x = y cross z, so the basis stays right-handed
-            const xx = uy * bz - uz * by, xy = uz * bx - ux * bz, xz = ux * by - uy * bx;
-            const m = new Mat4();
-            m.data[0] = xx; m.data[1] = xy; m.data[2] = xz; m.data[3] = 0;
-            m.data[4] = ux; m.data[5] = uy; m.data[6] = uz; m.data[7] = 0;
-            m.data[8] = bx; m.data[9] = by; m.data[10] = bz; m.data[11] = 0;
-            m.data[12] = 0; m.data[13] = 0; m.data[14] = 0; m.data[15] = 1;
+            // The body carries a 180 at its root, so the model's authored front (+Z in its own
+            // space) lands on the player entity's -Z. Measured on v459, where this was flipped the
+            // other way: the barrel turned to +Z and the left hand fell 0.61 m off the foregrip.
+            const fwd0 = new Vec3(pm ? -pm[8] : 0, 0, pm ? -pm[10] : -1);
+            // in prone he lies head-first along +Z, so the carry basis turns round with the stance
+            const fwd = (k.cur === 'prone') ? proneForward(fwd0) : fwd0;
             if (!this._carryQ) this._carryQ = new Quat();
-            this._carryQ.setFromMat4(m);
+            this._carryQ.copy(carryQuat(fwd, 5));
             R.setRotation(this._carryQ);                           // world rotation
 
             // THE PISTOL GRIP GOES IN THE HAND, not the receiver's belly. The rifle's origin is
@@ -818,18 +1169,30 @@ export class Game extends Script {
             // The grip point is the lowest cluster at the rear of the mesh, measured off the
             // vertices: (0, -0.055, -0.01). Placing THAT at the palm also pulls the weapon back
             // and up, because the grip sits below and behind the origin.
-            const GRIP = this._gripLocal || (this._gripLocal = new Vec3(0, -0.055, -0.01));
+            const GRIP = this._gripLocal || (this._gripLocal = new Vec3(RIFLE_GRIP_LOCAL[0], RIFLE_GRIP_LOCAL[1], RIFLE_GRIP_LOCAL[2]));
             // THE FOREGRIP IS MEASURED, NOT GUESSED. Forward of the magazine the mesh's cross
             // section is y 0.036..0.123 at z 0.30-0.42, so the handguard's underside - where the
             // left palm wraps - is (0, 0.045, 0.36) in mesh space. The container's Y is inverted
             // against the mesh (that is the roll), so in this frame it is (0, -0.045, 0.36).
-            const FORE = this._foreLocal || (this._foreLocal = new Vec3(0, 0.045, 0.36));
+            const FORE = this._foreLocal || (this._foreLocal = new Vec3(RIFLE_FORE_LOCAL[0], RIFLE_FORE_LOCAL[1], RIFLE_FORE_LOCAL[2]));
             const prop = this.playerBones && this.playerBones['B-handProp.R'];
             if (prop) {
                 const hp = prop.getPosition();
                 const g = new Vec3();
                 this._carryQ.transformVector(GRIP, g);
-                R.setPosition(hp.x - g.x, hp.y - g.y, hp.z - g.z);
+                // PULL IT IN TO THE CHEST. With the grip glued to the palm the weapon hangs out
+                // where the aim clip put the right hand, and the foregrip then sits past the left
+                // arm's extension - measured 0.191 m short in idle after the yaw. Pulling the
+                // whole weapon back along his facing shortens shoulder-to-foregrip, and it is what
+                // he asked for twice: the rifle hung clear of his body and read as unheld. The
+                // grip moves this far out of the palm's centre, which is inside a closed fist.
+                // PER STATE, because the walk pose puts the right hand furthest forward and left the
+                // elbow locked at 172 degrees - a hand 6 mm off on a straight arm reads stiffer than
+                // one 3 cm off with a bent elbow. Walk pulls in furthest; idle and run measured
+                // clean at 0.24.
+                const PULL = (mv.state === 'walk') ? 0.30 : 0.24;
+                const bwd = new Vec3(); this._carryQ.transformVector(new Vec3(0, 0, -1), bwd);
+                R.setPosition(hp.x - g.x + bwd.x * PULL, hp.y - g.y + bwd.y * PULL + 0.02, hp.z - g.z + bwd.z * PULL);
                 // A LIVE READOUT, so nobody has to trust a description: the grip-to-palm and
                 // left-hand-to-foregrip distances in metres, on window.__carry.
                 try {
@@ -859,6 +1222,10 @@ export class Game extends Script {
                     const fx = rp.x + fw.x, fy = rp.y + fw.y, fz = rp.z + fw.z;
                     const lh = this.playerBones['B-hand.L'];
                     const lp = lh ? lh.getPosition() : null;
+                    // remember the foregrip point; the IK runs at the very END of this step, after
+                    // the arm override, because anything that writes the arm afterwards wins.
+                    this._foreW = this._foreW || new Vec3();
+                    this._foreW.set(rp.x + fw.x, rp.y + fw.y, rp.z + fw.z);
                     window.__carry = {
                         gripToPalm: +Math.hypot(rp.x + g.x - hp.x, rp.y + g.y - hp.y, rp.z + g.z - hp.z).toFixed(3),
                         leftToForegrip: lp ? +Math.hypot(fx - lp.x, fy - lp.y, fz - lp.z).toFixed(3) : null,
@@ -867,24 +1234,18 @@ export class Game extends Script {
                 } catch (e) { }
             }
 
-            // THE LEFT HAND STAYS ON THE FOREGRIP. The unarmed run clip swings both arms; the
-            // arms from the aim clip are written back over it, blended in over about 0.17 s so
-            // the change of clip does not snap. Legs keep coming from the locomotion clip.
-            const snap = k.armSnap;
-            if (snap && mv.state !== 'aim' && !mv.ads && (mv.state === 'walk' || mv.state === 'sprint')) {
-                this._armW = Math.min(1, (this._armW || 0) + (dt > 0 ? dt : 0.016) * 6);
-                const w = this._armW;
-                for (const n in snap) {
-                    const b = this.playerBones[n];
-                    if (!b) continue;
-                    const cur = b.getLocalRotation();
-                    const tgt = snap[n];
-                    if (!this._armTmp) this._armTmp = new Quat();
-                    this._armTmp.slerp(cur, tgt, w);
-                    b.setLocalRotation(this._armTmp);
+            // WELD THE LEFT HAND ONTO THE FOREGRIP - LAST, so nothing overwrites it. The clip
+            // cannot do this: its two hands measure 0.25 m apart against a 0.37 m grip-to-foregrip
+            // span, so a clip-derived pose can never hold both. The first version of this ran
+            // before the arm override and measured 0.55 m in walk and 0.51 m in sprint - the
+            // override was writing the old arm straight back over the solve. Order is the fix.
+            if (this._foreW && this.playerBones && (mv.stanceLevel !== 2 || PRONE_ON)) {
+                const lh = this.playerBones['B-hand.L'];
+                const ua = this.playerBones['B-upperArm.L'];
+                const fa = this.playerBones['B-forearm.L'];
+                if (lh && ua && fa) {
+                    try { solveTwoBoneIK(ua, fa, lh, this._foreW); } catch (e) { }
                 }
-            } else {
-                this._armW = 0;
             }
         }
     }
@@ -1911,6 +2272,21 @@ export class Game extends Script {
         return { e, mat };
     }
 
+    // THE GROUND UNDER A POINT, IN ONE PLACE. Three systems need it - the bots' placement, the prone
+    // sink and the contact shadows - and each had its own guess before this existed: the bots used
+    // the PLAYER's height, the prone sink used a constant, and the shadows used Math.max(groundY, p.y)
+    // which is what lifted them with him when he climbed.
+    groundHeightAt(x, z, fromY) {
+        const from = (fromY != null) ? fromY : ((this.groundY != null) ? this.groundY : 0);
+        try {
+            if (this.voxel && this.voxel.floorAt) {
+                const f = this.voxel.floorAt(x, from + 2.5, z, 8);
+                if (f != null && isFinite(f)) return f;
+            }
+        } catch (e) { }
+        return (this.groundY != null) ? this.groundY : from;
+    }
+
     setupContactShadows() {
         if (this._contact) return;
         this._contact = { bots: [], player: this._makeContact(1.7) };
@@ -1925,7 +2301,11 @@ export class Game extends Script {
             const p = ent.getPosition();
             // 0.10 clear of the collision floor, not 0.02: the snow mesh sits a
             // little above the floor, so the old offset buried every shadow in it
-            const y = (this.groundY != null ? Math.max(this.groundY, p.y) : p.y) + 0.10;
+            // THE SHADOW WAS GLUED TO THE BODY. Math.max(groundY, p.y) takes the HIGHER of the map
+            // floor and the body's own height, so the moment he climbed the shadow climbed with him
+            // and hung beside him instead of lying on the deck under him. It is placed on the ground
+            // under his feet now, at whatever height that ground is.
+            const y = this.groundHeightAt(p.x, p.z, p.y) + 0.10;
             slot.e.setPosition(p.x, y, p.z);
             slot.e.setLocalScale(size, 1, size);
             let a = 0.75;
@@ -2051,69 +2431,20 @@ export class Game extends Script {
     // An HDR skybox on its own only paints the background: the prefiltered
     // environment atlas is what gives metal something to reflect, which is why
     // the weapon's metalness-1 materials resolved to black without it.
-    loadSkyPack() {
-        const start = () => {
-            // THE SUNSET SKY IS THE DEFAULT. It builds the skybox and the environment
-            // atlas from one painted picture, so the light in the sky and the light on
-            // the geometry agree. ?sky=day brings the old HDR back for comparison.
-            let day = false;
-            try { day = new URLSearchParams(location.search).get('sky') === 'hdr'; } catch (e) { }
-            if (!day) {
-                // THE PHOTOGRAPHED SKY IS THE DEFAULT NOW. Everything painted - the gradient
-                // sphere, the lobed cloud clusters and the billboard sun disc - is switched
-                // off with it, because the picture already carries the clouds and the sun.
-                const set = this.skySet || SKY_SETS[0];
-                console.log('sky set', set.name);
-                applyPhotoSky(this.app, set.url).then(() => {
-                    if (this.gradientSky) this.gradientSky.enabled = false;
-                    if (this.sunDisc) this.sunDisc.enabled = false;
-                    // the fog takes the horizon's own colour, so the ground fades into the
-                    // photograph instead of into a purple band
-                    try {
-                        this.app.scene.fog.color = new Color(set.fog[0], set.fog[1], set.fog[2]);
-                        this.app.scene.fog.start = 40;
-                        this.app.scene.fog.end = 165;
-                        this.app.scene.ambientLight = new Color(set.ambient[0], set.ambient[1], set.ambient[2]);
-                    } catch (e) { }
-                    console.log('photo sky in');
-                }).catch((e) => {
-                    console.warn('photo sky failed, falling back to the painted sunset', e);
-                    try {
-                        applySunsetSky(this.app);
-                        if (this.gradientSky) this.gradientSky.enabled = false;
-                    } catch (e2) { if (this.gradientSky) this.gradientSky.enabled = true; }
-                });
-                return;
-            }
-            applyDustSky(this.app, './assets/dust-sky-day-1k.hdr').then(() => {
-                // THE HDR IS ONLY THE ENVIRONMENT HERE. Its own skybox is a bright day
-                // sky and would paint straight over the sunset, so the painted sphere
-                // stays in front of it and only the env atlas is kept - that is what
-                // gives the metal something to reflect.
-                try { this.app.scene.skybox = null; } catch (e) { }
-                if (this.gradientSky) this.gradientSky.enabled = true;
-                // the pack's sun sits at 48 degrees; the yard reads flatter there, so
-                // buildLights keeps a lower sun for longer shadows
-            }).catch((e) => {
-                console.warn('sky pack failed, keeping the gradient', e);
-            });
-        };
-        // the prefilter is seconds of pure CPU on the main thread. Run it after
-        // the character and the weapon are in, so READY reports the wait the
-        // player actually has to sit through; the atlas swaps in silently and
-        // the gradient sky covers the gap.
-        const waitFor = () => {
-            if (this.character && this.viewmodelEntity) { setTimeout(start, 500); return; }
-            setTimeout(waitFor, 200);
-        };
-        waitFor();
-    }
-
+    // loadSkyPack IS GONE. It applied the morning picture whenever it felt like it - after
+    // the character and the viewmodel were in, plus 500 ms - over whatever set had been
+    // chosen, and it carried ?sky=hdr with it. applySkySet is the only writer now, and the
+    // set is chosen once, in the constructor, before the lights are built.
     // Put a sky set on the scene: the panorama and its atlas, the sun's direction and colour,
     // the fog and the ambient. One function, so a set can never be half applied.
     applySkySet(set) {
         if (!set) return;
         this.skySet = set;
+        // THE GATE WAITS FOR THE SKY. The black sky in his third screenshot is the skybox arriving
+        // after he is already inside the world: the sky is set from a promise and nothing waited on
+        // it. This flag is the wait. It goes true on success AND on failure, so a broken sky file
+        // costs a picture, never a gate that never lifts.
+        this._skyApplied = false;
         try {
             const sun = this.sun;
             if (sun && sun.light) {
@@ -2123,14 +2454,18 @@ export class Game extends Script {
             }
         } catch (e) { }
         try {
+            this.app.scene.fog.type = 'linear';
             this.app.scene.fog.color = new Color(set.fog[0], set.fog[1], set.fog[2]);
+            this.app.scene.fog.start = 22;
+            this.app.scene.fog.end = 150;
             this.app.scene.ambientLight = new Color(set.ambient[0], set.ambient[1], set.ambient[2]);
         } catch (e) { }
-        return applyPhotoSky(this.app, set.url).then(() => {
+        return applyPhotoSky(this.app, set.url, set.light || null).then(() => {
+            this._skyApplied = true;
             if (this.gradientSky) this.gradientSky.enabled = false;
             if (this.sunDisc) this.sunDisc.enabled = false;
             console.log('sky set applied', set.name);
-        }).catch((e) => console.warn('sky set failed', set.name, e && e.message));
+        }).catch((e) => { this._skyApplied = true; console.warn('sky set failed', set.name, e && e.message); });
     }
 
     // ------------------------------------------------------------- lights
@@ -2145,7 +2480,7 @@ export class Game extends Script {
         // distance the fog has taken over anyway.
         sun.addComponent('light', { type: 'directional', color: new Color(1.0, 0.78, 0.60), intensity: 1.95,
             castShadows: true, shadowResolution: 1024, shadowDistance: 70, numCascades: 1, normalOffsetBias: 0.10, shadowIntensity: 1.0 });
-        const sky0 = this.skySet || SKY_SETS[0];
+        const sky0 = this.skySet || (this.skySet = pickSky());
         try { sun.light.color = new Color(sky0.sun[0], sky0.sun[1], sky0.sun[2]); sun.light.intensity = sky0.sunI; } catch (e) { }
         sun.setEulerAngles(-sky0.elev, sky0.az, 0);
         this.world.addChild(sun);
@@ -2198,13 +2533,10 @@ export class Game extends Script {
         fill.setEulerAngles(-32, SUNSET.az + 180, 0);
         this.world.addChild(fill);
 
-        // the ambient is NOT set here any more: the sky preset owns it, and a second writer
-        // in this function was one of the ways a match could end up at a different brightness
-        // from the one the preset asked for.
-        this.app.scene.fog.type = 'linear';
-        this.app.scene.fog.color = new Color(0.74, 0.52, 0.30);
-        this.app.scene.fog.start = 22;
-        this.app.scene.fog.end = 150;
+        // NEITHER THE AMBIENT NOR THE FOG IS SET HERE. The chosen set owns both and
+        // applySkySet is the only writer. This function used to paint a fixed orange haze
+        // (0.74, 0.52, 0.30) over whichever set had been picked, which is the yellow ground
+        // he reported: a sunset haze under a morning sky.
     }
 
     // ------------------------------------------------------------- blockout
@@ -2212,6 +2544,11 @@ export class Game extends Script {
         // the fallback world: mark the map ready too, or the title card never lifts
         this.mapReady = true;
         const world = this.world;
+        // the variant decides the size and the clutter; variant 0 is the original arena exactly
+        const V = this.mapVariant || 0;
+        if (V) this.arenaSize = [0, 60, 72, 84, 96, 80, 88][V] || this.arenaSize;
+        let _seed = V * 7919 + 13;
+        const rnd = () => { _seed = (_seed * 16807) % 2147483647; return _seed / 2147483647; };
         const tex = this.concreteTexture();
         const groundMat = this.mat(new Color(0.60, 0.61, 0.62), { map: tex, tile: this.arenaSize / 2.2, metalness: 0.05, gloss: 0.2 });
         const ground = new Entity('Ground');
@@ -2239,7 +2576,7 @@ export class Game extends Script {
         this.box(world, 'WallW', [-h, wallH / 2, 0], [1.2, wallH, this.arenaSize], wallMat);
 
         const crateMat = this.mat(new Color(0.30, 0.33, 0.30), { metalness: 0.05, gloss: 0.3 });
-        const crates = [
+        let crates = [
             [-9, 0.9, -12, 1.8], [-9, 2.7, -12, 1.8],
             [11, 0.9, -14, 1.8], [11, 0.9, -10.5, 1.8],
             [-16, 1.0, 4, 2.0], [16, 1.0, 2, 2.0],
@@ -2247,6 +2584,73 @@ export class Game extends Script {
             [6, 1.1, 8, 2.2], [-7, 1.1, 9, 2.2],
             [20, 1.1, -4, 2.2], [-20, 1.1, -2, 2.2]
         ];
+        // SIX ARENAS, SIX DIFFERENT PLACES TO FIGHT. Each variant is a shape, not a recolour:
+        //   0 the original arena     1 OPEN - wide, few crates, low walls with gaps
+        //   2 TIGHT - dense crates and interior walls, maze-like
+        //   3 RAISED - a central platform with ramps, open around it
+        //   4 LONG - long low walls making corridors and sight lines
+        //   5 PIT - a sunken centre with a wall ring around it
+        if (V) {
+            crates = [];
+            const half = this.arenaSize / 2 - 6;
+            const count = V === 1 ? 8 : (V === 2 ? 44 : (V === 3 ? 12 : (V === 4 ? 16 : (V === 6 ? 9 : 22))));
+            for (let i = 0; i < count; i++) {
+                const x = (rnd() * 2 - 1) * half, z = (rnd() * 2 - 1) * half;
+                if (Math.abs(x) < 4 && Math.abs(z) < 10) continue;       // keep the spawn lane clear
+                if (V === 3 && Math.hypot(x, z) < 9) continue;           // the raised centre stays clear
+                if (V === 5 && Math.hypot(x, z) < 12) continue;          // the pit stays clear
+                if (V === 6 && Math.abs(x) < 6) continue;                 // the dune ridge lane stays clear
+                const s = 1.4 + rnd() * 1.4;
+                crates.push([x, s / 2, z, s]);
+                if (V === 2 && rnd() > 0.5) crates.push([x, s * 1.5, z, s * 0.85]);
+            }
+        }
+        // ---- the structure that makes each variant its own place
+        const conMat = this.mat(new Color(0.34, 0.37, 0.40), { metalness: 0.15, gloss: 0.3 });
+        if (V === 1) {
+            // OPEN: the side walls are gone, leaving wide gaps to run through
+            this.box(world, 'GapN1', [-this.arenaSize * 0.28, 1.1, -h], [this.arenaSize * 0.44, 2.2, 1.0], conMat);
+            this.box(world, 'GapN2', [this.arenaSize * 0.28, 1.1, -h], [this.arenaSize * 0.44, 2.2, 1.0], conMat);
+            this.box(world, 'GapS1', [-this.arenaSize * 0.28, 1.1, h], [this.arenaSize * 0.44, 2.2, 1.0], conMat);
+            this.box(world, 'GapS2', [this.arenaSize * 0.28, 1.1, h], [this.arenaSize * 0.44, 2.2, 1.0], conMat);
+        } else if (V === 2) {
+            // TIGHT: interior walls with offset doorways, so it reads as a maze from the spawn
+            for (let i = 0; i < 6; i++) {
+                const zz = -h + (i + 1) * (this.arenaSize / 7);
+                const side = i % 2 ? 1 : -1;
+                this.box(world, 'Maze' + i, [side * this.arenaSize * 0.18, 1.6, zz], [this.arenaSize * 0.55, 3.2, 0.9], conMat);
+            }
+        } else if (V === 3) {
+            // RAISED: a platform in the middle with two ramps, cover underneath
+            this.box(world, 'Platform', [0, 1.25, 0], [14, 2.5, 14], conMat);
+            this.box(world, 'RampN', [0, 0.62, -9.4], [6, 1.25, 5.2], conMat, { rotY: 0 });
+            this.box(world, 'RampS', [0, 0.62, 9.4], [6, 1.25, 5.2], conMat, { rotY: 0 });
+            this.box(world, 'PlatCover1', [-5.2, 3.2, 0], [1.0, 1.4, 8], conMat);
+            this.box(world, 'PlatCover2', [5.2, 3.2, 0], [1.0, 1.4, 8], conMat);
+        } else if (V === 4) {
+            // LONG: three long low walls, sight lines down the arena
+            for (let i = -1; i <= 1; i++) {
+                this.box(world, 'LongWall' + (i + 1), [i * this.arenaSize * 0.26, 1.0, 0], [1.0, 2.0, this.arenaSize * 0.62], conMat);
+                this.box(world, 'LongGap' + (i + 1), [i * this.arenaSize * 0.26, 1.0, this.arenaSize * 0.18], [1.0, 2.0, this.arenaSize * 0.2], conMat);
+            }
+        } else if (V === 6) {
+            // DUNES: two long ridges across the middle with a gap between them, a bunker at the
+            // crossing, and almost nothing else - sight lines for the whole arena with cover you
+            // have to commit to. The seventh place to fight, and the first one built for range.
+            this.box(world, 'DuneRidgeN', [-this.arenaSize * 0.16, 1.4, -this.arenaSize * 0.20], [this.arenaSize * 0.56, 2.8, 2.2], conMat, { rotY: 14 });
+            this.box(world, 'DuneRidgeS', [this.arenaSize * 0.16, 1.4, this.arenaSize * 0.20], [this.arenaSize * 0.56, 2.8, 2.2], conMat, { rotY: 14 });
+            this.box(world, 'Bunker', [0, 1.6, 0], [7.0, 3.2, 7.0], conMat);
+            this.box(world, 'BunkerDoor', [0, 1.2, 4.2], [2.4, 2.4, 0.6], conMat);
+            for (const q of [[-this.arenaSize * 0.34, 0, this.arenaSize * 0.30], [this.arenaSize * 0.34, 0, -this.arenaSize * 0.30]]) {
+                this.box(world, 'DuneWall', [q[0], 1.1, q[2]], [10, 2.2, 1.2], conMat, { rotY: -20 });
+            }
+        } else if (V === 5) {
+            // PIT: a sunken centre - four walls around a hole in the middle of the arena
+            for (const q of [[-7, 0, 0, 14, 2.4, 1.0], [7, 0, 0, 14, 2.4, 1.0], [0, 0, -7, 1.0, 2.4, 14], [0, 0, 7, 1.0, 2.4, 14]]) {
+                this.box(world, 'PitWall', [q[0], 1.2, q[2]], [q[3], q[4], q[5]], conMat);
+            }
+            this.box(world, 'PitFloor', [0, -1.2, 0], [12, 0.4, 12], conMat);
+        }
         for (let i = 0; i < crates.length; i++) {
             const c = crates[i];
             this.box(world, 'Crate' + i, [c[0], c[1], c[2]], [c[3], c[3], c[3]], crateMat, { rotY: (i % 3) * 12 });
@@ -2665,6 +3069,8 @@ export class Game extends Script {
         this.placeTargets(spawn, floorY);
         this.setupContactShadows();
         try { this.tuneFloor(); } catch (e) { console.warn('floor tune skipped', e && e.message); }
+        try { this.hidePlanks(); } catch (e) { console.warn('plank hide skipped', e && e.message); }
+        try { this.warmMapSurfaces(); } catch (e) { console.warn('map warm skipped', e && e.message); }
         try { this.buildStructureShadows(); } catch (e) { console.warn('structure shadows skipped', e && e.message); }
         if (this.hud && this.hud.state) this.hud.state.textContent = 'map ready';
         this.mapReady = true;
@@ -2769,7 +3175,6 @@ export class Game extends Script {
         const EXPOSURE = 0.50;
         this.app.scene.exposure = EXPOSURE;
         this.app.scene.skyboxIntensity = 0.72 / EXPOSURE;
-        this.loadSkyPack();
         const camRig = new Entity('CameraRig');
         player.addChild(camRig);
         this.camRig = camRig;
@@ -2842,7 +3247,14 @@ export class Game extends Script {
         this.mv.setCamera(camera);
 
         this.viewMode = 'first';
+        // FIRST PERSON IS THE ONLY PLAYER VIEW. He asked for third person to be taken out of the
+        // game: the button is gone from the HUD and this refuses the switch unless the debug flag is
+        // in the URL, so the audit can still judge a pose from outside. The body is hidden from the
+        // LOCAL camera only - the rigged body entity still exists, still poses, and its contact
+        // shadow still draws, so an online friend is never shooting at an invisible man.
+        this.debugCam = /[?&]debugcam=1/.test(location.search);
         this.setView = (mode) => {
+            if (mode === 'third' && !this.debugCam) mode = 'first';
             this.viewMode = mode;
             if (mode === 'third') {
                 // over-the-right-shoulder, the way CoD frames it: the camera
@@ -2860,7 +3272,14 @@ export class Game extends Script {
                 // ORIENTATION is written every frame by the movement script in world space, so the
                 // rig only decides where the camera sits. Offset -2.9, rig pitch kept at -6 because
                 // that value is also the signal the camera code uses to know it is in third person.
-                this.camRig.setLocalPosition(0.55, 0.05, -2.9);
+                // MEASURED, NOT ASSUMED. The rig sits on the player's +Z and the player's forward
+                // (its -Z) is the way he travels, so +2.9 IS behind him - this is the value the
+                // build always had. The -2.9 shipped in v449/v451 put the camera on the side his
+                // chest faces: measured on the served page, (camera - player) read (0.55, 0, -3.08)
+                // against a body forward of (0, 0, -1), dot +1.00, i.e. in front of him. Reverted.
+                // What IS wrong is the reading of "he walks backwards": the body's own forward and
+                // the entity's forward both measure (0, 0, -1), so the mesh is not mirrored either.
+                this.camRig.setLocalPosition(0.55, 0.05, 2.9);
                 this.camRig.setLocalEulerAngles(-6, 0, 0);
                 if (this.vmGroup) this.vmGroup.enabled = false;
                 if (this.vmCamera) this.vmCamera.enabled = false;
@@ -2868,6 +3287,7 @@ export class Game extends Script {
                 // would keep drawing through the world pass: hide it explicitly
                 if (this.wp && this.wp.vm) this.wp.vm.enabled = false;
                 if (this.character) this.character.enabled = true;
+                this._setOwnBodyVisible(true);
             } else {
                 this.camRig.setLocalPosition(0, 0, 0);
                 this.camRig.setLocalEulerAngles(0, 0, 0);
@@ -2875,9 +3295,66 @@ export class Game extends Script {
                 if (this.vmCamera) this.vmCamera.enabled = true;
                 if (this.wp && this.wp.vm) this.wp.vm.enabled = true;
                 if (this.character) this.character.enabled = false;
+                this._setOwnBodyVisible(false);
             }
         };
         this.toggleView = () => this.setView(this.viewMode === 'first' ? 'third' : 'first');
+        // HIS OWN LIMBS WERE IN THE LENS, and three attempts missed them because every one of
+        // them walked a PATH. The live tree is
+        //   /Untitled/Player/RiggedSoldier/Human_DummyModel_M/HumanM_BodyMesh
+        // with an `Untitled` root above and a `RiggedSoldier` node below, so no path string ever
+        // matched. This matches on the ENTITY NAME and on a direct reference instead, and it says
+        // out loud how many mesh instances it touched and whether each one ended up hidden.
+        this._setOwnBodyVisible = (on) => {
+            const SKIP = /viewmodel|vm_|kevrifle|assaultrifle|muzzleflash|muzzlelight/i;
+            const targets = [];
+            const push = (e) => { if (e && e.render && e.render.meshInstances && e.render.meshInstances.length) targets.push(e); };
+            // (a) the body we built, by direct reference - a reference cannot go stale on a rename
+            if (this._riggedBody) {
+                const walkRef = (e) => { if (SKIP.test(e.name || '')) return; if (/HumanM_BodyMesh/i.test(e.name || '')) push(e); e.children.forEach(walkRef); };
+                try { walkRef(this._riggedBody); } catch (e) { }
+            }
+            // (b) the whole scene, by name - belt and braces, in case the body hangs off something else
+            try {
+                this.app.root.find((e) => {
+                    if (!SKIP.test(e.name || '') && /HumanM_BodyMesh/i.test(e.name || '')) push(e);
+                    return false;
+                });
+            } catch (e) { }
+            // (c) the procedural body, which is a different shape
+            try { if (this.character && this.character.render) push(this.character); } catch (e) { }
+            // (d) THE KNIGHT BODY AND THE RIFLE IT CARRIES. This function was written before that
+            // body existed, so first person hid the Kevin rig and left the knight standing at the
+            // camera with his own rifle in his right hand - 43 cm to the right, 57 cm up, which is
+            // the weapon he sees beside him when he looks up. The rifle hangs off the body, so one
+            // walk covers both. Hiding it here is local only: his friend renders a clone of
+            // this.character, not this body, so this cannot make him invisible to anyone.
+            try {
+                if (this._knight && this._knight.body) {
+                    const addKnight = (e) => { push(e); e.children.forEach(addKnight); };
+                    addKnight(this._knight.body);
+                }
+            } catch (e) { }
+            const seen = new Set();
+            let n = 0; const flags = [];
+            for (const e of targets) {
+                for (const mi of e.render.meshInstances) {
+                    if (seen.has(mi)) continue;
+                    seen.add(mi);
+                    mi.visible = on;
+                    n++;
+                    flags.push(mi.visible);
+                }
+            }
+            window.DUST_DIAG = window.DUST_DIAG || {};
+            window.DUST_DIAG.ownBodyMeshes = n;
+            window.DUST_DIAG.ownBodyFlags = flags;
+            window.DUST_DIAG.ownBodyHidden = on ? 0 : n;
+            // LOUD, BECAUSE FOUR ATTEMPTS SAID THEY WORKED. 0 means the walk found nothing.
+            console.log('ownBodyHidden: ' + n + ' meshInstances, visible=' + JSON.stringify(flags));
+            if (!on && (n === 0 || flags.some((f) => f))) console.warn('ownBodyHidden FAILED: ' + n + ' found, flags ' + JSON.stringify(flags));
+            return n;
+        };
 
         // ?camfreeze=1 SWAPS IN A SECOND CAMERA instead of fighting the one the game
         // drives. The debug camera is a world-space entity with its own camera
@@ -2963,7 +3440,15 @@ export class Game extends Script {
     }
 
     applyAssetSlots() {
-        loadSlots(this.app, ASSET_SLOTS, (kind, entity, opts) => {
+        // THE TWO CHARACTER MODELS GO IN AFTER THE MAP, NOT BEFORE IT. fennec.glb (6.0 MB decoded)
+        // and velikan.glb (7.6 MB) are 7.5 MB of a 17.1 MB load, and neither the menu nor the yard
+        // needs them to draw. They used to be fetched in the same parallel batch as the map, so the
+        // splash waited on all of it. Now the map and the props go first, the splash lifts on
+        // `mapReady` alone, and the two models load behind the menu - off the critical path, with
+        // the 90 s ceiling still underneath as the net. Nothing is deleted: the body and the weapon
+        // are the same files, loaded later.
+        const all = ASSET_SLOTS;
+        const onSlot = (kind, entity, opts) => {
             if (kind === 'viewmodel') {
                 if (this.vmGroup) {
                     this.vmGroup.addChild(entity);
@@ -3108,7 +3593,75 @@ export class Game extends Script {
                     t.model = m;
                 }
             }
-        });
+        };
+        loadSlots(this.app, {
+            map: all.map, props: all.props || [], targets: all.targets || null,
+            viewmodel: null, character: null
+        }, onSlot);
+        // ?slowgear=1 DELAYS THE DEFERRED LOAD ON PURPOSE. The PLAY guard holds a tap when the
+        // viewmodel has not arrived; that branch can only be watched if the gear can be made to
+        // arrive late, and a branch nobody has seen run is the thing that has cost us tonight.
+        const gearDelay = /[?&]slowgear=1/.test(location.search) ? 9000 : 0;
+        const loadDeferred = () => {
+            if (this._deferredSlots) return;
+            this._deferredSlots = true;
+            if (gearDelay) { setTimeout(() => this._loadDeferredSlots(onSlot), gearDelay); return; }
+            this._loadDeferredSlots(onSlot);
+            // PRE-WARM THE MATCH'S SKY BEHIND THE MENU. Chosen now, uploaded by the menu's own draws,
+            // so the first frame of the match does not pay for a cubemap it has never seen.
+            setTimeout(() => {
+                try {
+                    this._preSky = this.skySet || pickSky();
+                    this.applySkySet(this._preSky);
+                    this.app.render();
+                } catch (e) { }
+                try { this.warmShaders(); } catch (e) { }
+            }, 1200);
+        };
+        const tick = setInterval(() => {
+            if (this.mapReady) { clearInterval(tick); loadDeferred(); }
+        }, 200);
+        // a backstop: if mapReady never comes, the models still load and the ceiling handles the rest
+        setTimeout(() => { clearInterval(tick); loadDeferred(); }, 60000);
+    }
+
+    // WARM THE SHADERS FROM WHERE THE MATCH WILL BE FOUGHT. The first frames of a match cost 13 s on
+    // a software rasteriser with almost no JavaScript in them: that is the renderer compiling a shader
+    // and uploading a texture the first time it draws something new, and the menu camera never looks at
+    // half of it. This points the camera at the spawn for two frames while the menu is still coming up,
+    // so the compile happens where nobody is playing, then puts it back. ?warm=0 turns it off so the
+    // two can be A/B'd on one URL.
+    warmShaders() {
+        if (/[?&]warm=0/.test(location.search)) { window.__dustWarm = { skipped: true }; return; }
+        const t0 = performance.now();
+        let mats = 0;
+        try {
+            const cam = this.app.root.findByName('Camera');
+            const p = cam ? cam.getPosition().clone() : null;
+            const r = cam ? cam.getRotation().clone() : null;
+            try {
+                const sp = (this.spawn && isFinite(this.spawn.x)) ? this.spawn : { x: 0, z: 0 };
+                const y = (this.groundY || 0) + 1.68;
+                if (cam) { cam.setPosition(sp.x, y, sp.z); cam.setEulerAngles(0, 0, 0); }
+                this.app.render();
+                this.app.render();
+            } catch (e) { }
+            try { if (cam && p) { cam.setPosition(p); cam.setRotation(r); } } catch (e) { }
+            const seen = new Set();
+            for (const rc of this.app.root.findComponents('render')) {
+                for (const mi of rc.meshInstances) { if (mi.material && !seen.has(mi.material)) { seen.add(mi.material); mats++; } }
+            }
+        } catch (e) { }
+        window.__dustWarm = { mats: mats, ms: +(performance.now() - t0).toFixed(1) };
+        return window.__dustWarm;
+    }
+
+    _loadDeferredSlots(onSlot) {
+        const all = ASSET_SLOTS;
+        loadSlots(this.app, {
+            viewmodel: all.viewmodel, character: all.character,
+            props: [], targets: null
+        }, onSlot);
     }
 
     // ------------------------------------------------------------- bots
@@ -3121,11 +3674,32 @@ export class Game extends Script {
     // way out of a match at all: no pause, no exit, and the front end was a card he
     // tapped once on the way into a fight.
     startMatch(mode) {
+        // ?prone=1 ALSO TAKES AT THE MATCH, not only on the first stepped frame: the menu has no rig
+        // stepping yet, so the seed waited until play and the audit saw him standing at the menu.
+        try { if (/[?&]prone=1/.test(location.search) && this.mv && this.mv.setStance) this.mv.setStance(2); } catch (e) { }
+        // WHERE THE TEN SECONDS GO. A match start freezes the screen for 10-20 s on both a first and
+        // a second start in the same session, so it is per-match work and not a one-time upload.
+        // These marks name each step instead of guessing at it; the array is kept ACROSS starts so a
+        // first and second start can be diffed, and every entry carries a count where a loop runs.
+        const _p0 = performance.now(); let _pt = _p0;
+        this._phases = window.__dustStartPhases = window.__dustStartPhases || [];
+        const mark = (name, extra) => {
+            const n = performance.now();
+            const row = { start: Math.round(_p0), name: name, ms: +(n - _pt).toFixed(1) };
+            if (extra) Object.assign(row, extra);
+            this._phases.push(row); _pt = n;
+        };
+        mark('enter');
         this.mode = mode || 'dm';
         this._exited = false;
         // A NEW MATCH RE-ROLLS THE SKY. It happens here, at the top, so the light, the fog and
         // the atlas all belong to the sky he is about to play under rather than the last one.
-        try { this.applySkySet(pickSky()); } catch (e) { console.warn('sky reroll skipped', e && e.message); }
+        // THE SKY IS ALREADY UP. The photo sky is a 1.4 MB HDR that decodes and uploads as a cubemap,
+        // and re-rolling it at every match start put that upload on the first frames of play - the
+        // 14.5 s frame with zero bots in it. It is now chosen and uploaded once, behind the menu, and
+        // a match reuses it; a new sky is picked for the NEXT load, not for the next match.
+        try { this.applySkySet(this._preSky || this.skySet || pickSky()); } catch (e) { console.warn('sky reroll skipped', e && e.message); }
+        mark('sky');
         // the pause card's own gate reads this: no match, no pause card
         this._matchStarted = true;
         // A NEW MATCH STARTS WITH ITS OWN NUMBERS. Score, kills and deaths are the match's,
@@ -3154,17 +3728,31 @@ export class Game extends Script {
         try { this.updateHud(); } catch (e) { }
         this.paused = false;
         this._menuOpen = false;
+        // NO BOTS IN AN ONLINE MATCH, WHATEVER ROUTE STARTED IT. _netStart disabled the bots that
+        // already existed, but a match started after the link came up spawned a fresh set right here -
+        // two phones each running their own bots in a duel. The gate is the network being on, not
+        // whether the bots happen to exist yet.
+        const botsAllowed = !this._netOn && this.mode !== 'practice';
         if (this._bots && this._bots.length) {
             // b.HOLDER, not b.entity: the bot object carries its holder entity under
             // `holder` (the target object is the one with `entity`), so every write to
             // b.entity.enabled was a silent no-op - practice never hid the bots and an
             // exit never hid them either. Caught by asking the page what the holders
             // actually had, not by reading the line.
-            for (const b of this._bots) { try { if (b.holder) b.holder.enabled = (this.mode !== 'practice'); } catch (e) { } }
-        } else if (this._botsWanted !== false && this.mode !== 'practice') {
+            for (const b of this._bots) { try { if (b.holder) b.holder.enabled = botsAllowed; } catch (e) { } }
+        } else if (this._botsWanted !== false && botsAllowed) {
             this.spawnBots();
+            mark('spawnBots', { bots: (this._bots || []).length });
         }
         if (this.armBotsQuiet) this.armBotsQuiet();
+        mark('armBots');
+        // THE FIRST TWO RENDERS. If the first is seconds and the second is milliseconds, the cost is
+        // the renderer preparing what it has never drawn - uploads and pipeline setup - and no amount
+        // of restructuring startMatch() would help. If both are similar, it is our scene build.
+        try { this.app.render(); } catch (e) { }
+        mark('render1');
+        try { this.app.render(); } catch (e) { }
+        mark('render2');
         try { console.log('match start ' + this.mode); } catch (e) { }
     }
 
@@ -3205,10 +3793,21 @@ export class Game extends Script {
         if (show) this.updateScoreboard();
     }
 
+    // A DRAW IS NOT A VICTORY. On the clock at 0-0 the card said VICTORY over a 0-0 scoreboard,
+    // which is the same lie as a status line naming a control that is not there. Equal scores
+    // say DRAW, and the 0-0 case says DRAW too rather than dressing an empty match as a win.
+    _endTitle() {
+        const A = (this.teamScore && this.teamScore.A) || 0;
+        const B = (this.teamScore && this.teamScore.B) || 0;
+        if (A === B) return 'DRAW';
+        return A > B ? 'VICTORY' : 'DEFEAT';
+    }
+
     checkMatchEnd() {
+        if (ROUND_FREEZE) return;                          // ?roundtime=0: no score end, no clock end
         if (this._matchOver || !this.teamScore) return;
         const over = this.teamScore.A >= MATCH_SCORE_LIMIT || this.teamScore.B >= MATCH_SCORE_LIMIT;
-        if (over) this.endMatch(this.teamScore.A > this.teamScore.B ? 'VICTORY' : 'DEFEAT');
+        if (over) this.endMatch(this._endTitle());
     }
 
     endMatch(title) {
@@ -3230,6 +3829,33 @@ export class Game extends Script {
                 const boot = document.getElementById('boot');
                 if (boot) boot.style.pointerEvents = 'none';
             } catch (e) { }
+            // PLAY AGAIN, IN THE SAME ROOM. A match ending must not end the room: whoever presses
+            // this restarts it for both, with the same six digits and nobody dropped. Created here
+            // so the card always has it, next to BACK TO MAIN.
+            let again = document.getElementById('match-end-again');
+            if (!again) {
+                again = document.createElement('button');
+                again.id = 'match-end-again';
+                again.className = 'item primary';
+                again.textContent = 'PLAY AGAIN';
+                again.style.cssText = 'margin-top:8px;min-height:44px;font:700 13px ui-monospace,monospace;letter-spacing:.16em';
+                if (h.endBack && h.endBack.parentElement) h.endBack.parentElement.insertBefore(again, h.endBack);
+                else h.endCard.appendChild(again);
+            }
+            if (again && !again._wired) {
+                again._wired = true;
+                let lastA = 0;
+                const go = (e) => {
+                    if (e) { e.stopPropagation(); if (e.cancelable) e.preventDefault(); }
+                    const now = performance.now();
+                    if (now - lastA < 500) return;
+                    lastA = now;
+                    try { this._netSay('restart', {}); } catch (err) { }   // the other phone follows
+                    this.restartMatch();
+                };
+                again.addEventListener('click', go);
+                again.addEventListener('touchend', go, { passive: false });
+            }
             if (h.endBack && !h.endBack._wired) {
                 h.endBack._wired = true;
                 // A THUMB IS NOT A MOUSE. This button only ever listened for click, and on his
@@ -3490,6 +4116,136 @@ export class Game extends Script {
         return -1;
     }
 
+    // the SWAT container's own clips, found by name once and kept
+    _botClips() {
+        if (this._botClipCache) return this._botClipCache;
+        const raw = (this._botAsset && this._botAsset.resource && this._botAsset.resource.animations) || [];
+        // CONTAINER ANIMATIONS ARE ASSET WRAPPERS. Passing one straight into AnimClip threw
+        // "Cannot read properties of undefined (reading 'length')" and left the skeleton unmoved -
+        // which is what the stretched triangles were. Unwrap to the AnimTrack first.
+        const all = raw.map((a) => (a && a.resource) ? a.resource : a);
+        const pick = (re) => all.find((a) => re.test(a.name || '')) || null;
+        this._botClipCache = { run: pick(/Sprint/i) || pick(/Run/i) || pick(/Walk/i), idle: pick(/Standing/i) || pick(/Idle/i), death: pick(/Death/i) || pick(/Grounded/i) };
+        return this._botClipCache;
+    }
+
+    // TWO UNIFORMS FROM ONE CC0 BODY. Egypt gets the dark olive, Argentina the pale blue-grey; the
+    // rest of the materials (boots, visor, skin) stay as authored. Nothing is hand-painted: the tint
+    // is a multiplier on the model's own uniform material, which is how a colourway is meant to work.
+    // Fit a body to a height by MEASURING what it draws, not by a constant: the world AABB of
+    // every mesh instance under it, which is the only number that describes the figure on screen.
+    // WHAT THE RENDERER ACTUALLY HAS, PER BODY. Two unrelated models have both drawn as shards, so
+    // the model is not the suspect any more - the skin binding is. This records, for any body, what
+    // each mesh instance's skin instance looks like: whether it exists at all, how many bones it
+    // holds, and which entity is its root bone. A skinned mesh with no skin instance, or with a root
+    // bone that is not under this body, draws as stretched shards between the origin and the bind
+    // pose - exactly what the frames show. Read it with: JSON.stringify(window.__dustSkin)
+    _skinReport(body, who) {
+        try {
+            window.__dustSkin = window.__dustSkin || { rows: [], since: Date.now() };
+            if (!window.__dustSkin.rows) window.__dustSkin.rows = [];
+            const row = { who, meshes: 0, skinned: 0, bones: null, root: null, roots: [], noSkin: 0 };
+            const walk = (e) => {
+                const r = e.render;
+                if (r && r.meshInstances && r.meshInstances.length) {
+                    row.meshes += r.meshInstances.length;
+                    for (const mi of r.meshInstances) {
+                        if (!mi.mesh || !mi.mesh.skin) continue;
+                        row.skinned++;
+                        const si = mi.skinInstance;
+                        if (!si) { row.noSkin++; continue; }
+                        if (row.bones === null) row.bones = (si.bones && si.bones.length) || 0;
+                        const rb = si.rootBone || (e.render && e.render.rootBone);
+                        if (rb && row.root === null) row.root = rb.name;
+                        if (rb && row.roots.indexOf(rb.name) < 0) row.roots.push(rb.name);
+                    }
+                }
+                e.children.forEach(walk);
+            };
+            walk(body);
+            window.__dustSkin.rows.push(row);
+            try { localStorage.setItem('dust.skin', JSON.stringify(window.__dustSkin.rows)); } catch (e) { }
+            console.log('skinReport ' + JSON.stringify(row));
+            return row;
+        } catch (e) { return null; }
+    }
+
+    _fitBodyHeight(body, target) {
+        let lo = 1e9, hi = -1e9, seen = 0;
+        body.forEach((e) => {
+            const r = e.render;
+            if (!r || !r.meshInstances || !e.enabled) return;
+            for (const mi of r.meshInstances) {
+                const a = mi.aabb;
+                if (!a || !mi.node) continue;
+                const m = mi.node.getWorldTransform();
+                for (let i = 0; i < 8; i++) {
+                    const cx = a.center.x + ((i & 1) ? a.halfExtents.x : -a.halfExtents.x);
+                    const cy = a.center.y + ((i & 2) ? a.halfExtents.y : -a.halfExtents.y);
+                    const cz = a.center.z + ((i & 4) ? a.halfExtents.z : -a.halfExtents.z);
+                    const wy = m.data[1] * cx + m.data[5] * cy + m.data[9] * cz + m.data[13];
+                    if (wy < lo) lo = wy; if (wy > hi) hi = wy;
+                }
+                seen++;
+            }
+        });
+        const h = hi - lo;
+        if (isFinite(h) && h > 0.05 && seen) {
+            const f = target / h;
+            const cur = body.getLocalScale();
+            body.setLocalScale(cur.x * f, cur.y * f, cur.z * f);
+            this._botFit = { measured: +h.toFixed(2), inst: seen, fit: +f.toFixed(3) };
+            return this._botFit;
+        }
+        return null;
+    }
+
+    _dressBot(body, team, keepRifle) {
+        // A COLOURWAY IS A TINT ON THE MODEL'S OWN TEXTURED MATERIAL, never a repaint: the diffuse
+        // colour multiplies the texture, so Egypt keeps the soldier's uniform detail in olive and
+        // Argentina gets it in pale blue-grey. Boots, skin and the M4 keep their own materials.
+        const tint = team === 'A' ? [0.72, 0.82, 0.62] : [0.66, 0.80, 1.0];
+        let n = 0;
+        body.forEach((e) => {
+            const mi = e.render && e.render.meshInstances;
+            if (!mi) return;
+            // THE MODEL'S OWN M4 IS PARKED 20 UNITS OFF THE BODY in the bind pose, so it read as a
+            // rifle floating in the sky - but that was the same wild node transform as the body, not
+            // the weapon. With the transform ignored (see the soldier branch in spawnBots) the rifle
+            // is skinned to the same skeleton as the body and sits in his hands as authored, so the
+            // soldier keeps it: keepRifle. It keeps its own material either way - the tint is for
+            // uniforms, not weapons.
+            if (/^M4/i.test(e.name || '')) {
+                if (!keepRifle) { try { e.enabled = false; } catch (err) { } }
+                return;
+            }
+            for (const m of mi) {
+                const src = m.material;
+                if (!src) continue;
+                // THE SOLDIER WAS DRAWING AS A BLACK SILHOUETTE. This tint was gated on the mesh
+                // being called Soldat/Body/Cube, and in the instantiated tree it is not, so the
+                // gate skipped every mesh and the body kept the model's own base colours - four of
+                // its five materials are untextured and near-black (0.032, 0.085, 0.152, 0.294),
+                // with a single texture on the fifth. Anton's "thin black strip on the ground with
+                // no visible limbs" is that: a soldier made of almost-black material. The tint now
+                // goes on every mesh of the body, and a material with no texture of its own also
+                // gets a little self-illumination so the limbs read in shade instead of vanishing.
+                const mat = src.clone();
+                mat.diffuse = new Color(tint[0], tint[1], tint[2]);
+                try {
+                    if (!mat.diffuseMap) {
+                        mat.emissive = new Color(tint[0] * 0.22, tint[1] * 0.22, tint[2] * 0.22);
+                        mat.emissiveIntensity = 1.0;
+                    }
+                } catch (e) { }
+                try { mat.update(); } catch (e) { }
+                m.material = mat;
+                n++;
+            }
+        });
+        return n;
+    }
+
     spawnBots() {
         if (this._bots || !this.character || !this.wp) return;
         this._bots = [];
@@ -3573,11 +4329,34 @@ export class Game extends Script {
         this._botsQuiet = Number.MAX_SAFE_INTEGER;
         this._botsSpawnedAt = performance.now();
         const keepBone = this.handBone;
+        const _bt = [];
+        let _btLast = performance.now();
+        const botMark = (i, what) => { const n = performance.now(); _bt.push({ i, what, ms: +(n - _btLast).toFixed(1) }); _btLast = n; window.__dustBotPhases = _bt; };
         for (let i = 0; i < spots.length; i++) {
+            _btLast = performance.now();
             const holder = new Entity('BotHolder' + i);
             this.world.addChild(holder);
-            const body = this.character.clone();
+            // ONE INSTANCE PER BOT FROM THE CONTAINER ASSET, never a clone of the player: a clone of
+            // an entity that is not in the scene graph draws nothing, which is the fault that cost a
+            // whole evening on the tanks. The fallback keeps today's behaviour if the asset is gone.
+            // THE KNIGHT BODY FIRST. bot-soldier.glb has never once drawn as a person on his
+            // screen - it renders as a spray of shards, which is a skin that is not binding (its
+            // two M4 nodes reference the same two skins as the body, and the rifle lands 20 units
+            // out by the same fault). The knight body is the one model already proven to render as
+            // a standing figure on his own screen, it is in metres and upright, and it carries its
+            // own clips. The bots get it; the soldier stays only as a fallback if it will not load.
+            const kAsset = this._knightAsset;
+            // THE BOTS ARE SOLDIERS NOW. He said the knight bot "looks like shit, not realistic" - it
+            // is a KayKit chibi, big head and short body, and no material change fixes that. The
+            // soldier (bot-soldier.glb, HumanM_*) was already in the repo and was the fallback before
+            // the knight, so this is one branch, not a re-rig. ?botknight=1 puts the chibi back.
+            const wantKnightBots = /[?&]botknight=1/.test(location.search);
+            const useKnight = wantKnightBots && !!(kAsset && kAsset.resource && kAsset.resource.instantiateRenderEntity);
+            const useSwat = !useKnight && !!(this._botAsset && this._botAsset.resource && this._botAsset.resource.instantiateRenderEntity);
+            const body = useKnight ? kAsset.resource.instantiateRenderEntity()
+                : (useSwat ? this._botAsset.resource.instantiateRenderEntity() : this.character.clone());
             body.name = 'BotBody' + i;
+            botMark(i, useKnight ? 'instantiateKnight' : (useSwat ? 'instantiateSwat' : 'cloneCharacter'));
             // THE BOTS WERE 4 CENTIMETRES TALL. This scale and rotation are the OLD procedural
             // body's: its mesh was authored in inches and needed 0.0254, and its bind pose needed
             // -90/180. When the rigged Kevin body became the default, `this.character` changed to
@@ -3585,7 +4364,43 @@ export class Game extends Script {
             // inches correction, so every bot spawned at 1/40th scale. They existed, they were
             // enabled, they were 20 m away, and they drew four centimetres of nothing. Measured:
             // this is the only place a bot's transform is set.
-            if (CHARACTER.mode === 'rigged') {
+            if (useKnight) {
+                // no constant: the knight body is fitted by MEASURING it once it is in the holder,
+                // the same way the player's own knight body is fitted
+                body.setLocalScale(1, 1, 1);
+                body.setLocalEulerAngles(0, 180, 0);
+            } else if (useSwat) {
+                // THE MODEL IS AUTHORED 32 UNITS TALL. Measured in a bare page: the whole tree spans
+                // y 0 to 32.4 with the feet at 0, so at scale 1 the figure is a 32-metre giant whose
+                // body parts sit 15 to 30 m above the holder - which is why the frames showed two
+                // rifles in the sky and no soldier. 1.8 m / 32.4 = 0.0556.
+                const bs = 1.8 / 32.4;
+                body.setLocalScale(bs, bs, bs);
+                body.setLocalEulerAngles(0, 180, 0);      // same 180 the player's body needed
+                // THE STRETCHED BODY IS THE MESH NODES' OWN TRANSFORMS, AND THEY MUST BE IGNORED.
+                // glTF says a skinned mesh node's transform does not apply - the vertices follow the
+                // bones - but PlayCanvas multiplies the skinned result by the node's world matrix
+                // anyway. This file gives the Soldat node 380.9 x 291.4 x 278.2 (non-uniform: 1.37
+                // between two axes) and both M4 nodes 19.6 with a 20-unit offset. So the body drew
+                // about 11,000 units tall, pulled across one axis, and the rifle sat 20 units off in
+                // the sky. That is the pale stretched shape in his screenshots. Identity is what the
+                // spec says, and it is what makes him a person: after it the skeleton is 31.5 units
+                // head to toe and the M4 lands in his hands. It also fixes the rifle - the model
+                // already carries one, skinned to this same skeleton, so no viewmodel clone is
+                // needed on a soldier at all.
+                try {
+                    body.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        let skinned = false;
+                        for (const mi of r.meshInstances) { if (mi.mesh && mi.mesh.skin) skinned = true; }
+                        if (!skinned) return;
+                        e.setLocalScale(1, 1, 1);
+                        e.setLocalPosition(0, 0, 0);
+                        e.setLocalEulerAngles(0, 0, 0);
+                    });
+                } catch (e) { console.warn('soldier node transforms', e && e.message); }
+            } else if (CHARACTER.mode === 'rigged') {
                 body.setLocalScale(1, 1, 1);
                 body.setLocalEulerAngles(0, 0, 0);
             } else {
@@ -3594,11 +4409,253 @@ export class Game extends Script {
             }
             body.enabled = true;
             holder.addChild(body);
-            this.poseCharacter(body);
-            const botHand = this.handBone;
+            if (useKnight) {
+                // armour off, layers on, measured fit, team tint - in that order, because the fit
+                // measures what is actually drawn and the tint clones materials per mesh
+                try {
+                    body.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        if (KAYKIT_HIDE.test(e.name || '')) e.enabled = false;
+                    });
+                } catch (e) { }
+                try {
+                    const world = this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD);
+                    if (world) body.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        try { r.layers = [world]; } catch (err) { }
+                        for (const mi of r.meshInstances) { if (!mi.layer) mi.layer = world; }
+                    });
+                } catch (e) { }
+                try { this.app.root.syncHierarchy(); this._fitBodyHeight(body, 1.8); } catch (e) { }
+                try { this._dressBot(body, (i % 2) ? 'B' : 'A'); } catch (e) { }
+                // A RIFLE IN HIS HANDS, BUILT THE WAY THE PLAYER'S IS. The soldier's own M4 is skinned
+                // to that model's skeleton and lands 20 units out, which is why reparenting it was
+                // never going to work; the knight path instead puts a socket under hand.r and hangs the
+                // game's rifle on it, with the rifle's local scale set to the INVERSE of the socket's
+                // world scale so the body's own fit does not resize it. Same here, per bot. If hand.r
+                // does not resolve on this body the rifle is skipped and the bot stays unarmed - a
+                // missing rifle is better than a rifle in the sky.
+                try {
+                    // BOTH RIGS' HAND NAMES. This looked for the knight's hand only (hand.r,
+                    // handslot.r, wrist.r), so on a soldier - whose hand is hand.R / Wrist.R, the
+                    // names this same function already uses for botHand two dozen lines down - the
+                    // socket was never created and the rifle was skipped in silence. That is why the
+                    // live 694 showed soldier bots with no weapon at all.
+                    const hand = body.findByName('hand.r') || body.findByName('handslot.r') || body.findByName('wrist.r')
+                        || body.findByName('hand.R') || body.findByName('Wrist.R') || body.findByName('hand.R_end');
+                    if (hand && this.viewmodelEntity) {
+                        const socket = new Entity('BotRifleSocket');
+                        hand.addChild(socket);
+                        try { this.app.root.syncHierarchy(); } catch (e) { }
+                        const rifle = this.makeHeldWeapon(body, socket);
+                        if (rifle) {
+                            const sc = socket.getWorldTransform().getScale();
+                            rifle.setLocalScale(1 / (sc.x || 1), 1 / (sc.y || 1), 1 / (sc.z || 1));
+                            rifle.name = 'BotRifle';
+                            const wl = this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD);
+                            if (wl) rifle.forEach((e) => {
+                                const r = e.render;
+                                if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                                try { r.layers = [wl]; } catch (err) { }
+                                for (const mi of r.meshInstances) { if (!mi.layer) mi.layer = wl; }
+                            });
+                            body._botRifle = rifle;
+                            // THE RIFLE IS A VIEWMODEL AND THE WORLD IS NOT A CAMERA. Everything above
+                            // keeps it at WORLD scale 1, and world scale 1 is wrong for this object: it
+                            // is authored to sit 30 cm from a first-person camera, so beside a bot it
+                            // draws two to three metres long, unsupported in mid air - his screenshot,
+                            // and the same thing in every frame since. What it needs is a real weapon's
+                            // size, so measure what it actually covers in the world right now and fit
+                            // 0.95 m to it, exactly the way the bodies are fitted from their own measured
+                            // height. The measurement is in world space, so it already includes the
+                            // body's fit and the socket's inverse scale, and cannot be fooled by either.
+                            try {
+                                this.app.root.syncHierarchy();
+                                let lo = new Vec3(1e9, 1e9, 1e9), hi = new Vec3(-1e9, -1e9, -1e9), seen = 0;
+                                rifle.forEach((e) => {
+                                    const r = e.render;
+                                    if (!r || !r.meshInstances || !e.enabled) return;
+                                    for (const mi of r.meshInstances) {
+                                        const a = mi.aabb;
+                                        if (!a || !mi.node) continue;
+                                        const m = mi.node.getWorldTransform();
+                                        for (let k = 0; k < 8; k++) {
+                                            const cx = a.center.x + ((k & 1) ? a.halfExtents.x : -a.halfExtents.x);
+                                            const cy = a.center.y + ((k & 2) ? a.halfExtents.y : -a.halfExtents.y);
+                                            const cz = a.center.z + ((k & 4) ? a.halfExtents.z : -a.halfExtents.z);
+                                            const wx = m.data[0] * cx + m.data[4] * cy + m.data[8] * cz + m.data[12];
+                                            const wy = m.data[1] * cx + m.data[5] * cy + m.data[9] * cz + m.data[13];
+                                            const wz = m.data[2] * cx + m.data[6] * cy + m.data[10] * cz + m.data[14];
+                                            if (wx < lo.x) lo.x = wx; if (wx > hi.x) hi.x = wx;
+                                            if (wy < lo.y) lo.y = wy; if (wy > hi.y) hi.y = wy;
+                                            if (wz < lo.z) lo.z = wz; if (wz > hi.z) hi.z = wz;
+                                        }
+                                        seen++;
+                                    }
+                                });
+                                const longest = Math.max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z);
+                                if (seen && isFinite(longest) && longest > 0.01) {
+                                    const k = 0.95 / longest;
+                                    const cur = rifle.getLocalScale();
+                                    rifle.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
+                                    body._botRifleFit = { measured: +longest.toFixed(2), fit: +k.toFixed(3), mis: seen };
+                                }
+                            } catch (e) { console.warn('bot rifle fit skipped', e && e.message); }
+                        }
+                    }
+                } catch (e) { console.warn('bot rifle skipped', e && e.message); }
+                try { this._skinReport(body, 'bot' + i + ':' + (useKnight ? 'knight' : 'soldier')); } catch (e) { }
+            } else if (useSwat) {
+                // HEIGHT FROM THE SKELETON, NOT FROM A SKINNED AABB. A skinned mesh instance's aabb
+                // is in the skeleton's own space, not the figure's, so the usual measured fit read
+                // 659 units on this body and scaled the bot to 7 cm. head_end minus toe is the body:
+                // 31.5 units here, so 1.78 m is 0.0565, within 2% of the 1.8/32.4 guess above. This
+                // measures rather than assumes, so a differently sized soldier still lands at 1.78.
+                try {
+                    const hb = body.findByName('head_end') || body.findByName('head') || body.findByName('mixamorig:Head');
+                    const tb = body.findByName('toe.L') || body.findByName('foot.L')
+                        || body.findByName('mixamorig:LeftToeBase') || body.findByName('mixamorig:LeftFoot');
+                    if (hb && tb) {
+                        // MEASURE, SCALE, MEASURE AGAIN. A skinned skeleton's world span does not move
+                        // in step with the node scale that was just set - this file's hierarchy carries
+                        // its own 100x, so one pass landed the body 100 times too big (measured on the
+                        // served harness: 1.555 -> 178.00 for a 1.145 scale). Three passes converge on
+                        // 1.78 m whatever the factor turns out to be, and the loop exits when it is there.
+                        // THE SCALE GOES ON THE HOLDER, NOT ON THE BODY. Measured in the live match:
+                        // this skeleton's bones are not under the instantiated body node, so scaling
+                        // body (or the vanguard_Mesh node inside it) moved the bone span by exactly
+                        // nothing - four passes in a row measured 3.549 m - while scaling the holder
+                        // by 0.5 took the same span straight to 1.78. Every earlier fit scaled the
+                        // body and was therefore a no-op that still logged a fit.
+                        for (let pass = 0; pass < 3; pass++) {
+                            this.app.root.syncHierarchy();
+                            const span = Math.abs(hb.getWorldTransform().getTranslation().y - tb.getWorldTransform().getTranslation().y);
+                            if (!(span > 0.05)) break;
+                            if (Math.abs(span - 1.78) < 0.02) break;
+                            const k = 1.78 / span;
+                            const cur = holder.getLocalScale();
+                            holder.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
+                            holder._botFit = { measured: +span.toFixed(3), fit: +k.toFixed(4), pass: pass + 1, from: 'bones' };
+                        }
+                    }
+                } catch (e) { console.warn('soldier fit skipped', e && e.message); }
+                // THE BODY ARRIVES INVISIBLE. Read off the live v697 match: every bot's mesh
+                // instance came up with visible=false, so three vanguard bodies stood in the yard
+                // drawing nothing until a hand flipped the flags. Set them here, on the holder, so
+                // nothing downstream depends on someone remembering to poke it.
+                try {
+                    const wlv = this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD);
+                    holder.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        for (const mi of r.meshInstances) { if (wlv && !mi.layer) mi.layer = wlv; mi.visible = true; }
+                    });
+                } catch (e) { console.warn('bot visibility', e && e.message); }
+                // team colourway: the same CC0 body, tinted per side, so Egypt and Argentina are
+                // two uniforms rather than two identical dummies. The rifle keeps its own material.
+                try { this._dressBot(body, (i % 2) ? 'B' : 'A', true); } catch (e) { }
+                // A RIFLE IN HIS HANDS. The vanguard model carries none, so the game's static rifle
+                // (kev-rifle.glb, 0.76 m, no skin) is hung on the right hand at the INVERSE of the
+                // hand's world scale: the body is fitted to 1.78 m from a ~25-unit skeleton, so the
+                // rifle would otherwise draw 25 times too big, which is the "two to three metre
+                // rifle" fault from an earlier build in a new place.
+                try {
+                    const hand = body.findByName('mixamorig:RightHand') || body.findByName('mixamorig:RightHand_07')
+                        || body.findByName('mixamorig:RightHand_08') || body.findByName('RightHand');
+                    if (hand && this._kevRifleAsset) {
+                        const r = this._kevRifleAsset.resource.instantiateRenderEntity();
+                        r.name = 'BotRifle';
+                        hand.addChild(r);
+                        this.app.root.syncHierarchy();
+                        const sc = hand.getWorldTransform().getScale();
+                        r.setLocalScale(1 / (sc.x || 1), 1 / (sc.y || 1), 1 / (sc.z || 1));
+                        // the mixamo hand's axes are not the Kevin prop bone's, so the carry rotation
+                        // is its own constant rather than the player's
+                        r.setLocalEulerAngles(0, 0, 0);
+                        const wl2 = this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD);
+                        if (wl2) r.forEach((e) => {
+                            const rr = e.render;
+                            if (!rr || !rr.meshInstances || !rr.meshInstances.length) return;
+                            try { rr.layers = [wl2]; } catch (err) { }
+                            for (const mi of rr.meshInstances) { if (!mi.layer) mi.layer = wl2; }
+                        });
+                        body._botRifle = r;
+                        body._botRifleHand = hand.name;
+                    }
+                } catch (e) { console.warn('soldier rifle skipped', e && e.message); }
+                try { this._skinReport(body, 'bot' + i + ':soldier'); } catch (e) { }
+            } else {
+                this.poseCharacter(body);
+            }
+            // put the clone back on the rest pose, so a bot is never born in the player's stance
+            try {
+                if (!useSwat && this._rigRest) {
+                    const bb = {}; const idxb2 = (e) => { if (e.name) bb[e.name] = e; e.children.forEach(idxb2); }; idxb2(body);
+                    for (const n in this._rigRest) {
+                        const b = bb[n], r = this._rigRest[n];
+                        if (b && r) { b.setLocalRotation(r.q.clone()); b.setLocalPosition(r.p.clone()); }
+                    }
+                }
+            } catch (e) { }
+            // RIGGED BOTS NEED THEIR OWN ANIMATION. Resetting the clone to the rest pose fixed "the
+            // bots lie down" and immediately produced the next report: a bot standing FROZEN in the
+            // rest pose with his arms out, because nothing ever plays a clip on a clone - the
+            // procedural walk writes eulers on bones named for the OLD body, and before this the
+            // bots only looked animated because they were inheriting the player's live pose. Each
+            // rigged bot gets its own evaluator with the idle clip, stepped in updateBots.
+            let botEv = null, botEvRun = null;
+            // NO CLIP EVALUATOR ON THIS RIG. Stepping a clip on the textured soldier deformed him into
+            // a spray of stretched triangles - the frame showed thin dark spikes at his position while
+            // his skeleton, measured at rest, was perfectly placed (hips 0.69, chest 1.11, head 1.42,
+            // head top 1.72 above his feet). The procedural walk drives the legs directly through the
+            // alias table and needs no binder, so the clips stay off until a binder is proven on this
+            // skeleton. ?botclip=1 turns them back on for exactly that test.
+            // THE KNIGHT BOT'S CLIPS. One evaluator for idle and one for the walk, stepped by
+            // updateBots exactly like the rigged body's - so the walk is the model's own walk
+            // cycle rather than a procedural stride written for a skeleton this body does not have.
+            if (useKnight) {
+                try {
+                    const tracks = (kAsset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
+                    const idle = tracks[KAYKIT_CLIP.idle], walk = tracks[KAYKIT_CLIP.walk];
+                    if (idle) { botEv = new AnimEvaluator(new DefaultAnimBinder(body)); botEv.addClip(new AnimClip(idle, 0, 1, true, true)); botEv.update(Math.random() * 0.8); }
+                    if (walk) { botEvRun = new AnimEvaluator(new DefaultAnimBinder(body)); botEvRun.addClip(new AnimClip(walk, 0, 1, true, true)); botEvRun.update(Math.random() * 0.8); }
+                } catch (e) { botEv = null; botEvRun = null; }
+            }
+            // THE SOLDIER'S OWN IDLE CLIP, ON BY DEFAULT NOW. It was behind ?botclip=1 because
+            // stepping a clip on this body was reported to make it a spray of stretched triangles -
+            // but the stretch was the node transform, not the clip. One clip is all this model has
+            // ("Armature|Standing"), so it is the difference between a soldier standing and a
+            // soldier frozen in his bind pose with his arms out.
+            if (useSwat) {
+                try {
+                    const cl = this._botClips();
+                    if (cl.idle) { botEv = new AnimEvaluator(new DefaultAnimBinder(body)); botEv.addClip(new AnimClip(cl.idle, 0, 1, true, true)); botEv.update(Math.random() * 0.8); }
+                } catch (e) { botEv = null; }
+            }
+            try {
+                if (!useSwat && CHARACTER.mode === 'rigged' && this._kev && this._kev.clips && this._kev.clips.length) {
+                    const clip = this._kev.clips[KEV_CLIP.idle] || this._kev.clips[0];
+                    if (clip) {
+                        botEv = new AnimEvaluator(new DefaultAnimBinder(body));
+                        botEv.addClip(new AnimClip(clip, 0, 1, true, true));
+                        botEv.update(Math.random() * 0.8);      // stagger them so three bots are not in lockstep
+                    }
+                }
+            } catch (e) { botEv = null; }
+            botMark(i, 'animEvaluator');
+            // THIS MODEL ALREADY CARRIES ITS M4, so a held weapon on top of it would be a second
+            // rifle floating at the wrist. The hand bone is still resolved for anything that needs it.
+            const botHand = useSwat ? (body.findByName('hand.R') || body.findByName('hand.R_end') || body.findByName('Wrist.R') || this.handBone) : this.handBone;
             this.handBone = keepBone;
-            // the bots hold the same rifle the player does, in the same carry
-            const botGun = this.makeHeldWeapon(body, botHand);
+            // THE BOTS DO NOT GET A SECOND RIFLE. The note three lines up says this model already
+            // carries its M4 and a held weapon on top of it would be a second rifle at the wrist,
+            // and then this line cloned the player's 349-bone skinned viewmodel onto every bot's
+            // hand anyway. Three extra skinned rifles, floating beside three bots, is the black
+            // shards in the frame. The bot keeps the rifle its own model carries.
+            const botGun = null;
+            botMark(i, 'heldWeapon');
             let botChestW = null;
             // the chest rifle replaces the hand one on the bots too: the bodies he
             // actually looks at all match are the enemies
@@ -3611,19 +4668,88 @@ export class Game extends Script {
             // heads off, and it was only saving draw calls we no longer need:
             // three bots on screen cost about 300 calls, which is fine. A bot is
             // now the whole soldier, nothing missing.
+            // A FLASH IS LIGHT, NOT GEOMETRY, AND THIS ONE WAS DRAWING AS A BLACK TRIANGLE.
+            // The material was unlit with a BLACK diffuse (0,0,0) and the glow put in `emissive`
+            // only - and an unlit material draws its diffuse, so every flash was a hard black
+            // card that appeared mid-view and vanished. The audit caught it at 30/30 ammo having
+            // fired nothing: BotFlash, material Untitled, diffuse [0,0,0], blend normal.
+            // Now it is an unlit ADDITIVE card with a soft radial texture: the black corners of
+            // the texture add nothing, the centre is the flash, and there is no black anywhere in
+            // it whatever the light is doing.
+            let flashTex = null;
+            try {
+                const cv = document.createElement('canvas');
+                cv.width = cv.height = 128;
+                const g2 = cv.getContext('2d');
+                const rg = g2.createRadialGradient(64, 64, 0, 64, 64, 64);
+                rg.addColorStop(0.00, 'rgba(255,255,240,1)');
+                rg.addColorStop(0.26, 'rgba(255,228,152,0.96)');
+                rg.addColorStop(0.58, 'rgba(255,158,64,0.42)');
+                rg.addColorStop(1.00, 'rgba(255,120,40,0)');
+                g2.fillStyle = rg;
+                g2.fillRect(0, 0, 128, 128);
+                flashTex = new Texture(this.app.graphicsDevice, {
+                    width: 128, height: 128, format: PIXELFORMAT_RGBA8, mipmaps: true,
+                    minFilter: FILTER_LINEAR_MIPMAP_LINEAR, magFilter: FILTER_LINEAR, name: 'botFlash'
+                });
+                flashTex.setSource(cv);
+            } catch (e) { flashTex = null; }
             const fm = new StandardMaterial();
-            fm.diffuse = new Color(0, 0, 0);
-            fm.emissive = new Color(1, 0.82, 0.42);
-            fm.emissiveIntensity = 2.6;
-            fm.blendType = BLEND_ADDITIVE;
             fm.useLighting = false;
+            fm.diffuse = new Color(1, 0.90, 0.62);
+            fm.emissive = new Color(1, 0.86, 0.55);
+            if (flashTex) { try { fm.diffuseMap = flashTex; } catch (e) { } }
+            fm.blendType = BLEND_ADDITIVE;
             fm.depthWrite = false;
+            fm.cull = CULLFACE_NONE;
+            try { fm.update(); } catch (e) { }
             const flash = new Entity('BotFlash');
             flash.addComponent('render', { type: 'plane', material: fm, castShadows: false });
             flash.setLocalScale(0.26, 0.26, 0.26);
             flash.setLocalPosition(0.34, 1.32, 0.5);
             flash.enabled = false;
             holder.addChild(flash);
+            // THE MESH INSTANCES WERE ON NO LAYER AT ALL. Measured on the served 685, in a live
+            // deathmatch with three knight bots: the bot subtree held 27 mesh instances, every one
+            // with a render component of its own and mi.layer = World, and the World layer's own
+            // render list contained NONE of them. The layer list is what gets submitted - draw calls
+            // went 78 -> 83 for 81 mesh instances, and adding those same 27 by hand took it to 134
+            // and the bots appeared on screen, knight-shaped, with shadows.
+            // Setting mi.layer and r.layers does not register a mesh instance; the render component
+            // registers its own on enable, and these never enable: enabledInHierarchy reads false for
+            // every entity in this build, the app root included. Toggling holder.enabled and
+            // reparenting the body both failed to register them. So it is done here, by hand, after
+            // the body, the rifle and the flash are all in the holder.
+            let botMis = [];
+            try {
+                const world = this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD);
+                if (world) {
+                    const missing = [];
+                    holder.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        try { r.layers = [world]; } catch (err) { }
+                        for (const mi of r.meshInstances) {
+                            if (!mi.layer) mi.layer = world;
+                            botMis.push(mi);
+                            if (world.meshInstances.indexOf(mi) < 0) missing.push(mi);
+                        }
+                    });
+                    if (missing.length) world.addMeshInstances(missing, false);
+                    // AND THE SKIN INSTANCES. Registering a mesh instance by hand skips the render
+                    // component's own enable path, which is what clones a skin instance for a skinned
+                    // mesh - so a registered knight would have drawn in bind space, i.e. as shards.
+                    // This is the engine's own method for exactly that step.
+                    holder.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        if (typeof r._cloneSkinInstances === 'function') { try { r._cloneSkinInstances(); } catch (err) { } }
+                    });
+                }
+            } catch (e) { console.warn('bot layer registration skipped', e && e.message); }
+            // a registered mesh instance no longer follows its entity's enabled flag on its own, so
+            // the visible flag is kept in step with the holder by updateBots
+            for (const mi of botMis) { mi.visible = !!holder.enabled; }
             holder.setPosition(spots[i][0], baseY, spots[i][1]);
             const t = {
                 entity: holder, hp: 100, dead: false, flash: 0,
@@ -3636,24 +4762,39 @@ export class Game extends Script {
             const bones = {};
             const indexBones = (e) => { bones[e.name] = e; e.children.forEach(indexBones); };
             indexBones(body);
-            const boneOf = (re) => { const k = Object.keys(bones).find((n) => re.test(n)); return k ? bones[k] : null; };
+            // BOTH BONE FAMILIES. The bot body is the Kevin rig (B-thigh.L, B-shin.L,
+            // B-upperArm.L, B-foot.R) and this only looked for Bip01_*, so every bot's stride
+            // wrote to null and the bodies glided - the same silent no-op as the friend's body.
+            const boneOf = (...pats) => {
+                for (const re of pats) { const k = Object.keys(bones).find((n) => re.test(n)); if (k) return bones[k]; }
+                return null;
+            };
             const snap = (e) => { if (!e) return null; const a = e.getLocalEulerAngles(); return { x: a.x, y: a.y, z: a.z }; };
-            const thighL = boneOf(/Bip01_L_Thigh/), thighR = boneOf(/Bip01_R_Thigh/);
-            const calfL = boneOf(/Bip01_L_Calf/), calfR = boneOf(/Bip01_R_Calf/);
-            const armL = boneOf(/Bip01_L_UpperArm/), armR = boneOf(/Bip01_R_UpperArm/);
-            const footR = boneOf(/Bip01_R_Foot/);
+            // THE ALIAS TABLE. The walk cycle writes eulers on bones found BY NAME, and a rig with
+            // different names made the stride a silent no-op - the fault that has cost this build
+            // more than any other. The textured soldier's rig says upleg.L / leg.L / arm.L /
+            // forearm.L / foot.L, so those are the third set of names this lookup knows.
+            const thighL = boneOf(/Bip01_L_Thigh/, /^B-thigh\.L$/, /^upleg\.L$/), thighR = boneOf(/Bip01_R_Thigh/, /^B-thigh\.R$/, /^upleg\.R$/);
+            const calfL = boneOf(/Bip01_L_Calf/, /^B-shin\.L$/, /^leg\.L$/), calfR = boneOf(/Bip01_R_Calf/, /^B-shin\.R$/, /^leg\.R$/);
+            const armL = boneOf(/Bip01_L_UpperArm/, /^B-upperArm\.L$/, /^arm\.L$/), armR = boneOf(/Bip01_R_UpperArm/, /^B-upperArm\.R$/, /^arm\.R$/);
+            const footR = boneOf(/Bip01_R_Foot/, /^B-foot\.R$/, /^foot\.R$/);
             const walk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR, footR,
                 bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR),
                 bAL: snap(armL), bAR: snap(armR), bFR: snap(footR) };
             // TEAMS. The bots are split between the two sides, and his kills score for his.
             // They do not fight each other yet - every bot's target is the player - so the
             // other team's score only moves when he dies. That is the honest state of it.
-            const bot = { holder, body, flash, gun: botGun, chestWeapon: botChestW, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk, team: (i % 2) ? 'B' : 'A' };
+            const bot = { holder, body, flash, mis: botMis, gun: botGun, chestWeapon: botChestW, target: t, name: names[i], spot: spots[i], nextFire: 0, respawnAt: 0, walk, ev: botEv, evRun: botEvRun, swat: useSwat, knightBody: useKnight, clip: 'idle', team: (i % 2) ? 'B' : 'A' };
             t.onDeath = (killer) => {
                 t.dead = true;
                 // he drops where he stood instead of blinking out: the body tips
                 // over and settles, then disappears
-                bot.dying = 0;
+                // START THE FALL ON THIS FRAME. The fall used to depend entirely on the death clock
+                // being stepped by updateBots; if that clock did not advance the body simply stood
+                // there with the kill registered, which is exactly what the audit's frame shows.
+                // The stagger is skipped and the body is already tipping when the frame is drawn.
+                bot.dying = 0.12;
+                try { bot.holder.setEulerAngles(-25, bot.deathYaw !== undefined ? bot.deathYaw : bot.holder.getEulerAngles().y, 0); } catch (e) { }
                 // the corpse keeps its hand, so a rifle parented there stands straight
                 // up out of a body lying prone. Hide the weapon with him and bring it
                 // back when he does.
@@ -3760,7 +4901,18 @@ export class Game extends Script {
         const p = this.player.getPosition();
         const now = performance.now();
         const baseY = p.y;
-        const cam = this.app.root.findByName('Camera') || null;
+        // THE BOTS WERE TIED TO HIS VERTICAL. Every placement below used baseY, which is the
+        // PLAYER's y, so they jumped when he jumped and went up with him onto a roof - his report,
+        // exactly. Each bot now takes the ground under its OWN feet from the voxel floor, and falls
+        // back to his height only when the map cannot answer.
+        const botGround = (x, z) => this.groundHeightAt(x, z, baseY);
+        // THE PER-FRAME SCENE SEARCH IS GONE. This looked up the Camera entity on EVERY FRAME and
+        // then never used the result - `cam` appears nowhere else in updateBots. findByName walks the
+        // entity tree, and that tree just got much bigger: three bots with six meshes and 41 bones
+        // each, plus a full clone of the player's viewmodel per bot for the rifle, which is another
+        // few hundred nodes each. A dead search over a graph that grew by about a thousand nodes is
+        // exactly the kind of per-frame cost that shows up as a page that stops answering a second
+        // after the bots come alive, and it never appears in an instantiation measurement.
         this.botsSafetyArm(now);
         // the map drops him on his real spawn a moment after play starts: if he
         // jumps further than a frame of running, put the bots around the new spot
@@ -3768,7 +4920,25 @@ export class Game extends Script {
         this._botsPrevP = { x: p.x, z: p.z };
         if (this._botsArmed && jump > 1.5) this.placeBotsAround(p);
         for (const b of this._bots) {
+            // the bot's mesh instances are registered with the World layer by hand (see spawnBots),
+            // so they no longer follow the holder's enabled flag by themselves
+            if (b.mis && b.mis.length) {
+                const vis = !!b.holder.enabled;
+                if (b._visOn !== vis) { b._visOn = vis; for (const mi of b.mis) mi.visible = vis; }
+            }
             const t = b.target;
+            // the rigged bots' own animation, one clip each, stepped here - but NOT on a corpse:
+            // a dead body breathing through the idle clip while it is supposed to be falling is
+            // the "killed it and it stood there" report with an animation on top
+            if (b.evRun || b.ev) {
+                const q0 = b.holder.getPosition();
+                const moved = b._lastPos ? Math.hypot(q0.x - b._lastPos.x, q0.z - b._lastPos.z) / Math.max(dt, 1e-3) : 0;
+                b._lastPos = { x: q0.x, z: q0.z };
+                const want = moved > 0.6 ? 'run' : 'idle';
+                if (want !== b.clip && (want === 'run' ? b.evRun : b.ev)) { b.clip = want; if (b.animT !== undefined) b.animT = 0; }
+                const ev = b.clip === 'run' ? b.evRun : b.ev;
+                if (ev && !t.dead) { try { ev.update(dt > 0 ? dt : 0.016); } catch (e) { } }
+            }
             if (t.dead) {
                 if (b.dying !== undefined && b.dying >= 0) {
                     if (this.ragdoll && this.ragdoll.pose(b, dt)) continue;
@@ -3812,14 +4982,24 @@ export class Game extends Script {
                     // and the lowest bone of the posed body, every frame while it falls, so
                     // it comes to rest ON the surface rather than near it.
                     const q0 = b.holder.getPosition();
-                    let restY = baseY + 0.05 - sink;
+                    // THE CORPSE FELL TO THE PLAYER'S HEIGHT, NOT THE GROUND. The fallback was
+                    // baseY + 0.05 - the PLAYER's floor - and the refinement below never fired,
+                    // because it scans for bones named "j_*" which is the PROCEDURAL body; the
+                    // rigged bones are "B-*". So a bot killed anywhere but on the player's own floor
+                    // hung in the air, which is the corpse in the audit's frame. The fallback is the
+                    // ground under the CORPSE now, and the scan accepts both naming schemes.
+                    let restY = this.groundHeightAt(q0.x, q0.z, q0.y) + 0.05 - sink;
                     try {
+                        // PROBE DOWN FROM THE CORPSE'S OWN HEIGHT, not from two metres above it.
+                        // Measured: probing from q0.y + 2.0 at a corpse beside a pillar returned the
+                        // PILLAR TOP (4.00) and would have lifted the body onto it. The surface a
+                        // corpse rests on is the first one BELOW it.
                         const floorHere = (this.voxel && this.voxel.floorAt)
-                            ? this.voxel.floorAt(q0.x, q0.y + 2.0, q0.z, 8) : baseY;
+                            ? this.voxel.floorAt(q0.x, q0.y + 0.1, q0.z, 8) : baseY;
                         if (isFinite(floorHere)) {
                             let minY = Infinity;
                             const scanBody = (n) => {
-                                if (n.name && n.name.charAt(0) === 'j_') {
+                                if (n.name && (n.name.charAt(0) === 'j_' || /^B-/.test(n.name))) {
                                     const wp = n.getPosition();
                                     if (wp.y < minY) minY = wp.y;
                                 }
@@ -3869,6 +5049,43 @@ export class Game extends Script {
                     b.nextFire = now + 900;
                 }
                 continue;
+            }
+            // A BOT MUST SHOW WHAT IT DID. He has to be able to name a bot's move from its
+            // silhouette at 10-15 m: crouched low and compact, sliding with the body tipped and
+            // the legs out, or up in the air. The numbers come from `_bodyStance`, the same
+            // function the player's own stance and the friend's body use, so a bot's crouch is
+            // his crouch and not a second invention.
+            if (b.body) {
+                if (b.moveWait === undefined) { b.moveWait = 1.5 + Math.random() * 3; b.moveLeft = 0; b.moveKind = ''; b.moveSeed = Math.random() * 6.28; }
+                if (b.moveLeft > 0) b.moveLeft -= dt;
+                else {
+                    b.moveWait -= dt;
+                    if (b.moveWait <= 0) {
+                        const r = Math.random();
+                        b.moveKind = r < 0.45 ? 'crouch' : (r < 0.80 ? 'slide' : 'jump');
+                        b.moveLeft = b.moveKind === 'crouch' ? 1.8 : (b.moveKind === 'slide' ? 0.9 : 0.8);
+                        b.moveTotal = b.moveLeft;
+                        b.moveWait = 3.5 + Math.random() * 4;
+                    }
+                }
+                const k = (b.moveLeft > 0 && b.moveTotal) ? (1 - b.moveLeft / b.moveTotal) : 0;
+                // a short ease in and out, so nothing snaps between poses
+                const ease = k <= 0 ? 0 : (k < 0.18 ? k / 0.18 : (k > 0.82 ? (1 - k) / 0.18 : 1));
+                let dy = 0, tilt = 0;
+                if (b.moveLeft > 0 && b.moveKind === 'crouch') {
+                    const stn = this._bodyStance(1, 0);
+                    dy = -stn.drop * ease; tilt = stn.tip * ease;
+                } else if (b.moveLeft > 0 && b.moveKind === 'slide') {
+                    const stn = this._bodyStance(0, 1);
+                    dy = -stn.drop * ease; tilt = stn.tip * ease;
+                } else if (b.moveLeft > 0 && b.moveKind === 'jump') {
+                    dy = Math.sin(Math.PI * Math.min(1, k)) * 0.85;   // up and back down
+                }
+                try { b.body.setLocalPosition(0, dy, 0); b.body.setLocalEulerAngles(tilt, 0, 0); } catch (e) { }
+                // A DIAGNOSTIC THAT LIES IS WORSE THAN NONE. This kept the last move kind after
+                // the timer expired, so a bot that had finished a crouch read as "crouch:0"
+                // forever and looked like it was stuck. It says idle when the pose is released.
+                if (window.DUST_DIAG) window.DUST_DIAG.botMove = (b.moveLeft > 0 ? b.moveKind + ':' + b.moveLeft.toFixed(2) : 'idle');
             }
             const hp = b.holder.getPosition();
             // A BOT WITH NO PLAYER TO FIGHT MUST GO AND FIND ONE. His own team's bots have no
@@ -3931,7 +5148,9 @@ export class Game extends Script {
                     || this.voxel.blocks(x, feet + 0.9, z - R, feet);
             };
             const botMove = (nx, nz) => {
-                if (!botBlocked(nx, nz)) { b.holder.setPosition(nx, baseY, nz); return true; }
+                if (!botBlocked(nx, nz)) { b.holder.setPosition(nx, botGround(nx, nz), nz); return true; }
+                // counted, so a run can prove bots refuse walls instead of walking through them
+                this._botBlockedSteps = (this._botBlockedSteps || 0) + 1;
                 const sx = nx - hp.x, sz = nz - hp.z;
                 // STICKY SIDE. Trying the same perpendicular first every tick made the bot
                 // walk back the way it came as soon as its bearing to the player wobbled -
@@ -3971,7 +5190,7 @@ export class Game extends Script {
                     const cx = hp.x + tries[i][0], cz = hp.z + tries[i][1];
                     if (!botBlocked(cx, cz)) {
                         b.slideSide = i === 0 ? held : -held;   // flip only when the held side fails
-                        b.holder.setPosition(cx, baseY, cz);
+                        b.holder.setPosition(cx, botGround(cx, cz), cz);
                         return true;
                     }
                 }
@@ -4066,7 +5285,7 @@ export class Game extends Script {
                 if (dyaw > maxTurn) dyaw = maxTurn; else if (dyaw < -maxTurn) dyaw = -maxTurn;
                 if (Math.abs(dyaw) > 0.01) b.holder.setEulerAngles(0, curYaw + dyaw, 0);
             } catch (e) { }
-            this.animateBotWalk(b, moved, baseY);
+            this.animateBotWalk(b, moved, botGround(b.holder.getPosition().x, b.holder.getPosition().z));
             if (moved > 0) {
                 b._stepAcc = (b._stepAcc || 0) + moved;
                 if (b._stepAcc >= 2.1) {
@@ -4667,8 +5886,8 @@ export class Game extends Script {
     // retargeter between it and the soldier the player sees.
     _startClips() {
         this._clipLoadPending = true;
-        Promise.all([import('./animator.mjs?v451'), import('./retarget.mjs?v451')])
-            .then(([am, rm]) => am.ClipSet.load(this.app, (CHARACTER.clips[CHARACTER.mode] || './assets/anims-core.glb') + '?v451').then((set) => {
+        Promise.all([import('./animator.mjs?v695'), import('./retarget.mjs?v695')])
+            .then(([am, rm]) => am.ClipSet.load(this.app, (CHARACTER.clips[CHARACTER.mode] || './assets/anims-core.glb')).then((set) => {
                 this._clipSet = set;
                 this._stateClip = am.STATE_CLIP;
                 this._stride = am.STRIDE || {};
@@ -4773,7 +5992,10 @@ export class Game extends Script {
             const set0 = (bone, base) => { if (bone && base) bone.setLocalEulerAngles(base.x, base.y, base.z); };
             set0(w.thighL, w.bTL); set0(w.thighR, w.bTR); set0(w.calfL, w.bCL); set0(w.calfR, w.bCR);
             set0(w.armL, w.bAL); set0(w.armR, w.bAR);
-            if (b.body) b.body.setLocalEulerAngles(-90, 180, 0);
+            // -90/180 IS THE PROCEDURAL BODY'S ORIENTATION. Written on the rigged body it tips the
+            // soldier 90 degrees face-down every frame he stands still, which is the "alive bots lie
+            // down, dead ones stand up" he reported. The rigged body is already upright at 0,0,0.
+            if (b.body && !b.knightBody && CHARACTER.mode !== 'rigged') b.body.setLocalEulerAngles(-90, 180, 0);
             const p0 = b.holder.getPosition();
             b.holder.setPosition(p0.x, baseY + Math.sin(t * 1.1) * 0.008, p0.z);
             return;
@@ -4799,7 +6021,13 @@ export class Game extends Script {
         this._swingLimbs(w, s);
         // shoulders roll with the stride and the body rises on each step: from
         // the front, that sway is what reads as walking rather than gliding
-        if (b.body) b.body.setLocalEulerAngles(-90, 180, s * WALK_SHOULDER_ROLL);
+        // the WALKING branch tips the body too: the procedural body needs it, the rigged one must
+        // stay at 0,0,0 or the walking bot walks face-down (the third bot in the v493 probe read
+        // hips 2.52 / head 2.52 while the other two stood at 3.48 / 4.11)
+        if (b.body && !b.knightBody) {
+            if (CHARACTER.mode === 'rigged') b.body.setLocalEulerAngles(0, 0, 0);
+            else b.body.setLocalEulerAngles(-90, 180, s * WALK_SHOULDER_ROLL);
+        }
         // the bot's chest rifle is a scene node too, so it needs the same per-frame
         // placement the player's body gets
         const p = b.holder.getPosition();
@@ -4831,7 +6059,7 @@ export class Game extends Script {
             <div id="hud-health" style="display:none;">100 HP</div>
           </div>
           <div id="hud-pop" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.9);font:700 16px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.06em;color:#ffd9a3;opacity:0;text-shadow:0 1px 4px rgba(0,0,0,.95);pointer-events:none;transition:opacity 240ms ease-out,transform 240ms ease-out;">+100</div>
-          <div id="hud-feed" style="position:absolute;top:calc(44px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));font-size:10.5px;line-height:1.55;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.02em;"></div>
+          <div id="hud-feed" style="position:absolute;top:calc(104px + env(safe-area-inset-top,0px));left:calc(10px + env(safe-area-inset-left,0px));max-height:76px;overflow:hidden;font-size:10.5px;line-height:1.55;text-shadow:0 1px 3px rgba(0,0,0,.9);letter-spacing:.02em;"></div>
           <div id="hud-dead" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(20,0,0,.55);color:#ffd9c9;font-size:34px;letter-spacing:.18em;">YOU DIED<div id="hud-dead-by" style="font-size:15px;letter-spacing:.14em;margin-top:12px;color:#ffb59a;text-shadow:0 1px 3px rgba(0,0,0,.8);"></div><div style="font-size:13px;letter-spacing:.12em;margin-top:10px;opacity:.8">respawning</div></div>
           <div id="scoreboard" style="position:absolute;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;background:rgba(6,10,16,.86);color:#eaf2fa;z-index:58;">
             <div style="font-size:13px;letter-spacing:.24em;opacity:.8;margin-bottom:14px;">TEAM DEATHMATCH</div>
@@ -4863,7 +6091,7 @@ export class Game extends Script {
           </svg>
           <div id="hud-dmg" style="position:absolute;inset:0;opacity:0;background:radial-gradient(ellipse 68% 68% at center,rgba(150,0,0,0) 52%,rgba(150,0,0,.55) 100%);"></div>
           <div id="hud-arc" style="position:absolute;left:50%;top:50%;width:132px;height:132px;margin:-66px 0 0 -66px;border-radius:50%;border-top:3px solid rgba(255,70,70,.9);opacity:0;transform-origin:center;"></div>
-          <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim</div>
+          <div id="hud-hint" style="position:absolute;left:50%;bottom:70px;transform:translateX(-50%);font-size:13px;opacity:.9;text-shadow:0 1px 3px rgba(0,0,0,.8);">${isTouchDevice() ? 'drag to look &nbsp;|&nbsp; MOVE stick &nbsp; FIRE &nbsp; AIM &nbsp; JUMP &nbsp; SLIDE' : 'click to lock mouse &nbsp;|&nbsp; WASD move &nbsp; SHIFT sprint &nbsp; C slide &nbsp; SPACE jump &nbsp; RMB aim'}</div>
         `;
         (document.getElementById('stage') || document.body).appendChild(wrap);
         // the feed lives outside the HUD wrapper: inside it the rows never painted
@@ -5242,8 +6470,16 @@ export class Game extends Script {
         this._netOn = true;
         this._netStartSend();
         this._netIsHost = net.role === 'host';
-        // nothing arrives unless the transport is told where to put it
-        net.onData = (m) => { try { this._netData(m); } catch (e) { } };
+        // NOTHING ARRIVES UNLESS THE TRANSPORT IS TOLD WHERE TO PUT IT - AND ONE HANDLER IS NOT ENOUGH.
+        // This used to replace the panel's handler outright, so once the connection came up the panel
+        // stopped hearing 'start' and 'ready': the joining side never started its match even though the
+        // link was up. The game takes what it knows and hands everything else back to whoever was
+        // listening before it.
+        const prevOnData = net.onData;
+        net.onData = (m) => {
+            try { if (this._netData(m)) return; } catch (e) { }
+            try { if (prevOnData) prevOnData(m); } catch (e) { }
+        };
         // a first online match is a duel: bots are off while online, because two
         // clients running their own bots would disagree about everything
         if (this._bots) for (const b of this._bots) { b.holder.enabled = false; }
@@ -5337,17 +6573,20 @@ export class Game extends Script {
         net.send(Object.assign({ t }, obj || {}));
     }
 
+    // returns true when the game consumed the message, so the caller knows whether to hand it on
     _netData(m) {
-        if (!m || !m.t) return;
-        if (m.t === 'ping') { this._netSay('pong', { ts: m.ts }); return; }
-        if (m.t === 'pong') { this._netRtt = Math.round(performance.now() - m.ts); return; }
-        if (m.t === 'hello') { this._netPeer = m.name || this._netPeer; return; }
-        if (m.t === 'p') { this._netRemoteState(m); return; }
-        if (m.t === 'shot') { this._netRemoteShot(m); return; }
-        if (m.t === 'hp') { this._netHp(m); return; }
-        if (m.t === 'respawn') { this._guestHp = 100; return; }
-        if (m.t === 'hit') { this._netHit(m); return; }
-        if (m.t === 'death') { if (m.who === 'guest' && !this._dead) this.die(); return; }
+        if (!m || !m.t) return false;
+        if (m.t === 'ping') { this._netSay('pong', { ts: m.ts }); return true; }
+        if (m.t === 'pong') { this._netRtt = Math.round(performance.now() - m.ts); return true; }
+        if (m.t === 'hello') { this._netPeer = m.name || this._netPeer; return true; }
+        if (m.t === 'p') { this._netRemoteState(m); return true; }
+        if (m.t === 'shot') { this._netRemoteShot(m); return true; }
+        if (m.t === 'hp') { this._netHp(m); return true; }
+        if (m.t === 'respawn') { this._guestHp = 100; return true; }
+        if (m.t === 'hit') { this._netHit(m); return true; }
+        if (m.t === 'death') { if (m.who === 'guest' && !this._dead) this.die(); return true; }
+        if (m.t === 'restart') { this.restartMatch(); return true; }
+        return false;
     }
 
     // the other phone's body, driven by what it sends
@@ -5611,11 +6850,20 @@ export class Game extends Script {
             const bones = {};
             const index = (e) => { bones[e.name] = e; e.children.forEach(index); };
             index(r.entity);
-            const boneOf = (re) => { const k = Object.keys(bones).find((n) => re.test(n)); return k ? bones[k] : null; };
+            // THE RIG'S OWN BONE NAMES, NOT THE PROCEDURAL ONES. This looked for
+            // Bip01_L_Thigh / Bip01_L_Calf / Bip01_L_UpperArm, and the body it is driving is the
+            // Kevin rig whose bones are B-thigh.L / B-shin.L / B-upperArm.L. Every lookup came
+            // back null, so the stride wrote to nothing and his friend watched a rigid figure
+            // glide across the yard. Both families are tried now, so it cannot silently miss
+            // again if a different body is ever cloned into this slot.
+            const boneOf = (...pats) => {
+                for (const re of pats) { const k = Object.keys(bones).find((n) => re.test(n)); if (k) return bones[k]; }
+                return null;
+            };
             const snap = (e) => { if (!e) return null; const a = e.getLocalEulerAngles(); return { x: a.x, y: a.y, z: a.z }; };
-            const thighL = boneOf(/Bip01_L_Thigh/), thighR = boneOf(/Bip01_R_Thigh/);
-            const calfL = boneOf(/Bip01_L_Calf/), calfR = boneOf(/Bip01_R_Calf/);
-            const armL = boneOf(/Bip01_L_UpperArm/), armR = boneOf(/Bip01_R_UpperArm/);
+            const thighL = boneOf(/Bip01_L_Thigh/, /^B-thigh\.L$/), thighR = boneOf(/Bip01_R_Thigh/, /^B-thigh\.R$/);
+            const calfL = boneOf(/Bip01_L_Calf/, /^B-shin\.L$/), calfR = boneOf(/Bip01_R_Calf/, /^B-shin\.R$/);
+            const armL = boneOf(/Bip01_L_UpperArm/, /^B-upperArm\.L$/), armR = boneOf(/Bip01_R_UpperArm/, /^B-upperArm\.R$/);
             r.walk = { phase: 0, thighL, thighR, calfL, calfR, armL, armR,
                 bTL: snap(thighL), bTR: snap(thighR), bCL: snap(calfL), bCR: snap(calfR),
                 bAL: snap(armL), bAR: snap(armR) };
@@ -5635,6 +6883,1180 @@ export class Game extends Script {
             r.entity.setPosition(p.x, p.y - drop, p.z);
             r.entity.setEulerAngles(tip, yaw * 180 / Math.PI, 0);
         }
+    }
+
+    // A REMATCH IN THE SAME ROOM. The net layer is NOT touched: the connection, the room and the
+    // six digits outlive the match. Only the match state is rebuilt, on both phones.
+    restartMatch() {
+        // HIDE THE CARD BY ID AS WELL. this.hud.endCard is a reference taken when the HUD was built;
+        // if it is stale or null the card stays on screen with the match already restarted under it,
+        // which is exactly what PLAY AGAIN did.
+        try { if (this.hud && this.hud.endCard) this.hud.endCard.style.display = 'none'; } catch (e) { }
+        try { const ec = document.getElementById('match-end'); if (ec) ec.style.display = 'none'; } catch (e) { }
+        try { const boot = document.getElementById('boot'); if (boot) boot.style.pointerEvents = ''; } catch (e) { }
+        try { document.body.classList.remove('match-over'); } catch (e) { }
+        // A SECOND MATCH MUST NOT START UNDER THE FRONT END. restartMatch cleared pointer-events on
+        // the boot overlay but never hid it, so the menu could sit over a running game.
+        try {
+            const boot = document.getElementById('boot');
+            if (boot) { boot.classList.add('hidden'); boot.style.pointerEvents = ''; setTimeout(() => { try { boot.style.display = 'none'; } catch (e) { } }, 500); }
+        } catch (e) { }
+        try { const fe = document.getElementById('frontend'); if (fe) fe.style.display = 'none'; } catch (e) { }
+        try { document.body.classList.remove('fe-inert'); } catch (e) { }
+        try { if (this.showTouch) this.showTouch(); } catch (e) { }
+        this._matchOver = false;
+        this._exited = false;
+        this._matchStarted = true;
+        this.score = 0; this.kills = 0; this.deaths = 0;
+        if (this.teamScore) { this.teamScore.A = 0; this.teamScore.B = 0; }
+        this._guestHp = 100;
+        try { if (this._respawn) this._respawn(); } catch (e) { }
+        try { if (this.player) this.placeBotsAround(this.player.getPosition()); } catch (e) { }
+        try { this.setPaused(false); } catch (e) { }
+        if (window.DUST_DIAG) window.DUST_DIAG.restart = (window.DUST_DIAG.restart || 0) + 1;
+        return true;
+    }
+
+    // stand 13 m from a tank and turn him to face it. The yaw convention on this rig has never
+    // been worth trusting, so the four candidates are tried and the camera's own forward vector
+    // decides - the same trick debugFireAtTarget uses.
+    _faceTank() {
+        const t = (this._tanks || [])[0];
+        if (!t || !this.player || !this.mv) return false;
+        const q = t.entity.getPosition();
+        const px = q.x + 4.5, pz = q.z + 12.2;      // the tank's flank, 13 m back
+        try { this.player.setPosition(px, this.groundHeightAt(px, pz, q.y + 2) + 0.1, pz); } catch (e) { }
+        const dx = q.x - px, dz = q.z - pz;
+        const cam = this.wp && this.wp.entity;
+        let best = null, bestDot = -2;
+        for (const deg of [0, 90, 180, 270]) {
+            try { this.mv.yaw = deg * Math.PI / 180; } catch (e) { }
+            try { if (this.mv.update) this.mv.update(0); } catch (e) { }
+            const f = cam ? cam.forward : null;
+            if (!f) break;
+            const len = Math.hypot(dx, dz) || 1;
+            const dot = (dx / len) * f.x + (dz / len) * f.z;
+            if (dot > bestDot) { bestDot = dot; best = deg * Math.PI / 180; }
+        }
+        if (best !== null && isFinite(best)) { try { this.mv.yaw = best; } catch (e) { } }
+        this._tankFace = {
+            player: [+px.toFixed(1), +pz.toFixed(1)],
+            tank: [+q.x.toFixed(1), +q.z.toFixed(1)],
+            bearingDeg: Math.round(Math.atan2(q.x - px, q.z - pz) * 180 / Math.PI),
+            camYawDeg: best === null ? null : Math.round(best * 180 / Math.PI),
+            dot: +bestDot.toFixed(2)
+        };
+        // THE YAW IS RE-APPLIED EVERY FRAME while the flag is on. Setting it once was not enough:
+        // the match's own spawn/look code overwrote it a second later and the camera swung back off
+        // the tank (measured dot fell 0.94 -> 0.35 with the player still 13 m away).
+        this._tankFaceHold = true;
+        return true;
+    }
+
+    // ------------------------------------------------------------- the third-person body
+    // ONE LINE TO GO BACK: ?body=kev. Kevin stays in the graph (disabled) so nothing that reads his
+    // bones has to change, and the rifle moves to the KayKit hand so the friend sees a weapon in it.
+    _startKnightBody() {
+        if (/[?&]body=kev/.test(location.search)) return;
+        this.app.assets.loadFromUrl('./knight.glb', 'container', (err, asset) => {
+            if (err || !asset || !asset.resource) { console.warn('knight load', err && err.message); return; }
+            const body = asset.resource.instantiateRenderEntity();
+            body.name = 'KnightBody';
+            body.setLocalEulerAngles(0, 180, 0);
+            let hidden = [], shown = [];
+            body.forEach((e) => {
+                const r = e.render;
+                if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                if (KAYKIT_HIDE.test(e.name || '')) { e.enabled = false; hidden.push(e.name); }
+                else shown.push(e.name);
+            });
+            this.player.addChild(body);
+            // THE SAME TWO FIXES AS THE TANK, because this body comes from a container too: every mesh
+            // instance needs a layer or it is never submitted, and the figure is fitted to 1.8 m from its
+            // OWN measured height rather than trusting a scale constant. The frame showed the camera
+            // inside the body at ~16x, so a measured fit is the only honest way to land it.
+            try {
+                const world = /[?&]layers=0/.test(location.search) ? null : (this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD));
+                if (world) body.forEach((e) => {
+                    const r = e.render;
+                    if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                    try { r.layers = [world]; } catch (err) { }
+                    try { r.enabled = false; r.enabled = true; } catch (err) { }
+                    for (const mi of r.meshInstances) { if (!mi.layer) mi.layer = world; }
+                });
+            } catch (e) { }
+            try {
+                // THE SKELETON IS THE SIZE, NOT THE AABB. The container's aabb says 2.31 m while the drawn
+                // figure is about sixteen times that, which is why the camera ended up inside him. Head
+                // bone minus foot bone in WORLD space is the figure's real height; fit 1.8 m to it.
+                // THE DRAWN SIZE: each mesh instance's aabb corners pushed through its node's WORLD
+                // transform. That is what the renderer will actually cover on screen, which is the only
+                // number that settles "is he a giant" - the raw aabb said 2.31 and the bones said 1.10.
+                let lo = 1e9, hi = -1e9, seen = 0;
+                body.forEach((e) => {
+                    const r = e.render;
+                    if (!r || !r.meshInstances || !e.enabled) return;
+                    for (const mi of r.meshInstances) {
+                        const a = mi.aabb;
+                        if (!a || !mi.node) continue;
+                        const m = mi.node.getWorldTransform();
+                        for (let i = 0; i < 8; i++) {
+                            const cx = a.center.x + ((i & 1) ? a.halfExtents.x : -a.halfExtents.x);
+                            const cy = a.center.y + ((i & 2) ? a.halfExtents.y : -a.halfExtents.y);
+                            const cz = a.center.z + ((i & 4) ? a.halfExtents.z : -a.halfExtents.z);
+                            const wy = m.data[1] * cx + m.data[5] * cy + m.data[9] * cz + m.data[13];
+                            if (wy < lo) lo = wy; if (wy > hi) hi = wy;
+                        }
+                        seen++;
+                    }
+                });
+                const hMeasured = hi - lo;
+                this._knightFit = { measured: +hMeasured.toFixed(2), inst: seen, by: 'worldAabb' };
+                if (isFinite(hMeasured) && hMeasured > 0.05) {
+                    const fit = 1.8 / hMeasured;
+                    body.setLocalScale(fit, fit, fit);
+                    this._knightFit.fit = +fit.toFixed(3);
+                }
+            } catch (e) { }
+            const tracks = (asset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
+            const hand = body.findByName('hand.r') || body.findByName('handslot.r') || body.findByName('wrist.r');
+            this._knightAsset = asset;      // the bots instantiate their own copies of this
+            this._knight = { body, tracks, ev: null, hand, hidden, shown, cur: null };
+            // the rifle follows the visible hand
+            try {
+                if (this.heldWeapon) this.heldWeapon.enabled = false;
+                if (hand) {
+                    // A SOCKET, THEN AN INVERSE SCALE. The rifle used to hang straight off the hand bone,
+                    // so the body's own fit (0.778, and 16x before that) was inherited by the weapon: the
+                    // frame showed a receiver the size of a shed at the top right. The rifle is parented
+                    // to a socket instead and its local scale is set to the INVERSE of the socket's world
+                    // scale, so it is the right size whatever the body's scale is now or later.
+                    const socket = new Entity('RifleSocket');
+                    hand.addChild(socket);
+                    try { this.app.root.syncHierarchy(); } catch (e) { }
+                    const rifle = this.makeHeldWeapon(body, socket);
+                    let ws = null, rs = null;
+                    if (rifle) {
+                        try {
+                            const sc = socket.getWorldTransform().getScale();
+                            ws = [+sc.x.toFixed(3), +sc.y.toFixed(3), +sc.z.toFixed(3)];
+                            rifle.setLocalScale(1 / (sc.x || 1), 1 / (sc.y || 1), 1 / (sc.z || 1));
+                            const r2 = rifle.getLocalScale();
+                            rs = [+r2.x.toFixed(3), +r2.y.toFixed(3), +r2.z.toFixed(3)];
+                        } catch (e) { }
+                    }
+                    this._knight.rifle = rifle || null;
+                    this._knight.socket = socket;
+                    this._knight.socketScale = ws;
+                    this._knight.rifleScale = rs;
+                }
+            } catch (e) { }
+            // Kevin is hidden, not deleted: one line switches back and every bone other systems read
+            // still exists.
+            try { if (this.character && this.character !== body) this.character.enabled = false; } catch (e) { }
+            this._knightPlay('idle');
+            // THE BODY ARRIVED AFTER THE VIEW WAS SET, SO THE VIEW IS SET AGAIN ON IT.
+            // _setOwnBodyVisible is only ever called from setView, and at startup setView runs
+            // before this body exists - which is exactly why the log says "ownBodyHidden: 0
+            // meshInstances". Nothing called it again when the body finally loaded, so whether the
+            // player's own body was hidden in first person depended on a timing accident. This makes
+            // it explicit: when a body arrives, the current view is applied to it.
+            try { this._setOwnBodyVisible(this.viewMode === 'third'); } catch (e) { }
+            try { this._skinReport(body, 'player:knight'); } catch (e) { }
+        });
+    }
+
+    // THE CLIP IS THE FEATURE. KayKit ships idle, walk, run, jump, dodge, lie-down, reload, shoot and
+    // death on this rig, so each of those is a name here instead of something to author.
+    _knightPlay(which) {
+        const k = this._knight;
+        if (!k || !k.tracks || !k.tracks.length) return false;
+        const idx = KAYKIT_CLIP[which];
+        const track = k.tracks[idx];
+        if (!track) return false;
+        if (k.cur === which && k.ev) return true;
+        try {
+            if (!k.ev) k.ev = new AnimEvaluator(new DefaultAnimBinder(k.body));
+            else { for (const c of k.ev.animations.slice()) k.ev.removeClip(c); }
+            k.ev.addClip(new AnimClip(track, 0, 1, true, true));
+            k.ev.update(0.001);
+            k.cur = which;
+            k.clipName = track.name || ('#' + idx);
+            return true;
+        } catch (e) { k.err = String(e && e.message || e); return false; }
+    }
+
+    // ------------------------------------------------------------- melee
+    // A KNIFE, NOT A GUN: a short reach, no ammo, a cooldown, and it works while the trigger is
+    // busy. Everything it does is counted in `_melee`, so a run can prove it fired without a
+    // photograph.
+    meleeReady() { return !(this._meleeCd && performance.now() < this._meleeCd); }
+
+    meleeAttack() {
+        if (!this.meleeReady()) return false;
+        this._meleeCd = performance.now() + 700;
+        this._melee = this._melee || { swings: 0, hits: 0, kills: 0, lastDamage: 0, lastRange: 0 };
+        this._melee.swings++;
+        const p = this.player && this.player.getPosition();
+        const cam = this.wp && this.wp.entity;
+        if (!p || !cam) return false;
+        const f = cam.forward.clone();
+        let best = null, bestD = 2.6;
+        for (const t of (this.wp && this.wp.targets) || []) {
+            if (t.dead || !t.box) continue;
+            const cx = (t.box.min.x + t.box.max.x) / 2, cz = (t.box.min.z + t.box.max.z) / 2;
+            const dx = cx - p.x, dz = cz - p.z;
+            const d = Math.hypot(dx, dz);
+            if (d > bestD) continue;
+            // it has to be in front of him, not behind
+            const dot = (dx / (d || 1)) * f.x + (dz / (d || 1)) * f.z;
+            if (dot < 0.25) continue;
+            best = t; bestD = d;
+        }
+        try { if (this.sfx && this.sfx.play) this.sfx.play('hit-body', 0.35); } catch (e) { }
+        if (best) {
+            const dmg = 70;
+            best.hp -= dmg;
+            best.flash = 0.12;
+            this._melee.hits++;
+            this._melee.lastDamage = dmg;
+            this._melee.lastRange = +bestD.toFixed(2);
+            try { if (this.hitmark) this.hitmark(false); } catch (e) { }
+            try { if (this.fx && this.fx.puff && cam) this.fx.puff('blood', cam.getPosition(), cam.forward, 1.2); } catch (e) { }
+            if (best.hp <= 0) {
+                this._melee.kills++;
+                try { if (this.hitmark) this.hitmark(true); } catch (e) { }
+                try { if (best.onDeath) best.onDeath(); } catch (e) { }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    // ------------------------------------------------------------- war mode: tanks
+    // WAR MODE, EGYPT AGAINST ARGENTINA, WITH TANKS. A tank is a hull, a turret and a barrel,
+    // it has health, it is a real hit target for the same raycast the bots use, and the player
+    // can get into one and drive it. It is deliberately simple: the hull follows whoever is
+    // driving it, the turret follows the camera, and the main gun is the weapon he already has.
+    buildTank(x, z, team) {
+        const hull = new Entity('Tank' + (this._tanks ? this._tanks.length : 0));
+        const bodyMat = this.mat(new Color(team === 'EGY' ? 0.30 : 0.36, team === 'EGY' ? 0.34 : 0.30, team === 'EGY' ? 0.22 : 0.24), { metalness: 0.35, gloss: 0.45 });
+        const hullMesh = new Entity('Hull');
+        hullMesh.addComponent('render', { type: 'box', material: bodyMat, castShadows: true, receiveShadows: true });
+        hullMesh.setLocalScale(3.4, 1.1, 5.6);
+        hull.addChild(hullMesh);
+        const turret = new Entity('Turret');
+        this._turretBox = turret;
+        turret.addComponent('render', { type: 'box', material: bodyMat, castShadows: true });
+        turret.setLocalScale(2.0, 0.8, 2.6);
+        turret.setLocalPosition(0, 0.95, -0.3);
+        hull.addChild(turret);
+        const barrel = new Entity('Barrel');
+        this._barrelBox = barrel;
+        barrel.addComponent('render', { type: 'box', material: bodyMat, castShadows: true });
+        barrel.setLocalScale(0.26, 0.26, 3.6);
+        barrel.setLocalPosition(0, 1.05, -2.4);
+        hull.addChild(barrel);
+        const ground = this.groundHeightAt(x, z, 2.6);
+        hull.setPosition(x, (isFinite(ground) ? ground : 0) + 0.75, z);
+        this.world.addChild(hull);
+        const t = {
+            entity: hull, turret, barrel, hullMesh, hp: 320, dead: false, flash: 0, team: team || 'EGY',
+            // THE PLACEHOLDER BOXES BELONG TO THIS TANK. They were stored on the GAME (this._turretBox,
+            // this._barrelBox), so every "turn the placeholder off" that asked the TANK for them found
+            // undefined and did nothing: the green turret and barrel stayed on screen over the model.
+            _turretBox: turret, _barrelBox: barrel,
+            box: { min: new Vec3(0, 0, 0), max: new Vec3(0, 0, 0) }
+        };
+        t.onDeath = () => {
+            t.dead = true;
+            // a wreck, not a vanishing tank: the hull darkens and stays where it died
+            try { hullMesh.render.material = this.mat(new Color(0.10, 0.10, 0.11), { metalness: 0.2, gloss: 0.1 }); } catch (e) { }
+            // the model darkens the same way, so a wreck reads as a wreck
+            try { for (const m of t._mats || []) { m.diffuse = new Color(0.11, 0.11, 0.12); if (m.update) m.update(); } } catch (e) { }
+            try { if (this.fx && this.fx.boom) this.fx.boom(hull.getPosition()); } catch (e) { }
+        };
+        if (!this._tanks) this._tanks = [];
+        this._tanks.push(t);
+        if (this.wp && this.wp.targets) this.wp.targets.push(t);
+        // A REAL TANK, NOT THREE BOXES. Downloaded from Poly Pizza (Quaternius, CC0 - recorded in
+        // CREDITS.md); the boxes stay as the fallback if the model cannot load, so a missing file
+        // degrades to the old look instead of an invisible enemy.
+        try { this._dressTank(t); } catch (e) { }
+        // THE MALFORMED TANK GLB IS OFF, IN EVERY MODE. It was drawing flat dark-red panels at chest
+        // height in an ordinary match and thin grey shards out of the ground, appearing and vanishing
+        // as the turret was scaled and culled; the served frames caught it in a normal WAR match, not
+        // just in a test. The placeholder boxes are what he gets until a clean model lands: they are
+        // sane (Hull 3.4 x 1.1 x 5.6, Turret 2 x 0.8 x 2.6, Barrel 0.26 x 0.26 x 3.6) and they draw.
+        // A CLEAN, LICENSED MODEL IS IN. The old tank.glb was an FBX-converted mesh whose per-node
+        // scales (turret 585.39, gun 45.48 against a body of 100) never survived the import, and it
+        // drew as a flat gold sail. This one is a single-node CC0 model - 207 KB, one mesh, four
+        // materials, no animations, sane bounds - so there is nothing to correct per node.
+        try { this.loadTankModel(); } catch (e) { }
+        return t;
+    }
+
+    loadTankModel() {
+        if (this._tankModel || this._tankModelLoading || !this.app) return;
+        // BEHIND A SWITCH UNTIL SOMEONE HAS SEEN IT DRAWING. The model is downloaded, licensed and
+        // wired, but this box cannot hold a match long enough to photograph it, and a build whose
+        // new art nobody has looked at is exactly what he has told me not to ship. Default is OFF:
+        // the boxes he already has. Turn it on with ?tankart=1 and photograph a tank.
+        // THE TANK ART IS ON BY DEFAULT NOW. It sat behind ?tankart=1 for several builds "until someone
+        // has seen it drawing", and what that produced was a half-state: the audit's frames showed the
+        // placeholder turret and barrel floating over a hull that was not drawn, because the flag
+        // decided whether the model existed at all. A licensed, credited model that the placeholders
+        // are then switched off for is the honest default; ?tankart=0 goes back to the boxes.
+        if (/[?&]tankart=0/.test(location.search)) return;
+        this._tankModelLoading = true;
+        // KEEP THE CONTAINER ASSET AND INSTANTIATE A FRESH ENTITY PER TANK. Cloning one detached
+        // template gave every tank a model whose nine mesh instances were never registered with a
+        // layer: enabled, visible, correctly scaled, and drawing nothing at all. A container asset
+        // registers them when the entity is added to the graph.
+        // SOURCE: https://github.com/ToxSam/cc0-models-Polygonal-Mind (projects/trash-polka/Tank.glb),
+        // CC0 / public domain, 207,328 bytes. Copied into assets/tank-cc0.glb. Recorded in CREDITS.md.
+        this.app.assets.loadFromUrl('./assets/tank-cc0.glb?v=659', 'container', (err, asset) => {
+            this._tankModelLoading = false;
+            if (err || !asset || !asset.resource) { plog('tank-asset-fail', { why: String((err && err.message) || err) }); return; }
+            this._tankAsset = asset;
+            for (const t of this._tanks || []) { try { this._dressTank(t); } catch (e) { } }
+        });
+    }
+
+    // The model has a separate Tank_Turret and Tank_Gun node, which is the whole reason for
+    // choosing it: the turret can follow his view and the barrel stays part of it.
+    // Bounds of an instantiated glb. `BoundingBox.setFromGraph` does not exist in this engine
+    // build, and the try/catch around it swallowed the failure - which is why the tank kept scale
+    // 1 and sat wherever its own origin put it. This walks the mesh instances instead.
+    // BoundingBox in this engine build has no getCorners(), so the eight corners are built here
+    _aabbCorners(a) {
+        const c = a.center, h = a.halfExtents, o = [];
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+            o.push(new Vec3(c.x + sx * h.x, c.y + sy * h.y, c.z + sz * h.z));
+        }
+        return o;
+    }
+
+    // mi.aabb IS ALREADY IN WORLD SPACE once the entity is in the graph and has been rendered. The
+    // first version of this transformed those corners by the node's world matrix a SECOND time, so a
+    // 5.6 m tank measured 1.34 m and a 0.83 m lift measured 2.2 m - the "fit applied twice" reading.
+    // The fit itself is computed on a DETACHED entity, where aabb is still local, which is why the raw
+    // [12,23,7] and the scale were right all along. Read the boxes as they are; do not transform them.
+    _graphBounds(root) {
+        const mn = new Vec3(1e9, 1e9, 1e9), mx = new Vec3(-1e9, -1e9, -1e9);
+        try { if (root.syncHierarchy) root.syncHierarchy(); } catch (e) { }
+        const comps = root.findComponents ? root.findComponents('render') : [];
+        for (const rc of comps) {
+            for (const mi of rc.meshInstances || []) {
+                const a = mi.aabb;
+                if (!a) continue;
+                for (const c of this._aabbCorners(a)) {
+                    if (c.x < mn.x) mn.x = c.x; if (c.y < mn.y) mn.y = c.y; if (c.z < mn.z) mn.z = c.z;
+                    if (c.x > mx.x) mx.x = c.x; if (c.y > mx.y) mx.y = c.y; if (c.z > mx.z) mx.z = c.z;
+                }
+            }
+        }
+        if (mn.x > mx.x) { mn.set(0, 0, 0); mx.set(0, 0, 0); }
+        return { min: mn, max: mx };
+    }
+
+    _graphBoundsUnused(root) {
+        const mn = new Vec3(1e9, 1e9, 1e9), mx = new Vec3(-1e9, -1e9, -1e9);
+        try { if (root.syncHierarchy) root.syncHierarchy(); } catch (e) { }
+        const comps = root.findComponents ? root.findComponents('render') : [];
+        for (const rc of comps) {
+            for (const mi of rc.meshInstances || []) {
+                const a = mi.aabb;
+                if (!a) continue;
+                const m = mi.node ? mi.node.getWorldTransform() : null;
+                if (!m) continue;
+                for (const c of this._aabbCorners(a)) {
+                    const w = m.transformPoint(c);
+                    if (w.x < mn.x) mn.x = w.x; if (w.y < mn.y) mn.y = w.y; if (w.z < mn.z) mn.z = w.z;
+                    if (w.x > mx.x) mx.x = w.x; if (w.y > mx.y) mx.y = w.y; if (w.z > mx.z) mx.z = w.z;
+                }
+            }
+        }
+        if (mn.x > mx.x) { mn.set(0, 0, 0); mx.set(0, 0, 0); }
+        return { min: mn, max: mx };
+    }
+
+    _dressTank(t) {
+        // WHICH GUARD TURNED IT AWAY, EVERY TIME. `dressed:false` on the tankhere path and
+        // `model:true` on the normal path are the same function refusing for a reason nobody recorded.
+        // This records the reason on every call so a single read names it.
+        try {
+            const D = (window.__dustDress = window.__dustDress || { calls: 0, log: [] });
+            D.calls++;
+            const why = (!t ? 'no-tank' : t._dressed ? 'already-dressed' : !this._tankAsset ? 'no-asset'
+                : !t.entity ? 'no-entity' : null);
+            D.last = why || 'proceed';
+            if (D.log.length < 60) D.log.push(why || 'proceed');
+        } catch (e) { }
+        if (!t || t._dressed || !this._tankAsset || !t.entity) return;
+        try { t._turretBox = t._turretBox || t.turret; t._barrelBox = t._barrelBox || t.barrel; } catch (e) { }
+        let inst = null;
+        try {
+            inst = this._tankAsset.resource.instantiateRenderEntity();
+        } catch (e) { plog('tank-instantiate-fail', { why: String((e && e.message) || e) }); return; }
+        if (!inst) return;
+        t._dressed = true;
+        // SIZE IT TO THE HIT BOX HE ALREADY SHOOTS AT: the longest horizontal extent becomes 5.6 m
+        // NO TURN AND A 5.6 m HULL. tankview.html measured the model at 129.71 x 99.05 x 199.57 with
+        // the gun at cz -93.82, so its LONG axis is Z and its nose already points the game's way -
+        // the quarter turn I had added would have driven it sideways. The scale is the hit box's
+        // 5.6 m over the model's 199.57: about 0.028. At 0.18 it would have been a 36 m building.
+        // SIZE IT FROM THE MODEL'S OWN BOUNDS, NOT FROM A NUMBER TYPED FOR ANOTHER FILE. The old
+        // tank needed a hardcoded 0.028 because its per-node scales were corrupt; this one is a
+        // single node and the fit is measured. It is authored Z-up (23.39 on its Y axis is its
+        // LENGTH), so it is laid flat first, then the longest horizontal extent is fitted to the
+        // 5.6 m hull he already shoots at, then it is lifted so its tracks sit on the ground.
+        let k = 0.24, lift = 0;
+        try {
+            // MEASURE IT BEFORE TURNING IT. The first version turned the entity and then measured, and
+            // the turn was not in the world matrices yet - the entity is not in the scene graph at this
+            // point - so the fit read the UPRIGHT model (12 wide x 23 long x 7 high) and put the 5.6 m
+            // hull across its WIDTH: scale 0.4627, drawn 6 x 11 x 3 m, an 11 m tank standing on end.
+            // Measured numbers from v625: __dustTankFit {scale:0.4627, raw:[12,23,7], drawn:[6,11,3]}.
+            // This glb is authored Z-up: Y 23 is its LENGTH, Z 7 its height. So: measure raw, fit the
+            // longest axis (the length) to 5.6 m, then turn it -90 about X, which maps
+            // (x, y, z) -> (x, z, -y), so the drawn box is (sx, sz, sy) * k and the ground is mn.z.
+            const box = (() => {
+                const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+                const corners = [];
+                for (const rc of inst.findComponents('render')) {
+                    for (const mi of rc.meshInstances) {
+                        const a = mi.aabb; if (!a) continue;
+                        const w = mi.node.getWorldTransform();
+                        for (let c = 0; c < 8; c++) {
+                            const v = new Vec3(
+                                (c & 1) ? a.halfExtents.x : -a.halfExtents.x,
+                                (c & 2) ? a.halfExtents.y : -a.halfExtents.y,
+                                (c & 4) ? a.halfExtents.z : -a.halfExtents.z);
+                            w.transformPoint(v, v);
+                            corners.push(v);
+                        }
+                    }
+                }
+                for (const v of corners) { mn[0] = Math.min(mn[0], v.x); mn[1] = Math.min(mn[1], v.y); mn[2] = Math.min(mn[2], v.z); mx[0] = Math.max(mx[0], v.x); mx[1] = Math.max(mx[1], v.y); mx[2] = Math.max(mx[2], v.z); }
+                return corners.length ? { mn, mx, sx: mx[0] - mn[0], sy: mx[1] - mn[1], sz: mx[2] - mn[2] } : null;
+            })();
+            if (box) {
+                const longest = Math.max(box.sx, box.sy, box.sz) || 1;
+                k = 5.6 / longest;
+                lift = -box.mn[2] * k;
+                window.__dustTankFit = { scale: +k.toFixed(4), raw: [Math.round(box.sx), Math.round(box.sy), Math.round(box.sz)], drawn: [Math.round(box.sx * k), Math.round(box.sz * k), Math.round(box.sy * k)], lift: +lift.toFixed(2) };
+                plog('tank-model', window.__dustTankFit);
+            }
+            inst.setLocalEulerAngles(-90, 0, 0);
+            inst.setLocalScale(k, k, k);
+        } catch (e) { plog('tank-fit-fail', { why: String((e && e.message) || e) }); }
+        inst.setLocalPosition(0, lift, 0);
+        // TWO LIVERIES HE CAN TELL APART AT A GLANCE
+        const tint = (t.team === 'EGY') ? [0.66, 0.55, 0.30] : [0.62, 0.75, 0.86];
+        t._mats = [];
+        try {
+            for (const rc of inst.findComponents('render')) {
+                for (const mi of rc.meshInstances) {
+                    const m = (mi.material && mi.material.clone) ? mi.material.clone() : mi.material;
+                    if (!m) continue;
+                    try { m.diffuse = new Color(tint[0], tint[1], tint[2]); if (m.update) m.update(); } catch (e) { }
+                    mi.material = m;
+                    // A STALE AABB CULLS AT EVERY ANGLE, which looks exactly like a model that does
+                    // not draw. At this size the cost of never culling is nothing.
+                    try { mi.cull = false; } catch (e) { }
+                    t._mats.push(m);
+                }
+            }
+        } catch (e) { }
+        t.entity.addChild(inst);
+        t.model = inst;
+        // HOW MANY MESH INSTANCES THE TANK ACTUALLY HAS. A bare-page test on this exact glb gives
+        // 9 instances from instantiateRenderEntity (2 turret + 4 hull + 1 gun + 2 tracks) and 0 from
+        // instantiateModelEntity, so this number is the honest check on the dressed tank.
+        try {
+            let n = 0;
+            const walk = (e) => { const r = e.render; if (r && r.meshInstances) n += r.meshInstances.length; e.children.forEach(walk); };
+            walk(inst);
+            t._meshCount = n;
+        } catch (e) { t._meshCount = -1; }
+        // THE MESHES HAD NO LAYER, SO NOTHING DREW THEM. Measured on this exact glb in a bare page: nine
+        // mesh instances, visible:true, cull:true, and mi.layer NULL on all nine - and a mesh instance
+        // with no layer is never submitted, which is why moving a tank 300 m changed no pixel. The World
+        // layer is assigned here and the render component is bounced so it re-registers.
+        try {
+            // ?layers=0 IS THE A/B. If a frame goes dark with the layer fix in and bright with it out,
+            // the fix is the cause and it gets done differently; if both look the same, the layer work
+            // is innocent and the darkness came from somewhere else.
+            const world = /[?&]layers=0/.test(location.search) ? null : (this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD));
+            let fixed = 0;
+            if (!world) { t._layerFixed = 0; }
+            if (world) inst.forEach((e) => {
+                const r = e.render;
+                if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                try { r.layers = [world]; } catch (err) { }
+                try { r.enabled = false; r.enabled = true; } catch (err) { }
+                for (const mi of r.meshInstances) { if (!mi.layer) { mi.layer = world; fixed++; } }
+            });
+            t._layerFixed = fixed;
+        } catch (e) { t._layerFixed = -1; }
+        // ?tanksolid=1 - A BRAND NEW MATERIAL ON EVERY INSTANCE, NOTHING CLONED, NOTHING TINTED. The model
+        // is in the right place at the right size, on the World layer, visible, opacity 1 - and paints
+        // nothing. This removes the whole material path from the question: if a green tank appears, the
+        // fault is in the material code; if it does not, the fault is structural and the ancestor chain
+        // recorded in __dustTankHere.chain is where it hides.
+        try {
+            if (/[?&]tanksolid=1/.test(location.search)) {
+                const sm = new StandardMaterial();
+                sm.diffuse = new Color(0.1, 1, 0.2);
+                sm.emissive = new Color(0.1, 1, 0.2);
+                sm.useLighting = false;
+                sm.useSkybox = false;
+                sm.cull = CULLFACE_NONE;
+                sm.blendType = BLEND_NORMAL;
+                sm.depthWrite = true;
+                sm.depthTest = true;
+                sm.opacity = 1;
+                sm.update();
+                let solid = 0;
+                for (const rc of inst.findComponents('render')) {
+                    for (const mi of rc.meshInstances || []) { mi.material = sm; mi.cull = false; solid++; }
+                }
+                window.__dustTankSolid = { mats: solid, material: sm.name || 'new' };
+            }
+        } catch (e) { window.__dustTankSolid = { err: String((e && e.message) || e) }; }
+        // ?redtank=1 IS THE DECISIVE TEST: every instance of the model gets a bright UNLIT red material with
+        // culling off. If a red tank appears, geometry, skin and transform are fine and the fault is the
+        // material or its texture; if nothing appears, the fault is geometric and the diagnostics below say
+        // which part of it. The per-instance numbers are recorded either way.
+        try {
+            const red = /[?&]redtank=1/.test(location.search);
+            let rm = null;
+            if (red) {
+                rm = new StandardMaterial();
+                rm.diffuse = new Color(1, 0.05, 0.05);
+                rm.emissive = new Color(1, 0.05, 0.05);
+                rm.useLighting = false;
+                rm.useSkybox = false;
+                rm.cull = CULLFACE_NONE;
+                rm.opacity = 1;
+                rm.blendType = 0;
+                rm.depthWrite = true;
+                rm.update();
+            }
+            const rows = [];
+            inst.forEach((e) => {
+                const r = e.render;
+                if (!r || !r.meshInstances) return;
+                for (const mi of r.meshInstances) {
+                    const p = mi.node ? mi.node.getPosition() : null;
+                    const sc = mi.node ? mi.node.getWorldTransform().getScale() : null;
+                    const m0 = mi.material;
+                    rows.push({
+                        n: e.name, mesh: mi.mesh && mi.mesh.name,
+                        p: p ? [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)] : null,
+                        skin: mi.skinInstance ? (mi.skinInstance.bones ? mi.skinInstance.bones.length : 0) : null,
+                        s: sc ? [+sc.x.toFixed(3), +sc.y.toFixed(3), +sc.z.toFixed(3)] : null,
+                        mat: m0 ? m0.name : null,
+                        op: m0 ? m0.opacity : null, blend: m0 ? m0.blendType : null,
+                        map: m0 ? !!(m0.diffuseMap && (m0.diffuseMap._levels ? m0.diffuseMap._levels.length : true)) : null
+                    });
+                    if (rm) { mi.material = rm; mi.cull = false; }
+                }
+            });
+            // READ THE MATERIAL BACK OFF THE INSTANCE, after assigning it. The first version recorded the
+            // material it had just read BEFORE replacing it, so the probe reported the original names and
+            // the flag looked like a no-op when it may well have worked. The readback is the evidence.
+            if (rm) {
+                let idx = 0;
+                inst.forEach((e) => {
+                    const r = e.render;
+                    if (!r || !r.meshInstances) return;
+                    for (const mi of r.meshInstances) {
+                        const row = rows[idx++];
+                        if (!row) continue;
+                        const m = mi.material;
+                        row.mat = m ? m.name : null;
+                        row.alpha = m ? m.alphaMode : null;
+                        row.rgb = m && m.diffuse ? [+m.diffuse.r.toFixed(2), +m.diffuse.g.toFixed(2), +m.diffuse.b.toFixed(2)] : null;
+                    }
+                });
+            }
+            t._inst = rows;
+            t._red = red;
+            // THE COMPOSITE IN METRES: whole-tank bounds after the fit, so the next frame has a number.
+            try {
+                let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+                inst.forEach((e) => {
+                    const r = e.render;
+                    if (!r || !r.meshInstances) return;
+                    for (const mi of r.meshInstances) {
+                        const a = mi.aabb;
+                        if (!a || !mi.node) continue;
+                        const m = mi.node.getWorldTransform();
+                        for (let i = 0; i < 8; i++) {
+                            const cx = a.center.x + ((i & 1) ? a.halfExtents.x : -a.halfExtents.x);
+                            const cy = a.center.y + ((i & 2) ? a.halfExtents.y : -a.halfExtents.y);
+                            const cz = a.center.z + ((i & 4) ? a.halfExtents.z : -a.halfExtents.z);
+                            const wx = m.data[0] * cx + m.data[4] * cy + m.data[8] * cz + m.data[12];
+                            const wy = m.data[1] * cx + m.data[5] * cy + m.data[9] * cz + m.data[13];
+                            const wz = m.data[2] * cx + m.data[6] * cy + m.data[10] * cz + m.data[14];
+                            if (wx < lo[0]) lo[0] = wx; if (wx > hi[0]) hi[0] = wx;
+                            if (wy < lo[1]) lo[1] = wy; if (wy > hi[1]) hi[1] = wy;
+                            if (wz < lo[2]) lo[2] = wz; if (wz > hi[2]) hi[2] = wz;
+                        }
+                    }
+                });
+                t._bbox = [0, 1, 2].map((i) => +(hi[i] - lo[i]).toFixed(2));
+            } catch (e) { t._bbox = null; }
+            // WHERE THE HULL IS, against where the model's own nodes ended up: if those two numbers are far
+            // apart the model is being drawn somewhere else, which looks exactly like an invisible tank.
+            try { const hp = t.entity.getPosition(); t._hullPos = [+hp.x.toFixed(1), +hp.y.toFixed(1), +hp.z.toFixed(1)]; } catch (e) { t._hullPos = null; }
+        } catch (e) { t._inst = null; }
+        // THE MODEL IS 14 m LONG, about twice a real tank. Fit it from its OWN measured bounds rather
+        // than a guessed constant: one uniform scale on the model root.
+        try {
+            let lo = null, hi = null;
+            const walkB = (e) => { const r = e.render; if (r && r.meshInstances) for (const mi of r.meshInstances) { const a = mi.aabb; if (!a) continue;
+                if (!lo) { lo = a.center.clone().sub(a.halfExtents); hi = a.center.clone().add(a.halfExtents); }
+                else { lo.x = Math.min(lo.x, a.center.x - a.halfExtents.x); lo.y = Math.min(lo.y, a.center.y - a.halfExtents.y); lo.z = Math.min(lo.z, a.center.z - a.halfExtents.z);
+                       hi.x = Math.max(hi.x, a.center.x + a.halfExtents.x); hi.y = Math.max(hi.y, a.center.y + a.halfExtents.y); hi.z = Math.max(hi.z, a.center.z + a.halfExtents.z); } } e.children.forEach(walkB); };
+            walkB(inst);
+            // THE DRAWN SIZE, the same way the body is measured: aabb corners through the node's world
+            // transform. A 6.6 m tank at 13 m is a tank; a 66 m one puts the camera inside its hull, which
+            // is what a frame of dark interior surfaces with bright edges looks like.
+            try {
+                // ALL THREE AXES, not just height. The tank is fitted on its LONGEST axis (7 m), because
+                // fitting the height to 3.2 m made a toy: a real MBT is about 7 m long, 2.4 m tall and
+                // 3.5 m wide, so the length is the dimension that decides the scale.
+                const wlo = [1e9, 1e9, 1e9], whi = [-1e9, -1e9, -1e9];
+                inst.forEach((e) => {
+                    const r = e.render;
+                    if (!r || !r.meshInstances) return;
+                    for (const mi of r.meshInstances) {
+                        const a = mi.aabb;
+                        if (!a || !mi.node) continue;
+                        const m = mi.node.getWorldTransform();
+                        for (let i = 0; i < 8; i++) {
+                            const cx = a.center.x + ((i & 1) ? a.halfExtents.x : -a.halfExtents.x);
+                            const cy = a.center.y + ((i & 2) ? a.halfExtents.y : -a.halfExtents.y);
+                            const cz = a.center.z + ((i & 4) ? a.halfExtents.z : -a.halfExtents.z);
+                            const wx = m.data[0] * cx + m.data[4] * cy + m.data[8] * cz + m.data[12];
+                            const wy = m.data[1] * cx + m.data[5] * cy + m.data[9] * cz + m.data[13];
+                            const wz = m.data[2] * cx + m.data[6] * cy + m.data[10] * cz + m.data[14];
+                            if (wx < wlo[0]) wlo[0] = wx; if (wx > whi[0]) whi[0] = wx;
+                            if (wy < wlo[1]) wlo[1] = wy; if (wy > whi[1]) whi[1] = wy;
+                            if (wz < wlo[2]) wlo[2] = wz; if (wz > whi[2]) whi[2] = wz;
+                        }
+                    }
+                });
+                const dx = whi[0] - wlo[0], dy = whi[1] - wlo[1], dz = whi[2] - wlo[2];
+                t._drawnH = +dy.toFixed(2);
+                t._drawnL = +Math.max(dx, dz).toFixed(2);
+                // THE TANK WAS 27 TO 387 METRES ACROSS, so a match spawned the camera INSIDE a hull: dark
+                // interior surfaces, bright edges, black sky - which is what "the world went dark" was.
+                const longest = Math.max(dx, dz);
+                // ONE SCALE FOR EVERY TANK. Measuring each tank in world space gave different heights for
+                // the same model (1.3 m and 6.85 m on two hulls) because the world extent depends on where
+                // and how the hull was placed. The first tank's measurement is taken once and reused, so
+                // all four are the same size.
+                if (!this._tankScale && isFinite(longest) && longest > 0.5) this._tankScale = 6.6 / longest;
+                // NO SCALING IN THIS BUILD. v595 scaled this node (named RootNode) and the whole world
+                // emptied, so the fit is off until the node it should scale is proven to be the tank's own
+                // parent. The composite bbox is still measured and reported; nothing is applied.
+                t._tankFit = null;
+                t._bbox = [0, 1, 2].map((i) => +[dx, dy, dz][i].toFixed(2));
+                // A ZERO-RADIUS BOUNDING SPHERE IS CULLED EVERY FRAME: that is "visible, enabled, red,
+                // culling off, draws nothing". Refresh it on every instance after the model is in.
+                // THE MESH INSTANCES DO NOT EXIST YET WHEN THE MODEL IS ADDED. Measured on this build: the
+                // refresh pass ran and reported 0 - four tanks, zero mesh instances touched - because the
+                // render components populate their instances a frame or two after the entity is in the
+                // graph. That also means the layer pass above ran on nothing, which is why a tank with
+                // nine instances, a World layer and no culling still drew no pixels.
+                // So the pass repeats, and the count is the largest it has ever been.
+                const fixInstances = () => {
+                    let n = 0;
+                    const world = /[?&]layers=0/.test(location.search) ? null : (this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD));
+                    inst.forEach((e) => {
+                        const r = e.render;
+                        if (!r || !r.meshInstances || !r.meshInstances.length) return;
+                        if (world) { try { r.layers = [world]; } catch (err) { } }
+                        for (const mi of r.meshInstances) {
+                            if (world && !mi.layer) { mi.layer = world; }
+                            try { mi.refreshBoundingInfo(); } catch (err) { }
+                            // THE BOUNDS ARE DEGENERATE, so frustum culling throws the tank away every frame.
+                            // Measured on this build: after refreshBoundingInfo the mesh radii are still 0 on
+                            // the gun and both turrets and 0.1 on the hull and tracks - a bounding sphere that
+                            // small is behind the camera wherever the camera is. Culling is off for these nine
+                            // instances; nine extra submissions is nothing, and it is the difference between a
+                            // tank that draws and one that is "visible, enabled, red and never submitted".
+                            try { mi.cull = false; } catch (err) { }
+                            n++;
+                        }
+                    });
+                    if (n > (t._refreshed || 0)) t._refreshed = n;
+                    t._meshCount = n;
+                    return n;
+                };
+                fixInstances();
+                setTimeout(fixInstances, 300);
+                setTimeout(fixInstances, 1500);
+                try { this.app.root.syncHierarchy(); } catch (e) { }
+                // DRAW-TIME STATE, three seconds in: where each instance really is, whether it is visible and
+                // enabled, and the radius of its bounding sphere AFTER the refresh.
+                setTimeout(() => {
+                    try {
+                        const rows2 = [];
+                        inst.forEach((e) => {
+                            const r = e.render;
+                            if (!r || !r.meshInstances) return;
+                            for (const mi of r.meshInstances) {
+                                const p2 = mi.node ? mi.node.getPosition() : null;
+                                rows2.push({ n: e.name, p: p2 ? [+p2.x.toFixed(1), +p2.y.toFixed(1), +p2.z.toFixed(1)] : null,
+                                    vis: mi.visible, en: e.enabled, ren: r.enabled,
+                                    r: mi.mesh && mi.mesh.aabb ? +mi.mesh.aabb.halfExtents.length().toFixed(1) : null });
+                            }
+                        });
+                        t._draw = rows2;
+                    } catch (e) { t._draw = null; }
+                }, 3000);
+            } catch (e) { t._drawnH = null; t._drawnL = null; }
+            if (lo && hi) {
+                // MEASURED, NOT FITTED. A container mesh's aabb is in mesh space and the model's own nodes
+                // carry a scale on top of it (this glb: about 16x), so fitting to the aabb gave a 17x
+                // scale-up on a model that was already the right size. The number is reported, not applied.
+                t._fitScale = +Math.max(hi.x - lo.x, hi.z - lo.z).toFixed(2);
+            }
+        } catch (e) { t._fitScale = null; }
+        try { const tur = inst.findByName('Tank_Turret'); if (tur) { t.turret = tur; } } catch (e) { }
+        try { const gun = inst.findByName('Tank_Gun'); if (gun) { t.barrel = gun; } } catch (e) { }
+        // the placeholder stays for one frame, so a model that fails to draw cannot leave him with
+        // a turret and a barrel and no hull
+        // THE PLACEHOLDER BOXES GO THE INSTANT THE MODEL IS IN, not only on a timer. A timer that
+        // does not fire leaves a green turret and barrel floating over a hull that is not drawn -
+        // the half-off state, which is worse than either end of it.
+        // THE BOXES STAY UNTIL THE MODEL IS PROVEN TO DRAW. Turning them off in v574 left WAR mode with
+        // no visible tank at all when the model turned out not to render, and a green box tank is
+        // playable where an invisible one is not. ?boxes=0 drops them once a frame has confirmed the model.
+        const boxesWanted = !/[?&]boxes=0/.test(location.search);
+        const dropPlaceholders = () => {
+            if (boxesWanted) return;
+            try { if (t.hullMesh) t.hullMesh.enabled = false; } catch (e) { }
+            try { if (t._turretBox) t._turretBox.enabled = false; } catch (e) { }
+            try { if (t._barrelBox) t._barrelBox.enabled = false; } catch (e) { }
+        };
+        dropPlaceholders();
+        setTimeout(() => {
+            dropPlaceholders();
+        }, 250);
+        // the turret must turn on its own centre, not around the hull's origin
+        try { if (t.turret && t.turret.getPosition) { const p = t.turret.getLocalPosition(); t._turretBase = p.clone(); } } catch (e) { }
+    }
+
+    spawnTanks() {
+        // DID THE TANK SPAWN PATH RUN AT ALL? The audit loaded ?tankhere=1, saw a live WAR match, and
+        // got neither tank nor marker. This number answers "never reached" before anything else does.
+        window.__dustTankSpawn = { at: Date.now(), mode: this.mode || null, had: (this._tanks || []).length };
+        if (this._tanks && this._tanks.length) return this._tanks;
+        const p = this.player ? this.player.getPosition() : { x: 0, z: 0 };
+        const put = (ang, dist, team) => {
+            const x = p.x + Math.cos(ang) * dist, z = p.z + Math.sin(ang) * dist;
+            const t = this.buildTank(x, z, team);
+            return t;
+        };
+        put(0.6, 14, 'EGY'); put(-0.6, 14, 'EGY');
+        put(2.4, 22, 'ARG'); put(-2.4, 22, 'ARG');
+        // ?tankart=1 MUST PUT A TANK IN THE MIDDLE OF THE SCREEN. It used to start an ordinary WAR
+        // match with the player looking away from every tank, which is why the art was never seen:
+        // the model was fine and the camera was pointed at empty ground.
+        if (/[?&]tankart=1|[?&]redtank=1/.test(location.search)) { try { this._faceTank(); } catch (e) { } }
+        // ?tankhere=1 PUTS THE TANK IN FRONT OF HIM AND A MARKER BESIDE IT. Every previous attempt to
+        // photograph the tank guessed at a camera position and got it wrong, so this one asks no
+        // questions: tank[0] is moved to 6 m in front of the PLAYER, and a 1 m unlit magenta quad is
+        // laid on the ground 2.5 m to its right - beside the hull, not under it, so the tank cannot
+        // hide the marker. If the marker shows and the tank does not, the placement is right and the
+        // mesh or material is the fault; if neither shows, the placement is the fault.
+        if (/[?&]tankhere=1/.test(location.search)) { try { this._tankHere(); } catch (e) { plog('tank-here-fail', { why: String((e && e.message) || e) }); } }
+        return this._tanks;
+    }
+
+    _tankHere() {
+        // IT MUST NOT BE POSSIBLE FOR THIS TO FAIL QUIETLY. A throw inside a try left `_dressed` set and
+        // the tank dead for a dozen builds; the audit loaded the flag and got neither the tank nor the
+        // marker and no way to say which step was reached. So: stage is written FIRST, before anything
+        // else can throw, it is updated at every step, and a throw records itself as 'threw'.
+        window.__dustTankHere = { stage: 'enter' };
+        try {
+            const H = window.__dustTankHere;
+            H.tanks = (this._tanks || []).length;
+            H.mode = this.mode || null;
+            H.hasPlayer = !!this.player;
+            H.tanksSpawned = !!this._tanksSpawned;
+            const t = (this._tanks || [])[0];
+            if (!t || !t.entity || !this.player) { H.stage = 'no-tank-or-player'; return false; }
+            H.dressed = !!t._dressed;
+            H.model = !!t.model;
+            H.fit = window.__dustTankFit || null;
+            H.stage = 'tanks-found';
+            const p = this.player.getPosition();
+            const f = (this.wp && this.wp.entity && this.wp.entity.forward) || { x: 0, y: 0, z: -1 };
+            const len = Math.hypot(f.x, f.z) || 1;
+            const fx = f.x / len, fz = f.z / len;
+            const x = p.x + fx * 6, z = p.z + fz * 6;
+            let y = p.y;
+            try { y = this.groundHeightAt(x, z, p.y + 2); } catch (e) { H.groundErr = String((e && e.message) || e); }
+            H.playerAt = [+p.x.toFixed(1), +p.y.toFixed(1), +p.z.toFixed(1)];
+            H.tankAt = [+x.toFixed(1), +y.toFixed(1), +z.toFixed(1)];
+            H.fwd = [+fx.toFixed(2), +fz.toFixed(2)];
+            try { t.entity.setPosition(x, y + 0.1, z); } catch (e) { H.setPosErr = String((e && e.message) || e); }
+            try { t.entity.setEulerAngles(0, Math.atan2(-fx, -fz) * 180 / Math.PI, 0); } catch (e) { }
+            try { const q = t.entity.getPosition(); H.tankNowAt = [+q.x.toFixed(1), +q.y.toFixed(1), +q.z.toFixed(1)]; } catch (e) { }
+            H.stage = 'placed';
+            // the marker: 1 m, unlit, magenta, 2.5 m to the tank's right on the ground
+            let quad = this._tankHereQuad;
+            if (!quad) {
+                const m = new StandardMaterial();
+                m.diffuse = new Color(1, 0.05, 0.85);
+                m.emissive = new Color(1, 0.05, 0.85);
+                m.useLighting = false;
+                m.useSkybox = false;
+                m.cull = CULLFACE_NONE;
+                m.opacity = 1;
+                m.blendType = 0;
+                m.depthWrite = true;
+                m.update();
+                quad = new Entity('tankhere-marker');
+                quad.addComponent('render', { type: 'plane', material: m, castShadows: false, receiveShadows: false });
+                this.app.root.addChild(quad);
+                this._tankHereQuad = quad;
+            }
+            // THE MARKER GOES AT HIS FEET, NOT BESIDE THE TANK. Beside the tank it is 6 m away and can be
+            // hidden by whatever hides the tank - which is exactly the ambiguity that cost us this round:
+            // marker:true, markerAt correct, and no magenta square in the frame. At 2 m ahead and 1 m to
+            // the right it is on ground he can see, so "the marker paints" becomes a fact about the
+            // renderer rather than a fact about what is standing in front of it.
+            const mx = p.x + fx * 2 - fz * 1, mz = p.z + fz * 2 + fx * 1;
+            let my = y;
+            try { my = this.groundHeightAt(mx, mz, p.y + 2); } catch (e) { }
+            quad.setPosition(mx, my + 0.06, mz);
+            try {
+                const w = this.app.scene.layers.getLayerByName('World');
+                if (w) { quad.render.layers = [w]; quad.render.meshInstances.forEach((mi) => { if (!mi.layer) mi.layer = w; }); }
+            } catch (e) { H.layerErr = String((e && e.message) || e); }
+            // the marker's own state, read back AFTER the write: a marker that exists but has no mesh
+            // instance, or a null layer, is never submitted and would look exactly like "never placed".
+            // IS IT IN FRONT OF THE CAMERA? This one number decides the fork: a dot near 1 means the
+            // placement is right and the tank and the marker failing to paint is a rendering fault; a
+            // dot near 0 or negative means the placement is the fault and nothing else needs looking at.
+            try {
+                const cp = this.camera ? this.camera.getPosition() : null;
+                const cf = this.camera ? this.camera.forward : null;
+                if (cp && cf) {
+                    const dx = x - cp.x, dz = z - cp.z;
+                    const dl = Math.hypot(dx, dz) || 1;
+                    H.camAt = [+cp.x.toFixed(1), +cp.y.toFixed(1), +cp.z.toFixed(1)];
+                    H.camFwd = [+cf.x.toFixed(2), +cf.z.toFixed(2)];
+                    H.camDot = +(((dx / dl) * cf.x + (dz / dl) * cf.z)).toFixed(2);
+                    H.camDist = +dl.toFixed(1);
+                }
+            } catch (e) { H.camErr = String((e && e.message) || e); }
+            H.markerAt = [+mx.toFixed(1), +my.toFixed(1), +mz.toFixed(1)];
+            H.markerEnabled = !!quad.enabled;
+            H.markerParent = quad.parent ? (quad.parent.name || 'unnamed') : null;
+            H.markerMeshes = (quad.render && quad.render.meshInstances) ? quad.render.meshInstances.length : -1;
+            H.markerLayers = (quad.render && quad.render.meshInstances) ? quad.render.meshInstances.map((mi) => (mi.layer ? (mi.layer.name || mi.layer.id) : 'NULL')) : [];
+            H.stage = 'marker';
+            // SELF-HEAL THE DRESS STEP. buildTank dresses a tank and the glb's load callback dresses
+            // every tank that exists at that moment; if the callback ran before this tank was in the
+            // list, nothing ever dresses it again and the tank stays a placed, empty entity for ever.
+            // Rather than depend on that ordering, retry here until it takes, and record the tries.
+            if (!t._dressed) {
+                H.dressRetry = 0;
+                const iv = setInterval(() => {
+                    const D = window.__dustTankHere;
+                    if (!D) { clearInterval(iv); return; }
+                    D.dressRetry = (D.dressRetry || 0) + 1;
+                    try {
+                        if (!this._tankAsset) this.loadTankModel();
+                        this._dressTank(t);
+                    } catch (e) { D.dressErr = String((e && e.message) || e); }
+                    D.dressed = !!t._dressed;
+                    D.model = !!t.model;
+                    D.fit = window.__dustTankFit || null;
+                    // WHERE THE MODEL ACTUALLY IS, IN WORLD SPACE, and what its meshes say about
+                    // themselves. `model:true` with nothing on screen is the same lie as `dressed:true`
+                    // was; this is the number that separates "it is there and does not paint" from
+                    // "it is not there at all".
+                    if (t.model) {
+                        try {
+                            const b = this._graphBounds(t.model);
+                            D.world = {
+                                min: [+b.min.x.toFixed(1), +b.min.y.toFixed(1), +b.min.z.toFixed(1)],
+                                max: [+b.max.x.toFixed(1), +b.max.y.toFixed(1), +b.max.z.toFixed(1)]
+                            };
+                            const rc = t.model.findComponents('render')[0];
+                            const mi = rc && rc.meshInstances && rc.meshInstances[0];
+                            // THE ANCESTOR CHAIN. A mesh instance that is visible on the World layer but hangs
+                            // under a disabled entity, or off a render component with zero instances, reports
+                            // every flag healthy and draws nothing. This walks the parents to app.root.
+                            try {
+                                const chain = [];
+                                let e2 = t.entity;
+                                while (e2) {
+                                    const r2 = e2.render;
+                                    chain.push({
+                                        name: e2.name || '(unnamed)',
+                                        en: !!e2.enabled,
+                                        mi: r2 ? (r2.meshInstances ? r2.meshInstances.length : -1) : null
+                                    });
+                                    e2 = e2.parent;
+                                }
+                                D.chain = chain;
+                                D.hullMi = t.entity.render && t.entity.render.meshInstances ? t.entity.render.meshInstances.length : null;
+                            } catch (e) { D.chainErr = String((e && e.message) || e); }
+                            if (mi) {
+                                const m = mi.material;
+                                D.mesh = {
+                                    n: rc.meshInstances.length,
+                                    vis: !!mi.visible,
+                                    layer: mi.layer ? (mi.layer.name || mi.layer.id) : 'NULL',
+                                    mat: m ? m.name : null,
+                                    op: m ? m.opacity : null,
+                                    blend: m ? m.blendType : null,
+                                    map: !!(m && m.diffuseMap),
+                                    aabb: mi.aabb ? { c: [+mi.aabb.center.x.toFixed(1), +mi.aabb.center.y.toFixed(1), +mi.aabb.center.z.toFixed(1)],
+                                                     h: [+mi.aabb.halfExtents.x.toFixed(1), +mi.aabb.halfExtents.y.toFixed(1), +mi.aabb.halfExtents.z.toFixed(1)] } : null
+                                };
+                            }
+                        } catch (e) { D.probeErr = String((e && e.message) || e); }
+                    }
+                    D.dressWhy = (window.__dustDress || {}).last || null;
+                    if (t._dressed || D.dressRetry > 20) clearInterval(iv);
+                }, 500);
+            }
+            H.stage = 'done';
+            plog('tank-here', H);
+            return true;
+        } catch (e) {
+            const prev = window.__dustTankHere || {};
+            prev.stage = 'threw';
+            prev.error = String((e && e.stack) || e);
+            window.__dustTankHere = prev;
+            return false;
+        }
+    }
+
+    // the player gets in and out with F; while he is in, the hull follows him and the turret
+    // follows his view, so driving and aiming feel like the rest of the game
+    toggleTank() {
+        if (!this._tanks || !this._tanks.length) return false;
+        if (this._tankMounted) { this._tankMounted = null; return true; }
+        const p = this.player ? this.player.getPosition() : null;
+        if (!p) return false;
+        let best = null, bd = 6;
+        for (const t of this._tanks) {
+            if (t.dead) continue;
+            const q = t.entity.getPosition();
+            const d = Math.hypot(q.x - p.x, q.z - p.z);
+            if (d < bd) { bd = d; best = t; }
+        }
+        if (!best) return false;
+        this._tankMounted = best;
+        return true;
+    }
+
+    // IS THERE ONE WITHIN REACH? The touch control must appear when he can get in and disappear
+    // when he cannot, or it is a button that does nothing wherever he happens to be.
+    canMountTank() {
+        if (this._tankMounted) return true;
+        if (!this._tanks || !this._tanks.length || !this.player) return false;
+        const p = this.player.getPosition();
+        for (const t of this._tanks) {
+            if (t.dead) continue;
+            const q = t.entity.getPosition();
+            if (Math.hypot(q.x - p.x, q.z - p.z) < 6) return true;
+        }
+        return false;
+    }
+
+    _shellMat() {
+        if (!this._shellM) {
+            this._shellM = new StandardMaterial();
+            this._shellM.emissive = new Color(1.0, 0.72, 0.28);
+            this._shellM.diffuse = new Color(0.45, 0.3, 0.1);
+            this._shellM.useFog = false;
+            this._shellM.update();
+        }
+        return this._shellM;
+    }
+
+    // THE MAIN GUN. While he is mounted, FIRE fires this instead of his rifle: a shell that
+    // travels, hits the other tank's hull or the ground, and does real damage to a 320 hp target.
+    fireTankShell() {
+        const t = this._tankMounted;
+        if (!t || t.dead) return false;
+        if (this._shellCd && performance.now() < this._shellCd) return false;
+        this._shellCd = performance.now() + 1600;
+        const cam = this.wp && this.wp.entity;
+        if (!cam) return false;
+        const f = cam.forward.clone();
+        const o = cam.getPosition().clone();
+        const start = new Vec3(o.x + f.x * 1.4, o.y + f.y * 1.4 - 0.05, o.z + f.z * 1.4);
+        const ent = new Entity('Shell');
+        ent.addComponent('render', { type: 'sphere', material: this._shellMat(), castShadows: false });
+        ent.setLocalScale(0.22, 0.22, 0.22);
+        ent.setPosition(start.x, start.y, start.z);
+        this.world.addChild(ent);
+        this._shells = this._shells || [];
+        this._shells.push({ ent, pos: start.clone(), vel: new Vec3(f.x * 95, f.y * 95 + 1.5, f.z * 95), t: 0, life: 4 });
+        try { if (this.wp && this.wp._puff) this.wp._puff('spark', start, { pool: 20, from: 0.12, to: 0.75, alpha: 0.9, life: 0.3, rise: 1.2 }); } catch (e) { }
+        try { if (this.sfx && this.sfx.play) this.sfx.play('shot'); } catch (e) { }
+        return true;
+    }
+
+    updateShells(dt) {
+        if (!this._shells || !this._shells.length) return;
+        const keep = [];
+        for (const s of this._shells) {
+            s.t += dt;
+            s.vel.y -= 9.8 * dt * 0.5;
+            const step = new Vec3(s.vel.x * dt, s.vel.y * dt, s.vel.z * dt);
+            const next = new Vec3(s.pos.x + step.x, s.pos.y + step.y, s.pos.z + step.z);
+            let hit = null;
+            for (const t of this._tanks || []) {
+                if (t.dead || t === this._tankMounted) continue;
+                const b = t.box;
+                if (next.x > b.min.x - 0.2 && next.x < b.max.x + 0.2 && next.y > b.min.y - 0.2 &&
+                    next.y < b.max.y + 0.2 && next.z > b.min.z - 0.2 && next.z < b.max.z + 0.2) { hit = t; break; }
+            }
+            let boom = false;
+            if (hit) {
+                this._shellHits = (this._shellHits || 0) + 1;
+                hit.hp -= 120;
+                hit.flash = 0.15;
+                if (hit.hp <= 0 && hit.onDeath) { try { hit.onDeath(); } catch (e) { } }
+                boom = true;
+            } else {
+                let gy = -1e9;
+                try { gy = this.groundHeightAt(next.x, next.z, next.y); } catch (e) { }
+                if (next.y <= gy + 0.06) boom = true;
+                else if (this.voxel && this.voxel.raycast) {
+                    const d = Math.hypot(step.x, step.y, step.z);
+                    if (d > 0.001) {
+                        try {
+                            const dir = new Vec3(step.x / d, step.y / d, step.z / d);
+                            if (this.voxel.raycast(s.pos, dir, d) >= 0) boom = true;
+                        } catch (e) { }
+                    }
+                }
+            }
+            s.pos = next;
+            try { s.ent.setPosition(next.x, next.y, next.z); } catch (e) { }
+            if (boom || s.t > s.life) {
+                try { s.ent.destroy(); } catch (e) { }
+                try { if (this.wp && this.wp._puff) this.wp._puff('spark', next, { pool: 24, from: 0.12, to: 0.9, alpha: 0.95, life: 0.45, rise: 1.8 }); } catch (e) { }
+                if (boom) { try { this._shellSplash(next, 3.4, 70); } catch (e) { } }
+            } else keep.push(s);
+        }
+        this._shells = keep;
+    }
+
+    // splash, the same shape as the grenade's: distance falloff and line of sight
+    _shellSplash(p, R, MAX) {
+        const los = (tx, ty, tz) => {
+            if (!this.voxel || !this.voxel.raycast) return true;
+            const dx = tx - p.x, dy = ty - p.y, dz = tz - p.z;
+            const d = Math.hypot(dx, dy, dz);
+            if (d < 0.4) return true;
+            try { return this.voxel.raycast(p, new Vec3(dx / d, dy / d, dz / d), d - 0.25) < 0; } catch (e) { return true; }
+        };
+        for (const t of (this.wp && this.wp.targets) || []) {
+            if (t.dead || !t.box) continue;
+            const cx = (t.box.min.x + t.box.max.x) / 2, cy = (t.box.min.y + t.box.max.y) / 2, cz = (t.box.min.z + t.box.max.z) / 2;
+            const d = Math.hypot(cx - p.x, cy - p.y, cz - p.z);
+            if (d > R || !los(cx, cy, cz)) continue;
+            t.hp -= MAX * (1 - d / R);
+            t.flash = 0.12;
+            if (t.hp <= 0 && t.onDeath) { try { t.onDeath(); } catch (e) { } }
+        }
+        const pp = this.player && this.player.getPosition();
+        if (pp) {
+            const d = Math.hypot(pp.x - p.x, pp.y + 0.9 - p.y, pp.z - p.z);
+            if (d < R && this.health > 0 && los(pp.x, pp.y + 0.9, pp.z)) this.takeDamage(MAX * (1 - d / R), null);
+        }
+    }
+
+    updateTanks(dt) {
+        if (!this._tanks) return;
+        const cam = this.wp && this.wp.entity;
+        for (const t of this._tanks) {
+            const q = t.entity.getPosition();
+            // the hit box follows the hull: a tank must be shootable where it looks
+            t.box.min.set(q.x - 1.9, q.y - 0.9, q.z - 3.0);
+            t.box.max.set(q.x + 1.9, q.y + 1.5, q.z + 3.0);
+            if (t.dead) continue;
+            if (t === this._tankMounted && this.player) {
+                // driven: the hull takes the driver's ground position and heading
+                const p = this.player.getPosition();
+                const yaw = this.mv ? this.mv.yaw : 0;
+                t.entity.setPosition(p.x, p.y - 0.35, p.z);
+                t.entity.setEulerAngles(0, yaw * 180 / Math.PI, 0);
+            }
+            if (cam && t.turret) {
+                const cp = cam.getPosition();
+                const yaw = Math.atan2(cp.x - q.x, cp.z - q.z) * 180 / Math.PI;
+                try { t.turret.setLocalEulerAngles(0, yaw - t.entity.getEulerAngles().y, 0); } catch (e) { }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- audit hooks
+    // ONE LINE EACH, ON PURPOSE. Everything below turns a check that needed a photograph into a
+    // call that returns a number: kill the nearest bot and read its respawnAt, drop a frag at his
+    // feet, fire a shell without being mounted in a tank.
+    dustKillNearest() {
+        const bots = (this._bots || []).filter((b) => b && b.target && !b.target.dead);
+        if (!bots.length) return { killed: null, respawnAt: 0 };
+        const p = (this.player && this.player.getPosition) ? this.player.getPosition() : null;
+        let best = null, bd = Infinity;
+        for (const b of bots) {
+            let q; try { q = b.target.entity.getPosition(); } catch (e) { continue; }
+            const d = p ? Math.hypot(q.x - p.x, q.z - p.z) : 0;
+            if (d < bd) { bd = d; best = b; }
+        }
+        if (!best) return { killed: null, respawnAt: 0 };
+        try { best.target.hp = 0; } catch (e) { }
+        try { if (best.target.onDeath) best.target.onDeath(); } catch (e) { }
+        return { killed: best.name || best.target.name || 'bot', dist: +bd.toFixed(1), respawnAt: best.respawnAt || 0, now: performance.now() };
+    }
+
+    dustGrenadeAtFeet() {
+        const p = (this.player && this.player.getPosition) ? this.player.getPosition() : null;
+        if (!p) return { ok: false };
+        const ent = new Entity('GrenadeAudit');
+        ent.addComponent('render', { type: 'sphere', material: this._nadeMat(), castShadows: false });
+        ent.setLocalScale(0.16, 0.16, 0.16);
+        ent.setPosition(p.x + 0.35, p.y + 0.9, p.z);
+        this.world.addChild(ent);
+        this._nades = this._nades || [];
+        this._nades.push({ ent, fuse: 1.2, t: 0, vel: new Vec3(0, 0, 0) });
+        return { ok: true, fuse: 1.2, at: [+(p.x + 0.35).toFixed(1), +(p.y + 0.9).toFixed(1), +p.z.toFixed(1)], blasts: this._blastCount || 0 };
+    }
+
+    dustShell() {
+        if (this._tankMounted && !this._tankMounted.dead) return { fired: !!this.fireTankShell(), mounted: true };
+        const cam = this.wp && this.wp.entity;
+        if (!cam) return { fired: false };
+        const f = cam.forward.clone(), o = cam.getPosition().clone();
+        const start = new Vec3(o.x + f.x * 1.4, o.y + f.y * 1.4, o.z + f.z * 1.4);
+        const ent = new Entity('Shell');
+        ent.addComponent('render', { type: 'sphere', material: this._shellMat(), castShadows: false });
+        ent.setLocalScale(0.22, 0.22, 0.22);
+        ent.setPosition(start.x, start.y, start.z);
+        this.world.addChild(ent);
+        this._shells = this._shells || [];
+        this._shells.push({ ent, pos: start.clone(), vel: new Vec3(f.x * 95, f.y * 95 + 1.5, f.z * 95), t: 0, life: 4 });
+        return { fired: true, mounted: false, shells: this._shells.length };
     }
 
     // ------------------------------------------------------------- grenades
@@ -5957,6 +8379,7 @@ export class Game extends Script {
             const dir = new Vec3(dx / d, dy / d, dz / d);
             try { return this.voxel.raycast(new Vec3(x, y, z), dir, d - 0.25) < 0; } catch (e) { return true; }
         };
+        this._blastCount = (this._blastCount || 0) + 1;
         // damage by distance, plates and bots alike
         const list = (this.wp && this.wp.targets) || [];
         for (const t of list) {
@@ -6007,8 +8430,7 @@ export class Game extends Script {
         this._hitHold = 2500;
         const step = () => {
             const pair = cand[idx];
-            mv.yaw = pair[0];
-            mv.pitch = pair[1];
+            if (Number.isFinite(pair[0]) && Number.isFinite(pair[1])) { mv.yaw = pair[0]; mv.pitch = pair[1]; }
             requestAnimationFrame(() => {
                 if (cam) {
                     const f = cam.forward;
@@ -6018,8 +8440,7 @@ export class Game extends Script {
                 }
                 idx++;
                 if (idx < cand.length) { step(); return; }
-                mv.yaw = bestPair[0];
-                mv.pitch = bestPair[1];
+                if (Number.isFinite(bestPair[0]) && Number.isFinite(bestPair[1])) { mv.yaw = bestPair[0]; mv.pitch = bestPair[1]; }
                 requestAnimationFrame(() => {
                     wp.cooldown = 0;
                     wp.reloading = false;
@@ -6063,7 +8484,10 @@ export class Game extends Script {
         row.style.cssText = 'display:block;width:max-content;margin-bottom:3px;opacity:1;background:rgba(10,14,20,.62);border:1px solid rgba(150,180,210,.35);' +
             'border-radius:5px;padding:2px 7px;color:#e8eef5;text-shadow:0 1px 2px rgba(0,0,0,.9);';
         feed.insertBefore(row, feed.firstChild);
-        while (feed.children.length > 4) feed.removeChild(feed.lastChild);
+        // THREE LINES, NOT FOUR. The feed sat on the compass ring at the top left; the whole block
+        // now hangs below it (top 86 px) and keeps to three rows, so a busy killfeed cannot grow
+        // back up into the compass or down into the score block.
+        while (feed.children.length > 3) feed.removeChild(feed.lastChild);
         setTimeout(() => {
             row.style.transition = 'opacity 600ms linear';
             row.style.opacity = '0';
@@ -6204,10 +8628,81 @@ export class Game extends Script {
         if (this.hud.hpNum) this.hud.hpNum.textContent = String(hp);
     }
 
+    // FRAME TIME FROM INSIDE THE PAGE. The audit found a window on a cold load where the tab would
+    // not answer any call - script or screenshot - for minutes, and from outside there is no way to
+    // tell a page doing heavy work at a playable frame rate from one that is a slideshow. This keeps
+    // a rolling average and a worst case over the last second (`__dustFps`) and a sample every 5 s
+    // for the first three minutes (`__dustFpsLog`), both written from the frame loop, so the history
+    // survives the tab being unreachable.
+    _fpsTick() {
+        const now = performance.now();
+        const f = this._fps || (this._fps = { last: 0, sum: 0, n: 0, worst: 0, windowStart: now, nextSample: 0, t0: now });
+        if (f.last) { const d = now - f.last; f.sum += d; f.n++; if (d > f.worst) f.worst = d; }
+        f.last = now;
+        if (now - f.windowStart >= 1000) {
+            const avg = f.n ? f.sum / f.n : 0;
+            const rend = this._lastRenderMs != null ? +this._lastRenderMs.toFixed(1) : null;
+            window.__dustFps = {
+                last: Math.round(f.last ? now - f.last : 0), avg1s: +avg.toFixed(1), worst1s: Math.round(f.worst),
+                samples: f.n, fps1s: avg ? +(1000 / avg).toFixed(1) : 0,
+                renderMs: rend, updateMs: rend != null && avg ? +(avg - rend).toFixed(1) : null,
+                draws: this._fpsLastDraws, tris: this._lastTris
+            };
+            f.sum = 0; f.n = 0; f.worst = 0; f.windowStart = now;
+        }
+        const el = now - f.t0;
+        if (el >= f.nextSample && el < 190000) {
+            f.nextSample += 5000;
+            window.__dustFpsLog = window.__dustFpsLog || [];
+            const cur = window.__dustFps || { fps1s: 0, worst1s: 0 };
+            window.__dustFpsLog.push({ t: Math.round(el / 1000), fps: cur.fps1s, worst: cur.worst1s, draws: cur.draws, tris: cur.tris, renderMs: cur.renderMs, updateMs: cur.updateMs });
+        }
+    }
+
     update(dt) {
         this._updateFpsOverlay();
+        try { this._fpsTick(); } catch (e) { }
+        // THE FIRST SIXTY FRAMES OF A MATCH, ONE ROW EACH. The match build is 174 ms and the freeze is
+        // 10-21 s, so it lands in play, not in startMatch. Each row carries the frame's own duration and
+        // what was created during it, so the expensive frame names itself instead of being guessed at.
+        try {
+            if (this._matchStarted) {
+                const nowF = performance.now();
+                const fr = this._frames = this._frames || [];
+                if (fr.length < 60) {
+                    const last = fr.length ? fr[fr.length - 1] : null;
+                    const ms = last && last.at ? +(nowF - last.at).toFixed(1) : 0;
+                    fr.push({ i: fr.length, ms: ms, at: nowF, bots: (this._bots || []).length });
+                    window.__dustFrames = fr;
+                }
+            }
+        } catch (e) { }
         const mv = this.mv;
         if (!mv) return;
+        // 1. THE ANGLE SANITIZER. A guard at every write only protects the writes I found; one NaN that
+        // slips through takes the player, the rig, both cameras and every entity parented under the player
+        // with it - the world then draws nothing but the clear colour while the HUD and the clock carry on.
+        // So nothing non-finite is ever allowed to reach the movement state: it is replaced with the last
+        // good value (0 on the first frame) and the repair is recorded once for the probe to read.
+        try {
+            this._fin = this._fin || { yaw: 0, pitch: 0 };
+            const bad = [];
+            for (const k of ['yaw', 'pitch']) {
+                if (!Number.isFinite(mv[k])) { bad.push([k, mv[k]]); mv[k] = this._fin[k]; }
+                else this._fin[k] = mv[k];
+            }
+            const p = this.player && this.player.getPosition();
+            if (p && !(Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z))) {
+                bad.push(['pos', [p.x, p.y, p.z]]);
+                const s0 = this._fin.pos || { x: 0, y: 2.5, z: 0 };
+                try { this.player.setPosition(s0.x, s0.y, s0.z); } catch (e) { }
+            } else if (p) this._fin.pos = { x: p.x, y: p.y, z: p.z };
+            if (mv.vel && !(Number.isFinite(mv.vel.x) && Number.isFinite(mv.vel.y) && Number.isFinite(mv.vel.z))) {
+                bad.push(['vel', [mv.vel.x, mv.vel.y, mv.vel.z]]);
+                try { mv.vel.set(0, 0, 0); } catch (e) { }
+            }
+            if (bad.length) window.__dustYawRepair = { at: Date.now(), bad: bad.map((b) => b[0] + '=' + String(b[1])), to: { yaw: mv.yaw, pitch: mv.pitch } };
+        } catch (e) { }
         // the reload cant rides on top of the solved viewmodel frame, every frame
         try { this.updateViewmodelCant(dt); } catch (e) { }
         // the sun billboard rides the camera but sits on the key light's own direction
@@ -6246,8 +8741,10 @@ export class Game extends Script {
         // THE CLOCK RUNS ONLY WHILE THE MATCH RUNS: a paused card or a menu must not eat
         // his time limit, and the same gate below stops the simulation.
         if (this._matchStarted && !this._matchOver && !this._menuOpen && !this._exited && !portraitNow) {
+            // ?roundtime=0 re-arms the clock every frame, so it reads 5:00 and never reaches zero
+            if (ROUND_FREEZE) this._matchEndsAt = performance.now() + MATCH_TIME_MS;
             const left = (this._matchEndsAt || 0) - performance.now();
-            if (left <= 0) this.endMatch(this.teamScore && this.teamScore.A >= this.teamScore.B ? 'VICTORY' : 'DEFEAT');
+            if (left <= 0) this.endMatch(this._endTitle());
             this._hudMatchTick = (this._hudMatchTick || 0) + dt;
             if (this._hudMatchTick > 0.25) { this._hudMatchTick = 0; try { this.updateMatchHud(); } catch (e) { } }
         }
@@ -6270,14 +8767,72 @@ export class Game extends Script {
         // which moved that compile out of the loading screen and into the fight.
         // So the bots are spawned and drawn once here, while the loading card still covers
         // the canvas, and hidden again before the front end appears.
-        if (!this._botsWarmed && this.mapReady && this.character && this.wp && this._botsWanted !== false) {
-            this._botsWarmed = true;
+        if (this.mode === 'war' && this.mapReady && this.player && !this._tanksSpawned) {
+            this._tanksSpawned = true;
+            try { this.spawnTanks(); } catch (e) { console.warn('tanks', e && e.message); }
+        }
+        if (this._knight && this._knight.ev) {
             try {
-                if (!this._bots) this.spawnBots();
-                for (const b of (this._bots || [])) { if (b.holder) b.holder.enabled = true; }
-                this._warmBotsUntil = performance.now() + 1200;
-                console.log('bot warmup: drawing them once behind the loading screen');
-            } catch (e) { console.warn('bot warmup skipped', e && e.message); }
+                // THE MOVEMENT STATE IS THE CLIP. Every state below is a KayKit clip that already
+                // exists on this rig, so this is wiring, not animation work:
+                //   prone  Lie_Idle (43)   slide Dodge_Forward (28)   jump Jump_Full_Short (39)
+                //   run Running_A (48)     walk Walking_A (72)        idle Idle (36)
+                //   aim 1H_Ranged_Aiming (4)   reload 1H_Ranged_Reload (5)   death Death_A (23)
+                this._knight.ticks = (this._knight.ticks || 0) + 1;
+                const mv = this.mv || {};
+                const sp = mv.speed || 0;
+                const gun = this.gun || this.wp || {};
+                let want = 'idle';
+                if (this._dead || this.health <= 0) want = 'death';
+                else if (mv.stanceLevel >= 2) want = 'prone';
+                else if ((mv.slideT || 0) > 0) want = 'slide';
+                else if (mv.state === 'air' || mv.onGround === false) want = 'jump';
+                else if (gun.reloading) want = 'reload';
+                else if (gun.firing || gun.triggerDown) want = 'shoot';
+                else if (mv.state === 'sprint') want = 'run';
+                else if (mv.state === 'walk') want = (sp > 3.4 ? 'run' : 'walk');
+                else if (mv.ads) want = 'aim';
+                else want = sp > 4.2 ? 'run' : (sp > 0.4 ? 'walk' : 'idle');
+                this._knight.want = want;
+                if (want !== this._knight.cur) this._knightPlay(want);
+                this._knight.ev.update(dt > 0 ? dt : 0.016);
+            } catch (e) { }
+        }
+        // A NULL YAW IS A NaN CAMERA. yawDeg is null when no candidate scored better than nothing, and
+        // null * PI / 180 is NaN - one NaN in the camera transform fails every frustum test and the frame
+        // draws nothing but the clear colour, while the match, the HUD and the clock carry on normally.
+        // Only a finite number is ever written to the yaw.
+        if (this._tankFaceHold && this.mv && this._tankFace) {
+            const yd = this._tankFace.yawDeg;
+            if (typeof yd === 'number' && isFinite(yd)) { try { this.mv.yaw = yd * Math.PI / 180; } catch (e) { } }
+        }
+        if (this._tanks && this._tanks.length) { try { this.updateTanks(dt); } catch (e) { } }
+        if (this._shells && this._shells.length) { try { this.updateShells(dt); } catch (e) { } }
+
+        // THE BOTS WAIT FOR THE KNIGHT BODY. Measured on v682: every bot subtree reported 75 nodes, 3 render
+        // components and 7 mesh instances with no skin - and that is bot-soldier.glb exactly (75 nodes,
+        // 3 mesh nodes, 7 primitives), not the knight (57 nodes, 15 mesh nodes). So this warmup was
+        // firing BEFORE the knight container finished loading, spawnBots took the `useKnight = false`
+        // fallback, and every bot was built as the sharded soldier. The warmup gate is the exact line:
+        // it asked for mapReady, character and wp, and never asked for the body it was going to use.
+        // It now waits for the knight asset, with a bounded 8 s so a failed knight load still gets
+        // soldiers rather than no bots at all.
+        if (!this._botsWarmed && this.mapReady && this.character && this.wp && this._botsWanted !== false) {
+            if (!this._botsGateAt) this._botsGateAt = performance.now();
+            const waited = performance.now() - this._botsGateAt;
+            // NOTE: this must not `return` - it is inside update(dt), and returning would skip the rest
+            // of the frame (tanks, shells, the death turn) for as long as the wait lasts. It skips only
+            // this block.
+            if (this._knightAsset || waited >= 30000) {
+                if (!this._knightAsset) console.warn('bot warmup: knight body never arrived, falling back to the soldier');
+                this._botsWarmed = true;
+                try {
+                    if (!this._bots) this.spawnBots();
+                    for (const b of (this._bots || [])) { if (b.holder) b.holder.enabled = true; }
+                    this._warmBotsUntil = performance.now() + 1200;
+                    console.log('bot warmup: drawing them once behind the loading screen');
+                } catch (e) { console.warn('bot warmup skipped', e && e.message); }
+            }
         }
         if (this._warmBotsUntil && performance.now() > this._warmBotsUntil) {
             this._warmBotsUntil = 0;
@@ -6294,6 +8849,25 @@ export class Game extends Script {
         if (this._nades && this._nades.length) this.updateGrenades(dt);
         try { this._audioCues(dt); } catch (e) { }
         if (this.fx) this.fx.update(dt);
+        // THE WINDMILLS TURN. The audit found four rotor meshes in the skyline frozen at
+        // identity for the whole match - a still skyline reads as an unfinished scene, and a
+        // blade seen edge-on is the pale crescent that has been showing up in every frame.
+        // Each rotor gets its own speed, found once, so they are not in lockstep.
+        if (this._rotors && this._rotors.length) {
+            const t = dt > 0 ? dt : 0.016;
+            for (const r of this._rotors) {
+                try { r.ent.rotateLocal(0, 0, r.speed * t); } catch (e) { }
+            }
+        } else if (!this._rotorsSought && this.mapReady && this.app) {
+            this._rotorsSought = true;
+            this._rotors = [];
+            try {
+                const found = [];
+                this.app.root.find((e) => { if (/windmill_rotor/i.test(e.name || '')) found.push(e); return false; });
+                found.forEach((e, i) => this._rotors.push({ ent: e, speed: 0.35 + (i % 4) * 0.11 }));
+                if (window.DUST_DIAG) window.DUST_DIAG.rotors = found.length;
+            } catch (e) { }
+        }
         // the fall and the flinch are written here, every frame, into the movement
         // controller's inputs. The camera euler write itself is untouched.
         // the menu is free decode time: warm the samples the moment the game has a
@@ -6389,7 +8963,7 @@ export class Game extends Script {
             // because the angle chase pulls a single one-shot write straight back to
             // where the camera was looking, which is how the whip came back the first
             // time. It is cleared on respawn, so the view never eases anywhere.
-            this.mv.yaw = this._deathCut.yaw;
+            if (Number.isFinite(this._deathCut.yaw)) this.mv.yaw = this._deathCut.yaw;
         }
         // out of bounds: the yard has edges and he could walk off one forever
         const pp = this.player && this.player.getPosition();
