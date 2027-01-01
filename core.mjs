@@ -4742,9 +4742,14 @@ export class Game extends Script {
                         this.app.root.syncHierarchy();
                         const sc = hand.getWorldTransform().getScale();
                         r.setLocalScale(1 / (sc.x || 1), 1 / (sc.y || 1), 1 / (sc.z || 1));
-                        // the mixamo hand's axes are not the Kevin prop bone's, so the carry rotation
-                        // is its own constant rather than the player's
-                        r.setLocalEulerAngles(0, 0, 0);
+                        // THE CARRY ROTATION, MEASURED RATHER THAN GUESSED. Zero put the rifle across
+                        // his chest pointing down and to his left - the prop bone's axes are not the
+                        // Kevin hand's. These three numbers were solved on the live v708 match by
+                        // sweeping the euler and reading the barrel's world direction against the
+                        // bot's own forward: at (165, -15, -15) the barrel reads (0.07, 0.01, -1) in
+                        // his frame, i.e. straight ahead and level, which is what a soldier carrying a
+                        // rifle at the ready looks like from the front.
+                        r.setLocalEulerAngles(165, -15, -15);
                         const wl2 = this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD);
                         if (wl2) r.forEach((e) => {
                             const rr = e.render;
