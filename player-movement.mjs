@@ -204,6 +204,11 @@ export class PlayerMovement extends Script {
     setCamera(entity) { this.camera = entity; }
 
     setGroundY(y) { this.groundY = y; }
+    // THE FLOOR IS NOT ALWAYS ONE HEIGHT. A blockout arena has no voxel grid, so without this the
+    // player walked on a flat plane at groundY and floated over anything lower - the Pit's
+    // terraces and floor. The owner of the world supplies the surface; the constant is only the
+    // fallback when it does not answer.
+    setGroundFn(fn) { this.groundFn = fn || null; }
 
     setVoxelWorld(vw) { this.voxel = vw; }
 
@@ -450,7 +455,13 @@ export class PlayerMovement extends Script {
         }
 
         const next = new Vec3(pos.x + this.vel.x * dt, pos.y + this.vel.y * dt, pos.z + this.vel.z * dt);
-        const gy = this.groundY;
+        let gy = this.groundY;
+        if (this.groundFn) {
+            try {
+                const f = this.groundFn(next.x, next.z, next.y);
+                if (typeof f === 'number' && isFinite(f)) gy = f;
+            } catch (e) { }
+        }
         if (next.y <= gy) { next.y = gy; this.vel.y = 0; if (!this.onGround) this.state = 'ground'; this.onGround = true; }
         else if (next.y > gy + 0.02) this.onGround = false;
 
