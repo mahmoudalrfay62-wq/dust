@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v745';
+import { Sfx } from './sfx.mjs?v746';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -256,6 +256,16 @@ export class Weapon extends Script {
             const t = e.target;
             if (t && t.closest && t.closest('#boot, #dust-maps, #dust-settings, #pause, #menu, button, .panel, .card')) return;
             if (t && t.tagName && t.tagName !== 'CANVAS' && t.tagName !== 'BODY') return;
+            // THE TARGET IS NOT EVIDENCE. When the canvas holds the pointer, every event of that
+            // pointer is retargeted to the canvas - so a press on MENU arrives here looking exactly
+            // like a press on the game surface. That is why v728's target check did not hold and
+            // ammo went 15 -> 14 -> 13 -> 12 while he tried to open the menu. The COORDINATES
+            // cannot be retargeted: ask the document what is actually under the finger.
+            try {
+                const el = document.elementFromPoint(e.clientX, e.clientY);
+                if (el && el.closest && el.closest('#menu-toggle, #boot, #dust-maps, #dust-settings, #pause, #menu, button, .panel, .card')) return;
+                if (window.__dustUiPress && performance.now() - window.__dustUiPress < 350) return;
+            } catch (err) { }
             this.firing = true;
             this.tryFire();
         };
