@@ -1,6 +1,6 @@
 import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, BoundingBox, ShaderMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL, DefaultAnimBinder, AnimEvaluator, AnimClip, LAYERID_WORLD } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs?v695';
-import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v699';
+import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v701';
 import { isTouchDevice, initTouchControls } from 'dust-touch';
 import { VoxelWorld } from './voxel.mjs?v695';
 import { Weapon } from './gun.mjs?v695';
@@ -4431,7 +4431,14 @@ export class Game extends Script {
                 // rifles in the sky and no soldier. 1.8 m / 32.4 = 0.0556.
                 const bs = 1.8 / 32.4;
                 body.setLocalScale(bs, bs, bs);
-                body.setLocalEulerAngles(0, 180, 0);      // same 180 the player's body needed
+                // THE BODY ARRIVES UPSIDE DOWN, AND THIS IS THE 180 THAT FIXES IT. Measured on the
+                // served 699 with the frame actually rendered between each step (A.render(), because a
+                // bone's world matrix is stale until something draws): the vanguard spawns with the toe
+                // bone at 6.63 and the head bone at 3.07, feet above head, and with this X rotation the
+                // same pair reads head 2.07, toe -1.50 - upright - then fits to 1.77 m. Rotating the
+                // holder or the vanguard_Mesh node instead moves nothing, which is what made three
+                // earlier attempts look like the rotation was being ignored.
+                body.setLocalEulerAngles(180, 180, 0);
                 // THE STRETCHED BODY IS THE MESH NODES' OWN TRANSFORMS, AND THEY MUST BE IGNORED.
                 // glTF says a skinned mesh node's transform does not apply - the vertices follow the
                 // bones - but PlayCanvas multiplies the skinned result by the node's world matrix
@@ -4584,18 +4591,30 @@ export class Game extends Script {
                         // this skeleton's bones are not under the instantiated body node, so scaling
                         // body (or the vanguard_Mesh node inside it) moved the bone span by exactly
                         // nothing - four passes in a row measured 3.549 m - while scaling the holder
-                        // by 0.5 took the same span straight to 1.78. Every earlier fit scaled the
-                        // body and was therefore a no-op that still logged a fit.
-                        for (let pass = 0; pass < 3; pass++) {
-                            this.app.root.syncHierarchy();
-                            const span = Math.abs(hb.getWorldTransform().getTranslation().y - tb.getWorldTransform().getTranslation().y);
-                            if (!(span > 0.05)) break;
-                            if (Math.abs(span - 1.78) < 0.02) break;
-                            const k = 1.78 / span;
-                            const cur = holder.getLocalScale();
-                            holder.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
-                            holder._botFit = { measured: +span.toFixed(3), fit: +k.toFixed(4), pass: pass + 1, from: 'bones' };
-                        }
+                        // did move it. Every earlier fit scaled the body and was a no-op.
+                        // AND A BONE'S WORLD MATRIX IS ONLY REFRESHED WHEN THE FRAME RENDERS. A
+                        // measurement taken in the same tick as a scale change is stale: on the served
+                        // 699 one pass read 1.03 m and set 1.727, and the body then measured 3.57 m,
+                        // because a proportional step on a stale number overshoots. So fit once now and
+                        // correct again over the next frames, where the matrices are live.
+                        const fitOnce = (pass) => {
+                            try {
+                                this.app.root.syncHierarchy();
+                                const span = Math.abs(hb.getWorldTransform().getTranslation().y - tb.getWorldTransform().getTranslation().y);
+                                if (!(span > 0.05)) return;
+                                if (Math.abs(span - 1.78) < 0.04) return;
+                                const k = 1.78 / span;
+                                const cur = holder.getLocalScale();
+                                holder.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
+                                holder._botFit = { measured: +span.toFixed(3), fit: +k.toFixed(4), pass: pass, from: 'bones' };
+                            } catch (e) { }
+                        };
+                        fitOnce(1);
+                        const again = (n) => requestAnimationFrame(() => requestAnimationFrame(() => {
+                            fitOnce(2 + n);
+                            if (n < 2) again(n + 1);
+                        }));
+                        again(0);
                     }
                 } catch (e) { console.warn('soldier fit skipped', e && e.message); }
                 // THE BODY ARRIVES INVISIBLE. Read off the live v697 match: every bot's mesh
