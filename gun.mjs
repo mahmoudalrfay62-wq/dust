@@ -1,5 +1,5 @@
 import { Script, Vec3, Color, Entity, StandardMaterial, Texture, BLEND_ADDITIVE, BLEND_NORMAL, CULLFACE_NONE, PIXELFORMAT_RGBA8, ADDRESS_CLAMP_TO_EDGE } from 'playcanvas';
-import { Sfx } from './sfx.mjs?v727';
+import { Sfx } from './sfx.mjs?v728';
 
 // THE SWAPPABLE LINE. One entry per weapon slot: 0 the M4, 1 the AX-50, 2 the G19.
 // The clips are the dry close-mic cuts from the CC0 pack; the range takes are in the
@@ -249,6 +249,13 @@ export class Weapon extends Script {
         this._onDown = (e) => {
             if (e.button !== 0) return;
             if (!document.pointerLockElement) return;
+            // A CLICK ON A MENU BUTTON IS NOT A SHOT. The pointer stays locked while the pause
+            // overlay is up, so this handler saw the MENU button's own mousedown and fired: ammo
+            // went 30 to 28 to 27 while he was trying to open the menu. Only a click on the game
+            // surface counts as firing; anything with a button or a panel above it does not.
+            const t = e.target;
+            if (t && t.closest && t.closest('#boot, #dust-maps, #dust-settings, #pause, #menu, button, .panel, .card')) return;
+            if (t && t.tagName && t.tagName !== 'CANVAS' && t.tagName !== 'BODY') return;
             this.firing = true;
             this.tryFire();
         };
