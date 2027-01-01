@@ -392,17 +392,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v711"
+    "dust-touch": "./touch.mjs?v712"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v711';
-import { initOnline } from './online.mjs?v711';
+import { initSettings } from './settings.mjs?v712';
+import { initOnline } from './online.mjs?v712';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v711';
-import { PlayerMovement } from './player-movement.mjs?v711';
-import { Weapon } from './gun.mjs?v711';
+import { Game } from './core.mjs?v712';
+import { PlayerMovement } from './player-movement.mjs?v712';
+import { Weapon } from './gun.mjs?v712';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -455,7 +455,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 711;
+const BUILD = 712;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1116,7 +1116,11 @@ if (mOnline) {
       try { el.click(); } catch (err) { }
     }, { passive: false });
   };
-  ['m-play', 'm-online', 'm-loadout', 'm-settings', 'm-controls'].forEach(forward);
+  // m-map IS IN THIS LIST NOW. These are the rows whose touchend is forwarded to a click, and they
+  // are the rows that answer a thumb. MAP was not among them, so on a phone it did nothing - and a
+  // dispatched pointerdown on the row did nothing either, because the menu's own input path stops
+  // the event before a button handler sees it. The forwarder is the mechanism that already works.
+  ['m-play', 'm-online', 'm-loadout', 'm-settings', 'm-controls', 'm-map'].forEach(forward);
   // THE MODE BUTTONS TOO. He named DEATHMATCH and PRACTICE among the controls that do nothing
   // on his phone, and they were bound to click only like the rest - the same dead-on-touch
   // class. Every `#boot .mode` gets the same forwarding, so a new mode is covered by existing.
