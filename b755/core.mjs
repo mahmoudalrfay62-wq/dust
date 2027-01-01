@@ -4048,34 +4048,13 @@ export class Game extends Script {
                     // are frozen from here unless he says otherwise. Measurements that
                     // argue with his eye lose; that is written down so the next run does
                     // not re-litigate it.
-                    // THE LEGACY RIFLE IS DELETED, NOT KEPT. KEEP used to include /weapon/, which
-                    // kept the prefab's own victor rifle - and that rifle, not any Wpn model, is
-                    // what has been on screen all night: with wp.vm, viewmodelEntity, vmGroup,
-                    // ViewModelCamera, HeldWeapon and the whole body disabled in one live frame it
-                    // was still drawn, because its meshes are registered in a render layer and a
-                    // registered mesh instance draws whatever its entity says. This rig exists to
-                    // give first person HANDS. The gun comes from the weapon GLB. So the weapon
-                    // meshes are taken out of their layers and their render components are
-                    // destroyed here, at load, once - not disabled per swap.
-                    const KEEP = /viewmodel_arms|arm_skintone|crowfoot_glove/i;
+                    const KEEP = /weapon|viewmodel_arms|arm_skintone|crowfoot_glove/i;
                     const DROP = /kneepad/i;
                     const strip = (e) => {
                         if (e.render) {
                             const names = e.render.meshInstances.map((mi) => (mi.material && mi.material.name) || '');
                             const keep = names.some((n) => KEEP.test(n)) && !names.some((n) => DROP.test(n));
-                            if (!keep) {
-                                // HIDE THE INSTANCE ITSELF FIRST. Removing the component and the
-                                // layer registration both depend on bookkeeping that this build has
-                                // already lied about (a mesh instance reported its layer as World
-                                // while that layer reported zero instances and the map drew). A mesh
-                                // instance's own visible flag is what the renderer tests, so set it
-                                // before anything else is touched.
-                                for (const mi of e.render.meshInstances.slice()) {
-                                    try { mi.visible = false; } catch (err) { }
-                                    try { if (mi.layer && mi.layer.meshInstances.indexOf(mi) >= 0) mi.layer.removeMeshInstances([mi], false); } catch (err) { }
-                                }
-                                try { e.removeComponent('render'); } catch (err) { }
-                            }
+                            e.render.enabled = keep;
                         }
                         e.children.forEach(strip);
                     };
