@@ -1,0 +1,134 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>bot body test</title>
+<!-- A BARE HARNESS, NO GAME CODE. Loads one container glb, registers it the way the game does, fits
+     it to 1.78 m from its own skeleton, stands it on a plane and photographs it. ?m=<url> picks the
+     model, so a candidate can be judged before anything is wired into the game. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0d1117; overflow: hidden; }
+  #c { width: 100%; height: 100%; display: block; }
+  #out { position: fixed; left: 10px; top: 10px; font: 12px/1.4 ui-monospace, Menlo, monospace;
+         color: #d6e4f5; background: rgba(6,10,16,.72); padding: 8px 10px; border-radius: 6px;
+         white-space: pre-wrap; max-width: 70vw; pointer-events: none; }
+</style>
+<script type="importmap">{ "imports": { "playcanvas": "./pc.mjs" } }</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="out">loading…</div>
+<script type="module">
+import * as pc from 'playcanvas';
+
+const q = new URLSearchParams(location.search);
+const url = q.get('m') || './bot-soldier.glb';
+const out = document.getElementById('out');
+const log = (s) => { out.textContent += '\n' + s; };
+out.textContent = 'model: ' + url;
+
+const app = new pc.Application(document.getElementById('c'), { graphicsDeviceOptions: { antialias: true, alpha: false } });
+app.setCanvasFillMode(pc.FILLMODE_FILL_WINDOW);
+app.setCanvasResolution(pc.RESOLUTION_AUTO);
+app.scene.ambientLight = new pc.Color(0.5, 0.5, 0.55);
+app.scene.exposure = 1.0;
+app.start();
+
+const cam = new pc.Entity('cam');
+cam.addComponent('camera', { clearColor: new pc.Color(0.05, 0.06, 0.08), fov: 40 });
+cam.setPosition(0, 1.15, 3.6);
+cam.lookAt(0, 0.95, 0);
+app.root.addChild(cam);
+
+const key = new pc.Entity('key');
+key.addComponent('light', { type: 'directional', intensity: 1.7 });
+key.setEulerAngles(-35, 35, 0);
+app.root.addChild(key);
+const fill = new pc.Entity('fill');
+fill.addComponent('light', { type: 'directional', intensity: 0.45, color: new pc.Color(0.7, 0.8, 1) });
+fill.setEulerAngles(-8, -140, 0);
+app.root.addChild(fill);
+
+const gmat = new pc.StandardMaterial();
+gmat.diffuse = new pc.Color(0.26, 0.27, 0.29);
+gmat.update();
+const ground = new pc.Entity('g');
+ground.addComponent('render', { type: 'plane', material: gmat });
+ground.setLocalScale(30, 1, 30);
+app.root.addChild(ground);
+
+const load = (u) => new Promise((res, rej) => app.assets.loadFromUrl(u, 'container', (e, a) => (a && a.resource) ? res(a) : rej(e || new Error('load ' + u))));
+
+try {
+  const asset = await load(url);
+  const body = asset.resource.instantiateRenderEntity();
+  app.root.addChild(body);
+  // glTF: a skinned mesh node's own transform does not apply - PlayCanvas multiplies by it anyway
+  body.forEach((e) => {
+    const r = e.render;
+    if (!r || !r.meshInstances || !r.meshInstances.length) return;
+    let sk = false;
+    for (const mi of r.meshInstances) { if (mi.mesh && mi.mesh.skin) sk = true; }
+    if (!sk) return;
+    e.setLocalScale(1, 1, 1); e.setLocalPosition(0, 0, 0); e.setLocalEulerAngles(0, 0, 0);
+  });
+  app.root.syncHierarchy();
+  const world = app.scene.layers.getLayerByName('World');
+  const mis = [];
+  body.forEach((e) => {
+    const r = e.render;
+    if (!r || !r.meshInstances || !r.meshInstances.length) return;
+    try { r.layers = [world]; } catch (err) { }
+    for (const mi of r.meshInstances) { mi.layer = world; mi.visible = true; mis.push(mi); }
+  });
+  const missing = mis.filter((mi) => world.meshInstances.indexOf(mi) < 0);
+  if (missing.length) world.addMeshInstances(missing, false);
+  body.forEach((e) => {
+    const r = e.render;
+    if (r && r.meshInstances && r.meshInstances.length && typeof r._cloneSkinInstances === 'function') { try { r._cloneSkinInstances(); } catch (err) { } }
+  });
+  app.root.syncHierarchy();
+  const scan = () => {
+    let lo = 1e9, hi = -1e9, nb = 0;
+    body.forEach((e) => {
+      const r = e.render;
+      if (!r || !r.meshInstances) return;
+      for (const mi of r.meshInstances) {
+        const si = mi.skinInstance;
+        if (!si || !si.bones) continue;
+        nb = Math.max(nb, si.bones.length);
+        for (const b of si.bones) {
+          if (!b) continue;
+          const y = b.getWorldTransform().getTranslation().y;
+          if (y < lo) lo = y; if (y > hi) hi = y;
+        }
+      }
+    });
+    return { lo: lo, hi: hi, bones: nb };
+  };
+  const s0 = scan();
+  const k = (s0.hi - s0.lo) > 0.05 ? 1.78 / (s0.hi - s0.lo) : 1;
+  body.setLocalScale(k, k, k);
+  app.root.syncHierarchy();
+  const s1 = scan();
+  body.setPosition(0, -s1.lo, 0);
+  app.root.syncHierarchy();
+  const tracks = (asset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
+  log('bones ' + s0.bones + '  meshes ' + mis.length);
+  log('skeleton ' + (s0.hi - s0.lo).toFixed(3) + ' -> ' + (s1.hi - s1.lo).toFixed(2) + ' m  (scale ' + k.toFixed(4) + ')');
+  log('clips: ' + tracks.map((t) => t && t.name).join(', '));
+  const clip = tracks.find((t) => t && /idle|standing/i.test(t.name || '')) || tracks[0];
+  if (clip) {
+    const ev = new pc.AnimEvaluator(new pc.DefaultAnimBinder(body));
+    ev.addClip(new pc.AnimClip(clip, 0, 1, true, true));
+    ev.update(0.5);
+    app.on('update', (dt) => { try { ev.update(dt); } catch (e) { } });
+    log('playing: ' + clip.name);
+  }
+  window.__ready = true;
+} catch (e) {
+  log('ERR ' + String((e && e.message) || e));
+}
+</script>
+</body>
+</html>
