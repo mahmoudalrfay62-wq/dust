@@ -363,6 +363,23 @@ export class Weapon extends Script {
             let top = found;
             while (top.parent && top.parent.name !== 'Viewmodel' && top.parent !== this.vm) top = top.parent;
             top.enabled = false;
+            // DISABLING THE ENTITY IS NOT ENOUGH. The victor's meshes are registered on the WORLD
+            // layer, and a registered mesh instance keeps drawing whatever its entity says - that is
+            // why the same rifle stayed on screen through every fix tonight. Take them out of every
+            // layer by hand.
+            let dropped = 0;
+            try {
+                const list = this.app.scene.layers.layerList || [];
+                const vmis = [];
+                const collect = (e) => { const r = e.render; if (r && r.meshInstances) for (const mi of r.meshInstances) vmis.push(mi); for (const c of e.children) collect(c); };
+                collect(top);
+                for (const l of list) {
+                    if (!l || !l.meshInstances) continue;
+                    const present = vmis.filter((mi) => l.meshInstances.indexOf(mi) >= 0);
+                    if (present.length) { l.removeMeshInstances(present, false); dropped += present.length; }
+                }
+            } catch (e) { console.warn('victor unregister', e && e.message); }
+            console.log('legacy victor hidden: ' + (top.name || '?') + ', ' + dropped + ' meshes removed from the render lists');
             return top.name || '?';
         } catch (e) { return null; }
     }
@@ -411,6 +428,16 @@ export class Weapon extends Script {
                 reg(entity);
                 const missing = mis.filter((mi) => vl.meshInstances.indexOf(mi) < 0);
                 if (missing.length) vl.addMeshInstances(missing, false);
+                // AND ON THE LAYER THE CAMERA ACTUALLY RENDERS. Measured on the served 755, the
+                // camera's layer list is World, Depth, Skybox, Immediate, UI - Viewmodel IS NOT IN
+                // IT. Everything registered there draws nothing, which is why four fixes moved
+                // flags and no pixels. The legacy victor draws because its meshes sit on WORLD.
+                const wl = this.app.scene.layers.getLayerByName('World');
+                if (wl) {
+                    const wmissing = mis.filter((mi) => wl.meshInstances.indexOf(mi) < 0);
+                    if (wmissing.length) wl.addMeshInstances(wmissing, false);
+                    console.log('vm register: ' + mis.length + ' meshes, ' + wmissing.length + ' added to World');
+                }
                 // AND THE LEGACY GUN GOES, or he holds two. The victor skin is the weapon the
                 // viewmodel was built with; it is what every frame all night actually showed.
                 const hidden = this.hideLegacyViewmodel();
