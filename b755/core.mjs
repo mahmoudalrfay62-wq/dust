@@ -4088,11 +4088,11 @@ export class Game extends Script {
                     };
                     fixMat(entity);
                     this.fitViewmodel(entity);
-                    if (this.wp && this.wp.vm) {
-                        this.wp.vm.children.forEach((c) => {
-                            if (c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
-                        });
-                    }
+                    // THE SECOND WRITER, REMOVED. This loop hid every vm child that was not the
+                    // muzzle flash, and it runs when the viewmodel asset arrives - which can be
+                    // AFTER a weapon model is attached, so it disabled the model itself. The
+                    // weapon script owns this now, by identity, in one place.
+                    if (this.wp && this.wp.hideProceduralParts) { try { this.wp.hideProceduralParts(); } catch (e) { } }
                     this.viewmodelEntity = entity;
                     this.mountHeldWeapon();
                     this.setupMagazine();

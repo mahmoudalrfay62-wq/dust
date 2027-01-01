@@ -316,6 +316,20 @@ export class Weapon extends Script {
         if (v) this.tryFire();
     }
 
+    // ONE PLACE THAT HIDES THE PROCEDURAL RIFLE, BY IDENTITY. There were two writers doing this
+    // job: this script and core.mjs's asset callback, and the callback ran the "disable every vm
+    // child" version AFTER a model had been attached - so it switched the model off and left the
+    // viewmodel drawing nothing. Measured on the served 755: the held weapon's entity Wpn_MP5SD
+    // enabled = FALSE while the HUD read SPAS-12, and the whole viewmodel contributed no meshes.
+    // Both callers now come here, and this list is taken once, before any model exists.
+    hideProceduralParts() {
+        if (!this.vm) return;
+        if (!this._procParts) this._procParts = this.vm.children.slice();
+        for (const c of this._procParts) {
+            if (c && c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
+        }
+    }
+
     // swap the procedural rifle for a loaded model, keeping every pose and effect
     attachModel(entity) {
         if (!entity || !this.vm) return;
@@ -324,10 +338,7 @@ export class Weapon extends Script {
         // child too. So each swap disabled the model before it, and modelEntity kept pointing at
         // the dead one. Measured on the served 754: held SPAS-12, attached entity Wpn_MP5SD, and
         // all 45 of its mesh instances had their node disabled. The names changed, the gun did not.
-        if (!this._procParts) this._procParts = this.vm.children.slice();   // taken once, before any model
-        for (const c of this._procParts) {
-            if (c && c.name !== 'MuzzleFlash' && c.name !== 'MuzzleLight') c.enabled = false;
-        }
+        this.hideProceduralParts();
         // the model that was in his hands a moment ago is taken out of the viewmodel, not just off
         if (this.modelEntity && this.modelEntity !== entity) {
             try { this.modelEntity.enabled = false; if (this.modelEntity.parent === this.vm) this.vm.removeChild(this.modelEntity); } catch (e) { }
