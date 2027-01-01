@@ -406,17 +406,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v734"
+    "dust-touch": "./touch.mjs?v735"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v734';
-import { initOnline } from './online.mjs?v734';
+import { initSettings } from './settings.mjs?v735';
+import { initOnline } from './online.mjs?v735';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v734';
-import { PlayerMovement } from './player-movement.mjs?v734';
-import { Weapon } from './gun.mjs?v734';
+import { Game } from './core.mjs?v735';
+import { PlayerMovement } from './player-movement.mjs?v735';
+import { Weapon } from './gun.mjs?v735';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -469,7 +469,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 734;
+const BUILD = 735;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1246,7 +1246,7 @@ const chooseMap = (i) => {
   const idx = ((i % MAPS.length) + MAPS.length) % MAPS.length;
   try { localStorage.setItem(MAP_KEY, String(idx)); } catch (e) { }
   const u = new URL(location.href);
-  // the page's own cache-buster param (?v734map2=) is noise; drop anything with an empty value
+  // the page's own cache-buster param (?v735map2=) is noise; drop anything with an empty value
   for (const k of Array.from(u.searchParams.keys())) { if (u.searchParams.get(k) === '') u.searchParams.delete(k); }
   if (MAPS[idx].real) {
     // the real map is what loads when neither flag is present
@@ -1475,6 +1475,23 @@ for (const b of modes) {
     for (const o of modes) o.classList.toggle('on', o === b);
   });
 }
+// THE MODE BUTTONS ARE DEAD TO A REAL CLICK. Measured on served 734: a trusted click on WAR left
+// data-mode="dm" on and the match started in deathmatch - which is why a tester saw "match start dm"
+// while playing WAR and why WAR had no start log of its own. Same family as the map rows: the event
+// is stopped somewhere in the menu's own input path before a click handler sees it, so the mode is
+// picked at capture, on the way down, where nothing can eat it first.
+const pickMode = (b) => {
+  if (!b) return;
+  chosenMode = b.getAttribute('data-mode') || 'dm';
+  for (const o of modes) o.classList.toggle('on', o === b);
+};
+const modeDown = (e) => {
+  const b = e.target && e.target.closest ? e.target.closest('#boot .mode') : null;
+  if (b) pickMode(b);
+};
+document.addEventListener('pointerdown', modeDown, true);
+document.addEventListener('mousedown', modeDown, true);
+document.addEventListener('touchend', modeDown, { capture: true, passive: false });
 try { document.body.classList.add('frontend', 'loading'); } catch (e) { }
 const startMatch = (mode) => {
   try { document.body.classList.remove('frontend'); } catch (e) { }
