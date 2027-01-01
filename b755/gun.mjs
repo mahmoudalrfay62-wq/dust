@@ -438,6 +438,24 @@ export class Weapon extends Script {
                     if (wmissing.length) wl.addMeshInstances(wmissing, false);
                     console.log('vm register: ' + mis.length + ' meshes, ' + wmissing.length + ' added to World');
                 }
+                // THE VIEWMODEL CAMERA DRAWS ITS LAYER FROM ITS OWN COMPOSITION, and a mesh instance
+                // pushed into the layer after that composition was built is not in the frame graph.
+                // Measured on the served 755: a second camera, ViewModelCamera, renders Viewmodel#5
+                // only; the layer's list held exactly the held weapon's 22 meshes and the pixels did
+                // not change. Re-register through the ENGINE instead of by hand: set each render
+                // component's layer and cycle its enabled flag, which is what makes the component
+                // own its instances in that layer again.
+                {
+                    const toggle = (e) => {
+                        const r = e.render;
+                        if (r && r.meshInstances) {
+                            try { r.layers = [vl]; } catch (err) { }
+                            try { r.enabled = false; r.enabled = true; } catch (err) { }
+                        }
+                        for (const c of e.children) toggle(c);
+                    };
+                    toggle(entity);
+                }
                 // AND THE LEGACY GUN GOES, or he holds two. The victor skin is the weapon the
                 // viewmodel was built with; it is what every frame all night actually showed.
                 const hidden = this.hideLegacyViewmodel();
