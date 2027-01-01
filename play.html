@@ -392,17 +392,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v729"
+    "dust-touch": "./touch.mjs?v730"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v729';
-import { initOnline } from './online.mjs?v729';
+import { initSettings } from './settings.mjs?v730';
+import { initOnline } from './online.mjs?v730';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v729';
-import { PlayerMovement } from './player-movement.mjs?v729';
-import { Weapon } from './gun.mjs?v729';
+import { Game } from './core.mjs?v730';
+import { PlayerMovement } from './player-movement.mjs?v730';
+import { Weapon } from './gun.mjs?v730';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -455,7 +455,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 729;
+const BUILD = 730;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -677,30 +677,11 @@ const wantPortrait = isPortraitView;
 // lock - the layout is then rendered a quarter turn inside a portrait viewport, which fills the
 // screen and stays playable, and the touch layer already converts its coordinates for it.
 const rotateOn = !/[?&]rotate=0/.test(location.search);
-// THE REAL LOCK, ATTEMPTED ONCE ON THE FIRST TAP. Everything until now was the CSS quarter-turn,
-// which is not a lock: it renders landscape content inside a portrait viewport, so a phone that
-// refused the lock showed a picture turned on its side and kept doing it after a reload. The API
-// needs a user gesture on most browsers, so the first touch is where it is tried; if it resolves,
-// the CSS turn switches itself off, and if it rejects the turn stays as the fallback. Nothing is
-// gated on the lock succeeding.
-let orientationLocked = false;
-let lockTried = false;
-const tryOrientLock = () => {
-  if (lockTried) return;
-  lockTried = true;
-  try {
-    const so = screen.orientation || screen.msOrientation || null;
-    if (!so || typeof so.lock !== 'function') return;
-    const p = so.lock('landscape');
-    if (p && typeof p.then === 'function') {
-      p.then(() => { orientationLocked = true; applyOrientation(); })
-        .catch((e) => { console.log('orientation lock refused, keeping the CSS fallback:', e && e.message); });
-    }
-  } catch (e) { }
-};
-document.addEventListener('pointerdown', tryOrientLock, { once: true, capture: true });
-document.addEventListener('touchend', tryOrientLock, { once: true, capture: true });
-document.addEventListener('click', tryOrientLock, { once: true, capture: true });
+// THERE IS ALREADY ONE LOCK PATH AND THIS IS NOT A SECOND ONE. goFullscreen(fromPlay) below asks
+// for fullscreen and then screen.orientation.lock('landscape'), records the result on
+// window.DUST_ORIENT, and is called from the PLAY press. The CSS quarter-turn now defers to that
+// result instead of guessing, so a phone that really locked never gets a rotated stage as well.
+const lockGranted = () => !!(window.DUST_ORIENT && window.DUST_ORIENT.locked);
 const applyOrientation = () => {
   const portrait = isPortraitView();
   // HYSTERESIS. innerHeight > innerWidth + 80 flaps while a keyboard opens or the browser chrome
@@ -709,7 +690,7 @@ const applyOrientation = () => {
   if (portrait) { if (!window.__portraitSince) window.__portraitSince = performance.now(); }
   else { window.__portraitSince = 0; }
   const held = portrait && (performance.now() - (window.__portraitSince || 0)) >= 400;
-  const turn = held && rotateOn && !orientationLocked;
+  const turn = held && rotateOn && !lockGranted();
   // THE GATE IS FOR THE MATCH, NOT FOR GETTING IN. He opens the link on a phone held upright and
   // was told to rotate before he could do anything - the menu, ONLINE and every panel lay out
   // fine in portrait, so they now work there. Only a running match needs landscape, and the gate
@@ -1239,7 +1220,7 @@ const chooseMap = (i) => {
   const idx = ((i % MAPS.length) + MAPS.length) % MAPS.length;
   try { localStorage.setItem(MAP_KEY, String(idx)); } catch (e) { }
   const u = new URL(location.href);
-  // the page's own cache-buster param (?v729map2=) is noise; drop anything with an empty value
+  // the page's own cache-buster param (?v730map2=) is noise; drop anything with an empty value
   for (const k of Array.from(u.searchParams.keys())) { if (u.searchParams.get(k) === '') u.searchParams.delete(k); }
   if (MAPS[idx].real) {
     // the real map is what loads when neither flag is present
