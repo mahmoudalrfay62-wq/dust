@@ -123,3 +123,18 @@ modification is stated, because the models were reduced for a phone.
 
 Used as dressing for the Dunes arena only. Nothing here is solid, nothing sits inside the
 wall line, and the arena's ridges, bunker, crate line and sight lines are untouched.
+
+## Pit dressing - Poly Haven (CC0)
+
+Weathered stone for the Pit arena. Both from Poly Haven, **CC0**, recorded here with the
+modification stated because the maps were downscaled for a phone.
+
+- `assets/pit-stone.jpg` - "Cliff Side" (diffuse), Poly Haven, **CC0**.
+  Source: https://polyhaven.com/a/cliff_side
+  Modified: resized to 512 px, JPEG quality 84.
+- `assets/pit-ground.jpg` - "Dirt Aerial 02" (diffuse), Poly Haven, **CC0**.
+  Source: https://polyhaven.com/a/dirt_aerial_02
+  Modified: resized to 512 px, JPEG quality 84.
+
+Used as material on the Pit's terraces, stairs, blocks and ground slabs only. No geometry,
+no position and no cover changes with them.
