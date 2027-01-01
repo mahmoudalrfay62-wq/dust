@@ -147,3 +147,16 @@ from Poly Haven, scaled down and re-exported to a 512 diffuse map by the project
 - `assets/ind-drum-blue.glb` - "Barrel 03", Serhii Khromov, https://polyhaven.com/a/barrel_03 - CC0
 - `assets/ind-drum-rust.glb` - "Barrel_01", Jorge Camacho, https://polyhaven.com/a/Barrel_01 - CC0
 - `assets/ind-tyre.glb` - "Old Tyre", MP, https://polyhaven.com/a/old_tyre - CC0
+
+## Port containers - 40 ft ISO shipping container
+
+- Author: tevy.dev
+- Model: "40 ft Shipping Container" (v1, 2026-11-08)
+- Licence: CC0 1.0 (public domain dedication)
+- Source: https://tevy.dev/models/shipping-container-40ft
+- File used: `assets/cont40-lod1.glb`, 6,880 triangles, 837 KB. The LOD2 file (664 tris)
+  is also downloaded but not used.
+- Notes: 12.24 x 2.51 x 2.6 m natively, base at y = 0, long axis on Z, double doors on the
+  +Z end, no text or codes on the paint. Instanced 61 times in the Port arena and scaled to
+  the map owner's container size (12.2 x 2.44 x 2.59). Not modified beyond scale and
+  placement.
