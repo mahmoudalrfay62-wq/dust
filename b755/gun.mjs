@@ -356,9 +356,25 @@ export class Weapon extends Script {
         // the dead one. Measured on the served 754: held SPAS-12, attached entity Wpn_MP5SD, and
         // all 45 of its mesh instances had their node disabled. The names changed, the gun did not.
         this.hideProceduralParts();
-        // the model that was in his hands a moment ago is taken out of the viewmodel, not just off
+        // the model that was in his hands a moment ago is taken out of the viewmodel, not just off,
+        // AND OUT OF THE LAYER'S RENDER LIST. Once a model's mesh instances are registered by hand
+        // they keep drawing even with the entity disabled - measured on the served 755, the layer
+        // held 52 meshes: the MP5SD's 45 still there behind the SPAS-12's 7. That is a shotgun with
+        // a rifle inside it, which is the failure Main named. Unregister before registering.
         if (this.modelEntity && this.modelEntity !== entity) {
-            try { this.modelEntity.enabled = false; if (this.modelEntity.parent === this.vm) this.vm.removeChild(this.modelEntity); } catch (e) { }
+            try {
+                const vlOld = this.app && this.app.scene.layers.getLayerByName('Viewmodel');
+                if (vlOld) {
+                    const old = [];
+                    const drop = (e) => { const r = e.render; if (r && r.meshInstances) for (const mi of r.meshInstances) old.push(mi); for (const c of e.children) drop(c); };
+                    drop(this.modelEntity);
+                    const present = old.filter((mi) => vlOld.meshInstances.indexOf(mi) >= 0);
+                    if (present.length) vlOld.removeMeshInstances(present, false);
+                    console.log('vm layer: unregistered ' + present.length + ' meshes of ' + (this.modelEntity.name || '?'));
+                }
+                this.modelEntity.enabled = false;
+                if (this.modelEntity.parent === this.vm) this.vm.removeChild(this.modelEntity);
+            } catch (e) { console.warn('vm unregister', e && e.message); }
         }
         this.vm.addChild(entity);
         entity.enabled = true;
