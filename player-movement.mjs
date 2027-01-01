@@ -209,6 +209,27 @@ export class PlayerMovement extends Script {
     // terraces and floor. The owner of the world supplies the surface; the constant is only the
     // fallback when it does not answer.
     setGroundFn(fn) { this.groundFn = fn || null; }
+    // HORIZONTAL COLLISION FOR ARENAS WITH NO VOXEL GRID. Without this the player walked straight
+    // through the Pit's perimeter wall and out of the arena - measured on the served build: z went
+    // -40.5, -41, -42, -43.25, -44.5, -45.75 through a wall whose face is at -41.4. The boxes the
+    // arena is built from are already registered for the ground query, so they are the walls too.
+    setSolids(list) { this.solids = list || null; }
+    blockedAt(x, z, feetY) {
+        const S = this.solids;
+        if (!S || !S.length) return false;
+        const r = 0.34;                        // half a player's width
+        const lo = feetY + 0.05;               // anything at or below the feet is floor, not wall
+        const hi = feetY + 1.75;               // head height
+        const step = this.stepUp;              // a riser this low is walked up, not blocked
+        for (let i = 0; i < S.length; i++) {
+            const b = S[i];
+            if (b.max.y <= lo + step) continue;   // floor or a climbable riser
+            if (b.min.y >= hi) continue;          // overhead
+            if (x + r < b.min.x || x - r > b.max.x || z + r < b.min.z || z - r > b.max.z) continue;
+            return true;
+        }
+        return false;
+    }
 
     setVoxelWorld(vw) { this.voxel = vw; }
 
@@ -454,7 +475,13 @@ export class PlayerMovement extends Script {
             return;
         }
 
-        const next = new Vec3(pos.x + this.vel.x * dt, pos.y + this.vel.y * dt, pos.z + this.vel.z * dt);
+        // AXIS SEPARATED, the same shape as the voxel branch: try X, then Z, so he slides along a
+        // wall instead of sticking to it.
+        let nx = pos.x + this.vel.x * dt;
+        let nz = pos.z + this.vel.z * dt;
+        if (this.blockedAt(nx, pos.z, pos.y)) { nx = pos.x; this.vel.x = 0; }
+        if (this.blockedAt(nx, nz, pos.y)) { nz = pos.z; this.vel.z = 0; }
+        const next = new Vec3(nx, pos.y + this.vel.y * dt, nz);
         let gy = this.groundY;
         if (this.groundFn) {
             try {
