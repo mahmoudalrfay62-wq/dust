@@ -138,3 +138,12 @@ modification stated because the maps were downscaled for a phone.
 
 Used as material on the Pit's terraces, stairs, blocks and ground slabs only. No geometry,
 no position and no cover changes with them.
+
+## Port dressing - Poly Haven props
+
+All three are CC0 (public domain, no attribution required; credited anyway). Downloaded
+from Poly Haven, scaled down and re-exported to a 512 diffuse map by the project.
+
+- `assets/ind-drum-blue.glb` - "Barrel 03", Serhii Khromov, https://polyhaven.com/a/barrel_03 - CC0
+- `assets/ind-drum-rust.glb` - "Barrel_01", Jorge Camacho, https://polyhaven.com/a/Barrel_01 - CC0
+- `assets/ind-tyre.glb` - "Old Tyre", MP, https://polyhaven.com/a/old_tyre - CC0

@@ -406,17 +406,17 @@ has downloaded - the module repeats the move as a no-op. */
 {
   "imports": {
     "playcanvas": "./pc.mjs",
-    "dust-touch": "./touch.mjs?v738"
+    "dust-touch": "./touch.mjs?v739"
   }
 }
 </script>
 <script type="module">
-import { initSettings } from './settings.mjs?v738';
-import { initOnline } from './online.mjs?v738';
+import { initSettings } from './settings.mjs?v739';
+import { initOnline } from './online.mjs?v739';
 import * as pc from 'playcanvas';
-import { Game } from './core.mjs?v738';
-import { PlayerMovement } from './player-movement.mjs?v738';
-import { Weapon } from './gun.mjs?v738';
+import { Game } from './core.mjs?v739';
+import { PlayerMovement } from './player-movement.mjs?v739';
+import { Weapon } from './gun.mjs?v739';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
 // version, so the page fetched two copies and a fix could land in one of them only. The
 // version now lives in the import map above and nowhere else.
@@ -469,7 +469,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 738;
+const BUILD = 739;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -1204,17 +1204,20 @@ if (mOnline) {
 // the menu row and the world agree with the URL that asked for them.
 (() => {
   const q = new URLSearchParams(location.search);
-  const named = { yard: 0, open: 1, tight: 2, raised: 3, long: 4, pit: 5, dunes: 6 };
+  const named = { yard: 0, open: 1, tight: 2, raised: 3, long: 4, pit: 5, dunes: 6, port: 7, village: 8, routes: 9 };
   let v = null;
-  if (q.has('mv')) { const n = parseInt(q.get('mv'), 10); if (isFinite(n) && n >= 0 && n <= 6) v = n; }
+  if (q.has('mv')) { const n = parseInt(q.get('mv'), 10); if (isFinite(n) && n >= 0 && n <= 9) v = n; }
   if (v === null && q.has('map')) { const n = named[String(q.get('map')).toLowerCase()]; if (n !== undefined) v = n; }
   // A LINK MUST NOT PIN THE BROWSER. This line used to write the map choice to localStorage from
   // the URL, so a single test link with ?mv=1 left that browser on the blockout arena forever and
   // the desert never came back - the map looked broken and nothing said why. The URL now only
   // labels the menu row; the menu tap is the one and only writer of the choice.
-  // +1 BECAUSE MAPS[0] IS THE REAL MAP NOW. The URL names a blockout variant 0..6, and the picker
-  // list starts at Industry, so a link to Dunes (?mv=6) must label row 7, not row 6.
-  window.__mapFromUrl = (v === null) ? undefined : (v + 1);
+  // THE URL NAMES A VARIANT; THE ROW IS FOUND BY IT. This used to be `v + 1`, which only worked
+  // while the picker listed every variant in order with Industry first. The roster now skips
+  // four of them, so a link to Dunes (?mv=6) landed on the row for Port. Look the variant up.
+  // THE VARIANT IS STORED, NOT THE ROW. MAPS is declared below this block, so reading it here
+  // would hit the temporal dead zone; the row is resolved where the list is already live.
+  window.__mapVariantFromUrl = (v === null) ? undefined : v;
 })();
 // THE MAP ROW. Tapping cycles the seven arenas; the choice is saved and the page reloads into it,
 // because the arena is built while the page loads and there is no honest way to swap it under a
@@ -1224,21 +1227,27 @@ if (mOnline) {
 // the picker forced ?map=blockout on every choice, so every arena he could actually select was grey
 // boxes and the good-looking one was the one he could not name. Industry is now entry 0, it is the
 // default, and choosing it clears the blockout flags so the real map loads.
+// THE ROSTER HE APPROVED. Yard, Open, Tight and Long come out of the picker; their
+// builders stay in core.mjs untouched, so nothing breaks if they are ever wanted again.
+// Village and Three Routes are on the list he approved but are not built yet, and a map
+// that is named on the menu and then builds something else is the worst fault class
+// there is - so they are added here the build they exist in, not before.
 const MAPS = [
   { v: -1, name: 'Industry', real: true, desc: 'The built yard. Containers, cranes, silos.' },
-  { v: 0, name: 'Yard', desc: 'Blockout. Containers and pillars.' },
-  { v: 1, name: 'Open', desc: 'Wide and open. Low walls with gaps to run through.' },
-  { v: 2, name: 'Tight', desc: 'Dense cover. A maze with offset doorways.' },
-  { v: 3, name: 'Raised', desc: 'A platform in the middle, ramps up, cover under it.' },
-  { v: 4, name: 'Long', desc: 'Long walls. Corridors and long sight lines.' },
+  { v: 3, name: 'Raised', desc: 'A platform in the middle, stairs up, cover under it.' },
   { v: 5, name: 'Pit', desc: 'A sunken centre ringed by walls.' },
-  { v: 6, name: 'Dunes', desc: 'Ridges and a bunker. Long range, little cover.' }
+  { v: 6, name: 'Dunes', desc: 'Ridges and a bunker. Long range, little cover.' },
+  { v: 7, name: 'Port', desc: 'Container lanes and two cranes. Read the lanes.' }
 ];
-// v2: the list gained a first entry, so an old stored index would point at the wrong place.
-const MAP_KEY = 'dust-map-choice-v2';
+// v3: the list lost four entries, so every stored index now points at a different map.
+const MAP_KEY = 'dust-map-choice-v3';
 try { localStorage.removeItem('dust-map'); } catch (e) { }
 const mapIndex = () => {
-  if (typeof window.__mapFromUrl === 'number') return window.__mapFromUrl;   // the URL wins for this load, and saves nothing
+  // the URL wins for this load and saves nothing; a variant that is not on the menu names no row
+  if (typeof window.__mapVariantFromUrl === 'number') {
+    const i = MAPS.findIndex((m) => m.v === window.__mapVariantFromUrl);
+    if (i >= 0) return i;
+  }
   try { const v = parseInt(localStorage.getItem(MAP_KEY) || '0', 10); return (v >= 0 && v < MAPS.length) ? v : 0; } catch (e) { return 0; }
 };
 const paintMap = () => { const el = document.getElementById('m-map-val'); if (el) el.textContent = MAPS[mapIndex()].name; };
@@ -1246,7 +1255,7 @@ const chooseMap = (i) => {
   const idx = ((i % MAPS.length) + MAPS.length) % MAPS.length;
   try { localStorage.setItem(MAP_KEY, String(idx)); } catch (e) { }
   const u = new URL(location.href);
-  // the page's own cache-buster param (?v738map2=) is noise; drop anything with an empty value
+  // the page's own cache-buster param (?v739map2=) is noise; drop anything with an empty value
   for (const k of Array.from(u.searchParams.keys())) { if (u.searchParams.get(k) === '') u.searchParams.delete(k); }
   if (MAPS[idx].real) {
     // the real map is what loads when neither flag is present
