@@ -242,7 +242,11 @@
 is loaded with ?debugcam=1, which is the audit's handle for judging a pose from outside.
 Done from JS on purpose: a CSS edit near the module script broke the page once. */
 if (/[?&]debugcam=1/.test(location.search)) { document.body.classList.add('debugcam'); }
-else { var _st = document.createElement('style'); _st.textContent = '#view-toggle{display:none !important}'; document.head.appendChild(_st); }</script>
+/* THE VIEW BUTTON IS A REAL CONTROL NOW. This else-branch used to inject
+   #view-toggle{display:none !important} on every normal load, so the button existed, was wired,
+   and could never be seen - which is why the HUD still hid it after setView stopped refusing
+   third person. Third person draws the body with a rifle in its hands on the served 757, so the
+   control stays on screen and the label reports the state it is actually in. */</script>
 
 
 <div id="stage"><canvas id="c"></canvas>
@@ -414,7 +418,7 @@ has downloaded - the module repeats the move as a no-op. */
 import { initSettings } from './settings.mjs?v751';
 import { initOnline } from './online.mjs?v751';
 import * as pc from 'playcanvas';
-import { Game } from './b757/core.mjs?v757';
+import { Game } from './b759/core.mjs?v759';
 import { PlayerMovement } from './player-movement.mjs?v751';
 import { Weapon } from './gun.mjs?v751';
 // ONE SPECIFIER, ONE URL, ONE LAYER. core.mjs used to import this file at its own pinned
@@ -469,7 +473,7 @@ app.start();
 // version.json in the same commit. It sat at 390 for forty-six builds, so the comparison
 // below was 390 against a server number that never arrived: the net that was supposed to
 // shout about a stale build was itself stale, and silent. Two bugs, both fixed here.
-const BUILD = 757;
+const BUILD = 759;
 (function () {
   let n = 0, first = '';
   const show = (msg) => {
@@ -530,7 +534,7 @@ const BUILD = 757;
       location.replace(carry(v));
     } catch (e) { stale(v); }
   };
-  import('./b757/build.mjs?t=' + Date.now())
+  import('./b759/build.mjs?t=' + Date.now())
     .then((m) => { const v = parseInt(m && m.BUILD, 10); if (v > BUILD) relocate(v); })
     .catch(() => {
       fetch('./version.json?t=' + Date.now(), { cache: 'no-store' })
@@ -934,7 +938,7 @@ const syncViewBtn = () => {
   // every normal load this button flips nothing and just sits there looking available. Until the
   // body is worth looking at and the view is unlocked, it comes off the screen rather than
   // pretending. The label always reports the state it is actually in, never the one it asked for.
-  const canThird = !!(game && game.debugCam);
+  const canThird = !!game; // third person is reachable now: setView no longer refuses it
   viewBtn.style.display = canThird ? '' : 'none';
   viewBtn.classList.toggle('third', third);
   viewBtn.textContent = third ? 'VIEW 3RD' : 'VIEW 1ST';
