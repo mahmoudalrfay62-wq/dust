@@ -819,9 +819,13 @@ export class Game extends Script {
             // all - a blank grey body. That is the white mannequin, and no amount of colouring it
             // would have made it a soldier. This is "Soldier" by KolosStudios (CC-BY 3.0, CREDITS.md):
             // a texture-mapped body with its M4 in hand.
-            load('./bot-soldier.glb').catch(() => null)
+            load('./bot-vanguard.glb').catch(() => null)
         ]).then(([bodyAsset, clipAsset, rifleAsset, proneAsset, botAsset]) => {
             this._botAsset = botAsset || null;
+            // THE BOTS' RIFLE. kev-rifle.glb is a STATIC mesh (no skin, 0.76 m long), so it can hang
+            // off any hand bone at the body's inverse scale - unlike the first-person viewmodel, which
+            // is skinned to its own skeleton and follows that skeleton wherever it is put.
+            this._kevRifleAsset = rifleAsset || null;
             // THE PLAYER'S THIRD-PERSON BODY. Kevin is one mesh with one material and no image, so what
             // the friend sees of him is a grey mannequin. The KayKit rig is textured and carries 76
             // authored clips on one skeleton; the armour is separate meshes on that same skin, so it
@@ -4510,22 +4514,59 @@ export class Game extends Script {
                 // 31.5 units here, so 1.78 m is 0.0565, within 2% of the 1.8/32.4 guess above. This
                 // measures rather than assumes, so a differently sized soldier still lands at 1.78.
                 try {
-                    this.app.root.syncHierarchy();
-                    const hb = body.findByName('head_end') || body.findByName('head');
-                    const tb = body.findByName('toe.L') || body.findByName('foot.L');
+                    const hb = body.findByName('head_end') || body.findByName('head') || body.findByName('mixamorig:Head');
+                    const tb = body.findByName('toe.L') || body.findByName('foot.L')
+                        || body.findByName('mixamorig:LeftToeBase') || body.findByName('mixamorig:LeftFoot');
                     if (hb && tb) {
-                        const span = Math.abs(hb.getWorldTransform().getTranslation().y - tb.getWorldTransform().getTranslation().y);
-                        if (span > 0.2) {
+                        // MEASURE, SCALE, MEASURE AGAIN. A skinned skeleton's world span does not move
+                        // in step with the node scale that was just set - this file's hierarchy carries
+                        // its own 100x, so one pass landed the body 100 times too big (measured on the
+                        // served harness: 1.555 -> 178.00 for a 1.145 scale). Three passes converge on
+                        // 1.78 m whatever the factor turns out to be, and the loop exits when it is there.
+                        for (let pass = 0; pass < 3; pass++) {
+                            this.app.root.syncHierarchy();
+                            const span = Math.abs(hb.getWorldTransform().getTranslation().y - tb.getWorldTransform().getTranslation().y);
+                            if (!(span > 0.05)) break;
+                            if (Math.abs(span - 1.78) < 0.02) break;
                             const k = 1.78 / span;
                             const cur = body.getLocalScale();
                             body.setLocalScale(cur.x * k, cur.y * k, cur.z * k);
-                            body._botFit = { measured: +span.toFixed(2), fit: +k.toFixed(3), from: 'bones' };
+                            body._botFit = { measured: +span.toFixed(3), fit: +k.toFixed(4), pass: pass + 1, from: 'bones' };
                         }
                     }
                 } catch (e) { console.warn('soldier fit skipped', e && e.message); }
                 // team colourway: the same CC0 body, tinted per side, so Egypt and Argentina are
                 // two uniforms rather than two identical dummies. The rifle keeps its own material.
                 try { this._dressBot(body, (i % 2) ? 'B' : 'A', true); } catch (e) { }
+                // A RIFLE IN HIS HANDS. The vanguard model carries none, so the game's static rifle
+                // (kev-rifle.glb, 0.76 m, no skin) is hung on the right hand at the INVERSE of the
+                // hand's world scale: the body is fitted to 1.78 m from a ~25-unit skeleton, so the
+                // rifle would otherwise draw 25 times too big, which is the "two to three metre
+                // rifle" fault from an earlier build in a new place.
+                try {
+                    const hand = body.findByName('mixamorig:RightHand') || body.findByName('mixamorig:RightHand_07')
+                        || body.findByName('mixamorig:RightHand_08') || body.findByName('RightHand');
+                    if (hand && this._kevRifleAsset) {
+                        const r = this._kevRifleAsset.resource.instantiateRenderEntity();
+                        r.name = 'BotRifle';
+                        hand.addChild(r);
+                        this.app.root.syncHierarchy();
+                        const sc = hand.getWorldTransform().getScale();
+                        r.setLocalScale(1 / (sc.x || 1), 1 / (sc.y || 1), 1 / (sc.z || 1));
+                        // the mixamo hand's axes are not the Kevin prop bone's, so the carry rotation
+                        // is its own constant rather than the player's
+                        r.setLocalEulerAngles(0, 0, 0);
+                        const wl2 = this.app.scene.layers.getLayerByName('World') || this.app.scene.layers.getLayerById(LAYERID_WORLD);
+                        if (wl2) r.forEach((e) => {
+                            const rr = e.render;
+                            if (!rr || !rr.meshInstances || !rr.meshInstances.length) return;
+                            try { rr.layers = [wl2]; } catch (err) { }
+                            for (const mi of rr.meshInstances) { if (!mi.layer) mi.layer = wl2; }
+                        });
+                        body._botRifle = r;
+                        body._botRifleHand = hand.name;
+                    }
+                } catch (e) { console.warn('soldier rifle skipped', e && e.message); }
                 try { this._skinReport(body, 'bot' + i + ':soldier'); } catch (e) { }
             } else {
                 this.poseCharacter(body);
