@@ -160,3 +160,18 @@ from Poly Haven, scaled down and re-exported to a 512 diffuse map by the project
   +Z end, no text or codes on the paint. Instanced 61 times in the Port arena and scaled to
   the map owner's container size (12.2 x 2.44 x 2.59). Not modified beyond scale and
   placement.
+
+## Weapons - Poly Pizza
+
+All eight are CC-BY 3.0: attribution is REQUIRED. Credit the author and the licence
+wherever these ship, and say if they were modified. They were converted to .glb and
+their textures kept as delivered.
+
+- `assets/wpn-ar-mk14.glb` - "MK14", austincford, https://poly.pizza/m/lNGPW2NGPZ - CC-BY 3.0
+- `assets/wpn-ar-mdr.glb` - "MDR", austincford, https://poly.pizza/m/DdK4yHu7fi - CC-BY 3.0
+- `assets/wpn-smg-mpx.glb` - "MPX", austincford, https://poly.pizza/m/p7sAqeuUWR - CC-BY 3.0
+- `assets/wpn-smg-mpsd.glb` - "Mpsd", austincford, https://poly.pizza/m/Wj8MhwBVF5 - CC-BY 3.0
+- `assets/wpn-sniper-srsa1.glb` - "SRSA1", austincford, https://poly.pizza/m/4FyY7r5sjB - CC-BY 3.0
+- `assets/wpn-pistol-p226.glb` - "P226", austincford, https://poly.pizza/m/tsBFT7K4Ud - CC-BY 3.0
+- `assets/wpn-ar-scarl.glb` - "ScarL", AdamKokrito, https://poly.pizza/m/ab1V8RlPDc - CC-BY 3.0
+- `assets/wpn-shotgun-spas12.glb` - "Spas12 shotgun", AdamKokrito, https://poly.pizza/m/nG2RqClIj2 - CC-BY 3.0
