@@ -1,6 +1,6 @@
 import { Script, Vec3, Vec2, Mat4, Quat, Color, Entity, Layer, StandardMaterial, BoundingBox, ShaderMaterial, Texture, MeshInstance, createMesh, PRIMITIVE_TRIANGLES, SEMANTIC_POSITION, SEMANTIC_TEXCOORD0, PIXELFORMAT_RGBA8, ADDRESS_REPEAT, FILTER_LINEAR_MIPMAP_LINEAR, FILTER_LINEAR, TONEMAP_ACES, CULLFACE_FRONT, CULLFACE_NONE, BLEND_ADDITIVE, BLEND_NORMAL, DefaultAnimBinder, AnimEvaluator, AnimClip, LAYERID_WORLD } from 'playcanvas';
 import { PlayerMovement } from './player-movement.mjs?v695';
-import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v702';
+import { ASSET_SLOTS, loadSlots, loadModel } from './asset-loader.mjs?v704';
 import { isTouchDevice, initTouchControls } from 'dust-touch';
 import { VoxelWorld } from './voxel.mjs?v695';
 import { Weapon } from './gun.mjs?v695';
@@ -4462,6 +4462,27 @@ export class Game extends Script {
                         e.setLocalEulerAngles(0, 0, 0);
                     });
                 } catch (e) { console.warn('soldier node transforms', e && e.message); }
+                // AND THEN STAND IT UP AGAIN, BECAUSE THAT LOOP JUST LAID IT DOWN. The container's
+                // render entity puts the skinned mesh on the ROOT (BotBody0 itself), so the
+                // normalisation above zeroes the very node the -90 above had just been set on: read
+                // back from the live v702 match, BotBody0 carried euler (0,0,0) with scale 0.056,
+                // which is the Z-up model lying flat. The rotation has to be re-applied after the
+                // normalisation, not before it.
+                try { body.setLocalEulerAngles(-90, 180, 0); } catch (e) { }
+                // AND IT HAS TO BREATHE. The vanguard container carries four clips (Idle, Run, TPose,
+                // Walk) and the bot path never added an anim component to any of them - read off the
+                // live match: findComponents('anim') on a bot returned zero while the asset listed
+                // four animations. A skinned body with no animator draws its BIND pose, which is the
+                // crouched, limbs-in-the-air shape every frame showed. The harness plays a clip and
+                // the figure stands, so play the first one here, on a loop.
+                try {
+                    const clips = this._botAsset && this._botAsset.resource && this._botAsset.resource.animations;
+                    if (clips && clips.length && clips[0] && clips[0].resource && !body.anim) {
+                        const ac = body.addComponent('anim');
+                        ac.assignAnimation('idle', clips[0].resource, undefined, 1, true);
+                        body._botClip = 'idle';
+                    }
+                } catch (e) { console.warn('bot idle clip', e && e.message); }
             } else if (CHARACTER.mode === 'rigged') {
                 body.setLocalScale(1, 1, 1);
                 body.setLocalEulerAngles(0, 0, 0);
