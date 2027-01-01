@@ -175,3 +175,13 @@ their textures kept as delivered.
 - `assets/wpn-pistol-p226.glb` - "P226", austincford, https://poly.pizza/m/tsBFT7K4Ud - CC-BY 3.0
 - `assets/wpn-ar-scarl.glb` - "ScarL", AdamKokrito, https://poly.pizza/m/ab1V8RlPDc - CC-BY 3.0
 - `assets/wpn-shotgun-spas12.glb` - "Spas12 shotgun", AdamKokrito, https://poly.pizza/m/nG2RqClIj2 - CC-BY 3.0
+
+## Character rigs for the player's body
+
+- `assets/chr-swat.glb` - "SWAT", Quaternius, https://poly.pizza/m/Btfn3G5Xv4 - **CC0 1.0**
+  86 nodes, 24 clips (Idle, Walk, Run, Run_Shoot, Gun_Shoot, Idle_Gun, Death, Roll, ...),
+  textured: Swat, Swat_Black, Skin, Visor. Bones: CharacterArmature root, UpperArm/LowerArm/Wrist
+  .L/.R. No reload clip and no prop bone - the rifle mounts on Wrist.R.
+- `assets/chr-rifleman.glb` - "Soldier", KolosStudios, https://poly.pizza/m/p0wFrzSVLS - **CC-BY 3.0**
+  59 nodes, 5 clips (Rifle@Aim, Rifle@AimShoot, Rifle@Reload, Rifle@Run, Rifle@Shoot), textured.
+  Held as the alternative: it is the one with a RELOAD clip.
