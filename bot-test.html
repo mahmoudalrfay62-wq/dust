@@ -113,10 +113,20 @@ try {
     return { lo: lo, hi: hi, bones: nb, n: n };
   };
   const s0 = scan();
-  const k = (s0.hi - s0.lo) > 0.05 ? 1.78 / (s0.hi - s0.lo) : 1;
+  let k = (s0.hi - s0.lo) > 0.05 ? 1.78 / (s0.hi - s0.lo) : 1;
   body.setLocalScale(k, k, k);
   app.root.syncHierarchy();
-  const s1 = scan();
+  let s1 = scan();
+  // MEASURE, SCALE, MEASURE AGAIN: the world span does not always move in step with the node scale
+  for (let pass = 0; pass < 3; pass++) {
+    const span = s1.hi - s1.lo;
+    if (!(span > 0.05) || Math.abs(span - 1.78) < 0.02) break;
+    const kk = 1.78 / span;
+    const cur = body.getLocalScale();
+    body.setLocalScale(cur.x * kk, cur.y * kk, cur.z * kk);
+    app.root.syncHierarchy();
+    s1 = scan();
+  }
   body.setPosition(0, -s1.lo, 0);
   app.root.syncHierarchy();
   const tracks = (asset.resource.animations || []).map((a) => (a && a.resource) ? a.resource : a);
